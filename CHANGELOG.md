@@ -4,6 +4,14 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.90 — 2026-11-30
+
+- **A task with no assignee goes to the leading head, not the reserve.** A project with a leading
+  head (`status: live`) and a reserve (`status: standby`) counted two live heads, so a task filed
+  with no assignee stayed nobody's. The reserve takes the lead only once the leading head goes
+  quiet, so the task is now the leading head's, and the reply says a head is on standby. Two
+  leading heads, or only reserves with more than one of them, still assign nobody, with a warning.
+
 ## 0.9.89 — 2026-11-30
 
 - **A node installs a release from its GitHub release.** `hub self-update [<version>|latest]

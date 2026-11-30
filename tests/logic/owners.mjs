@@ -43,9 +43,18 @@ role('shop-head', { rank: 'head', project: 'shop', status: 'off' });
     `(2) head off: no assignee, and a warning (${JSON.stringify(r.warnings)})`);
 }
 
+// a leading head and a reserve: the leading one (status live) gets it, the standby is the reserve
+role('shop-head', { rank: 'head', project: 'shop', status: 'live' });
+role('shop-head2', { rank: 'head', project: 'shop', status: 'standby' });
+{
+  const r = core.runTaskAdd({ project: 'shop', text: 'the gift card balance is off by a cent', by: 'orchestrator' });
+  ok(r.task.assignee === 'shop-head' && (r.warnings || []).some(w => /the leading head of shop \(1 on standby\)/.test(w)),
+    `live + standby: the leading head gets it, not the reserve (${r.task.assignee})`);
+}
+
 // two live heads: none is picked
 role('shop-head', { rank: 'head', project: 'shop', status: 'live' });
-role('shop-head2', { rank: 'head', project: 'shop' });
+role('shop-head2', { rank: 'head', project: 'shop', status: 'live' });
 {
   const r = core.runTaskAdd({ project: 'shop', text: 'refunds take a week', by: 'orchestrator' });
   ok(r.task.assignee === null && (r.warnings || []).some(w => /2 live heads/.test(w)), 'two live heads: neither is guessed');

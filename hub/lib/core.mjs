@@ -4296,9 +4296,15 @@ export function projectHeadFor(projectName) {
   const reg = roleRegistry();
   if (!reg.size) return { head: null, warning: null };
   const set = projectSlugSet(projectName);
-  const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
+  const all = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project));
   const project = canonProject(projectName);
-  if (heads.length === 1) return { head: heads[0], warning: `assigned to ${heads[0]}, the head of ${project}: a task of a project is never nobody's` };
+  // A head on standby is the reserve: it takes the lead only once the leading head goes quiet. With
+  // a leading head (status live) and a reserve, the task is the leading head's; a reserve woken for
+  // it coded the same change the leader's coder did, and two branches with one fix landed a minute apart.
+  const leading = all.filter(r => r.status === 'live');
+  const heads = (all.length > 1 && leading.length === 1 ? leading : all).map(r => r.role);
+  const reserve = all.length > 1 && leading.length === 1 ? `, the leading head of ${project} (${all.length - 1} on standby)` : `, the head of ${project}`;
+  if (heads.length === 1) return { head: heads[0], warning: `assigned to ${heads[0]}${reserve}: a task of a project is never nobody's` };
   if (heads.length > 1) return { head: null, warning: `${project} has ${heads.length} live heads (${heads.join(', ')}): name the assignee, nobody holds this task` };
   return { head: null, warning: `${project} has no live head: nobody holds this task, give it an assignee` };
 }
