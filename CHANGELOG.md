@@ -4,6 +4,44 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.89 — 2026-11-30
+
+- **A node installs a release from its GitHub release.** `hub self-update [<version>|latest]
+  [--prefix <dir>]...` reads the release's `SHA256SUMS`, downloads the tarball it lists, refuses it
+  unless the sha256 matches, and installs it with `npm install -g --prefix` into each prefix given,
+  or the one this hub runs from; `--dry` checks without installing. A rollout no longer waits on a
+  publish or on a registry cache that served the old version. Each release from this one carries
+  `bzdos-hubd-<version>.tgz`, built from its tag by `scripts/pack-release.sh`, and `SHA256SUMS`.
+  `HUBD_RELEASES_URL` points it at a mirror.
+- **A task can close itself.** Done work sat open until somebody took a turn to close it: a branch
+  merged, a build gone green on its next run, and every list still counted it as work. A task may
+  carry `accept`, one line that shows it is done (`hub task add|update --accept "<cmd>"`, `accept`
+  in `hub_task_add` / `hub_task_update`). `hub sweep` runs it with `sh -c` in the assignee role's
+  `cwd`, only on the node that role runs on, with a timeout; exit 0 closes the task on the ground
+  `accept: <cmd> → 0, <time>`, a failure leaves it open and says nothing. Once per 10 minutes per
+  node unless `--force`; `--dry` lists what would run. The timer is the node's: cron, or a
+  `reactions.json` rule running `hub sweep`. Only the project's head or a fleet role may set
+  `accept`, and a command that cannot fail (`true`, `echo …`) is refused.
+- **A project has a goal.** `hub goal <project> <task-id> --by <head>` names the task the project
+  works toward; `hub now` hands out the open tasks on the way to it first (transitively, through
+  `depends_on`) and says so, `hub plan` prints the goal line, what of it is ready and its longest
+  chain, and `hub goal <project>` reads it back. Cleared with `--clear`.
+- **A project's task is never nobody's.** A task filed with no assignee goes to the project's one
+  live head, and the reply says so; taking the assignee off an open task hands it back to the head.
+  No live head, or more than one, and the task stays unassigned with a warning. A hub with no role
+  cards is left as it was.
+- **A queue nobody reads refuses a send.** In a team that keeps role cards, a message to a role
+  that has no card, no presence, and has never read its queue is refused (exit 5), instead of
+  waiting there for nobody; a hub with no role cards sends as before. The owner,
+  subscribers and registered roles are never refused, and `--new-reader` (`new_reader`) sends to a
+  role that is about to start. `hub queue forward <block-id> <role> --from <who>` (MCP
+  `hub_queue_forward`) passes a block on to the role it was meant for, whole, with where it came
+  from. `hub queue status` counts what was read but not handled (acked) per role.
+- **The laws limit is the project's.** `hub lint` and `hub reflect --laws` take the size limit
+  from `rules.json` (`laws.law-cost`: `threshold_kb`, `threshold_kb_dense` for the projects in
+  `dense_projects`), 8 KB if none, and the finding names where the limit came from.
+- **`--project` works wherever `-p` does.**
+
 ## 0.9.88 — 2026-11-21
 
 - **A law can be retired.** Laws were only ever added: the section is never rotated, and

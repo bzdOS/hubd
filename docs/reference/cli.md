@@ -11,6 +11,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`version`](#version) | installed hubd version, and which copy is answering |
 | [`doctor`](#doctor) | check hub base, team root, locks, queues and writer versions |
 | [`upgrade`](#upgrade) | refresh HUBD.md (the agent protocol) to the installed version |
+| [`self-update`](#self-update) | install a release from its GitHub release, sha256-checked |
 | [`status`](#status) | project table |
 | [`brief`](#brief) | morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody |
 | [`inbox`](#inbox) | what needs a decision now (blocked/overdue/unassigned/stale locks) |
@@ -26,7 +27,8 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; change one task (reassign it); close a task on a ground: what was checked, what it showed; tasks; one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); close a task on a ground: what was checked, what it showed; tasks; one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
 | [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
 | [`cards`](#cards) | move the overflow of over-long card sections into projects/history/ (dry run without --apply); merge two cards for the same project (dry run without --apply); fold a section a card holds twice (same heading, or two locales) into the live one |
@@ -55,7 +57,8 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`install-hook`](#install-hook) | git post-commit hook |
 | [`gc`](#gc) | what has piled up, by class — dry: touches nothing; archive it (moved, never deleted) and clear this node's litter |
 | [`secret`](#secret) | values kept outside the replicated hub |
-| [`queue`](#queue) | address work to a role; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered and pending; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
+| [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
+| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
 | [`board`](#board) | every track: roles, done, next, blocked, and what waits for you |
 | [`sense`](#sense) | a head's sensor: exit 0 = wake with this text, 1 = nothing |
 | [`serve`](#serve) | read-only dashboard: summary, tracks, kanban, history |
@@ -80,6 +83,10 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 ## upgrade
 
 - `hub upgrade` — refresh HUBD.md (the agent protocol) to the installed version
+
+## self-update
+
+- `hub self-update [<version>|latest] [--prefix <dir>]... [--dry]` — install a release from its GitHub release, sha256-checked
 
 ## status
 
@@ -161,12 +168,16 @@ Also: `hub where`
 
 ## task
 
-- `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] --by <you>` — a new task
-- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] --by <you>` — change one task (reassign it)
+- `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
+- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
 - `hub task done <id> --why "<ground>" --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
+
+## sweep
+
+- `hub sweep [--force] [--dry] [--json]` — run the open tasks' accept commands here; exit 0 closes the task
 
 ## attempt
 
@@ -298,13 +309,18 @@ Also: `hub res`
 
 - `hub secret set|get|path|list|rm|backup|restore|verify <name>` — values kept outside the replicated hub
 
+## goal
+
+- `hub goal <project> [<task-id> | --clear] --by <head>` — the task the project works toward; hub now hands out its parts first
+
 ## queue
 
-- `hub queue send <role> "<text>" --from <who> [--task <id>]` — address work to a role
+- `hub queue send <role> "<text>" --from <who> [--task <id>] [--new-reader]` — address work to a role; a queue nobody reads is refused
+- `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
 - `hub queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]` — block until real content, then exit 0
 - `hub queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]` — the same, again and again
 - `hub queue work <role> [--json]` — the role's ready tasks, as its queue
-- `hub queue status [<role>] [--json]` — per role and node: delivered and pending
+- `hub queue status [<role>] [--json]` — per role and node: delivered, pending, read but not handled
 - `hub queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]` — the blocks, each pending or read; moves no cursor
 - `hub queue resolve [file...]` — a conflicted queue file: ours in place, theirs appended
 - `hub queue gc [--days 30] [--apply]` — archive queue files nobody ever read
@@ -337,7 +353,7 @@ The commands each flag appears with, in their usage lines.
 
 | Flag | Commands |
 | --- | --- |
-| `--accept` | [reflect](#reflect) |
+| `--accept` | [reflect](#reflect), [task](#task) |
 | `--addr` | [resource](#resource) |
 | `--agent` | [setup](#setup), [log](#log), [report](#report), [claim](#claim), [release](#release), [usage](#usage) |
 | `--alive` | [presence](#presence) |
@@ -350,9 +366,10 @@ The commands each flag appears with, in their usage lines.
 | `--assignee` | [now](#now), [task](#task) |
 | `--attr` | [resource](#resource) |
 | `--builds-on` | [attempt](#attempt) |
-| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc) |
+| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
+| `--clear` | [goal](#goal) |
 | `--commitment` | [attempt](#attempt) |
 | `--cost` | [usage](#usage) |
 | `--covered` | [attempt](#attempt) |
@@ -360,11 +377,12 @@ The commands each flag appears with, in their usage lines.
 | `-d` | [task](#task) |
 | `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [queue](#queue), [board](#board) |
 | `--db` | [sessions](#sessions) |
-| `--dry` | [sessions](#sessions), [price](#price) |
+| `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
 | `--exclusive` | [claim](#claim) |
 | `--exec` | [watch](#watch) |
 | `--follow` | [watch](#watch) |
 | `--for` | [now](#now) |
+| `--force` | [sweep](#sweep) |
 | `--from` | [price](#price), [queue](#queue) |
 | `--from-now` | [queue](#queue) |
 | `--group` | [stats](#stats) |
@@ -375,7 +393,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
@@ -387,9 +405,10 @@ The commands each flag appears with, in their usage lines.
 | `--model` | [usage](#usage) |
 | `-n` | [log](#log), [stats](#stats), [queue](#queue) |
 | `--needs` | [task](#task) |
+| `--new-reader` | [queue](#queue) |
 | `--next` | [attempt](#attempt) |
 | `--node` | [sessions](#sessions) |
-| `--note` | [claim](#claim) |
+| `--note` | [claim](#claim), [queue](#queue) |
 | `-o` | [attempt](#attempt) |
 | `--of` | [attempt](#attempt) |
 | `--once` | [queue](#queue) |
@@ -398,6 +417,7 @@ The commands each flag appears with, in their usage lines.
 | `--out` | [prompts](#prompts) |
 | `-p` | [watch](#watch), [report](#report), [decide](#decide), [next](#next), [task](#task), [graph](#graph), [claim](#claim), [usage](#usage), [stats](#stats), [serve](#serve) |
 | `--pending` | [queue](#queue) |
+| `--prefix` | [self-update](#self-update) |
 | `--print` | [setup](#setup) |
 | `--private` | [watch](#watch) |
 | `--project` | [reflect](#reflect) |

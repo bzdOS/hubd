@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 44 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 45 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -21,7 +21,7 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
 | Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
-| Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) |
+| Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
 | Rules, health and cost | [hub_rules](#hub_rules) · [hub_operator](#hub_operator) · [hub_lint](#hub_lint) · [hub_audit](#hub_audit) · [hub_usage_add](#hub_usage_add) · [hub_usage](#hub_usage) · [hub_stats](#hub_stats) |
 
@@ -251,6 +251,7 @@ Add a task to the shared cross-project backlog. A wait goes in depends_on, not i
 | `by` | string | yes | the function you are performing, e.g. "dev-hubd". NOT which model you are — that is read from the transcript, and many sessions share a model. NOT a queue role either: a role is a mailbox (see hub_queue_wait), this is who is at it. |
 | `depends_on` | (integer or string)[] |  | task ids this task waits on (bare number or a node-scoped id like "pine-3") |
 | `resources` | string[] |  | resource slugs this task touches (host/vm/service/...) — a structured link task → resource, not prose |
+| `accept` | string |  | one line, run with sh -c in the assignee's working folder on its node by hub sweep; exit 0 closes the task on the ground "accept: &lt;command> → 0". The project's head or a fleet role only; a command that cannot fail (true, echo) is refused. |
 | `verbose` | boolean |  | return the whole task object; by default the reply is {ok, id, project, by, importance, cat, textPreview} — you just wrote the text, it is not echoed back |
 
 ### hub_task_get
@@ -314,6 +315,7 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `by` | string | yes |  |
 | `depends_on` | (integer or string)[] |  | task ids this task waits on |
 | `resources` | string[] |  | resource slugs this task touches |
+| `accept` | string |  | one line, run with sh -c in the assignee's working folder on its node by hub sweep; exit 0 closes the task; "" clears it on the ground "accept: &lt;command> → 0". The project's head or a fleet role only; a command that cannot fail (true, echo) is refused. |
 
 ### hub_next
 
@@ -427,7 +429,7 @@ The fleet roster as far as it can honestly be seen from here: this node's live r
 
 ### hub_queue_send
 
-Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cross-agent/cross-node handoffs. Delivered to whoever calls hub_queue_wait (or `hub queue wait`) for that role, here or on a mesh-synced peer node. Prose, not cargo: over 16 KB, or carrying a base64/hex run over 2 KB, a git diff, a git bundle or a PEM block, it is refused — put the artifact in a file and send its path, size and sha256. Refused too while the role already holds 50 unread messages or 256 KB: its reader is behind, check it before sending more.
+Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cross-agent/cross-node handoffs. Delivered to whoever calls hub_queue_wait (or `hub queue wait`) for that role, here or on a mesh-synced peer node. Prose, not cargo: over 16 KB, or carrying a base64/hex run over 2 KB, a git diff, a git bundle or a PEM block, it is refused — put the artifact in a file and send its path, size and sha256. Refused too while the role already holds 50 unread messages or 256 KB: its reader is behind, check it before sending more. And refused when the queue has no reader at all (never read anywhere, nobody of the role present, no role on record), unless new_reader; the owner and broadcast queues never are.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -435,6 +437,7 @@ Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cro
 | `text` | string | yes |  |
 | `from` | string | yes | who is sending — the function you are performing, e.g. "dev-hubd" or "orchestrator". NOT which model you are, and NOT the target role. Required like every other write: the delivered block says "from &lt;sender>" forever. |
 | `task` | integer or string |  | the task id this message is ABOUT, if any. Stamped into the delivered block and handed back to the consumer, so a reply (a blocker, a HOLD, a result) can be reported onto the task instead of being lost with the message. A bare number that names one task is stamped as that task's whole id (taskAsGiven keeps what you sent). An id matching no task comes back as taskKnown:false — the ref is still recorded. |
+| `new_reader` | boolean |  | true for a role whose first session is about to start: a send to a queue with no sign of a reader (never read on any node, no session present, no role on record) is otherwise refused |
 
 ### hub_queue_wait
 
@@ -466,6 +469,18 @@ Confirm that a delivered queue block was processed, not just read. Without this,
 | --- | --- | --- | --- |
 | `role` | string | yes | the role whose queue the block was delivered to |
 | `id` | string or integer | yes | block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54 |
+
+### hub_queue_forward
+
+Pass a queue block on to the role it is really for, WHOLE: its body byte for byte, under one line that says who forwarded it, from which queue, its first sender and id; the task it named goes with it. A message for another role retold in your own words loses what the retelling leaves out — forward it instead. The target is checked like any send (a queue with no reader is refused unless new_reader).
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | yes | the block id, the `· id` in its header, as "pine-12" |
+| `role` | string | yes | the role to forward it to |
+| `from` | string | yes | who forwards it — the function you are performing |
+| `note` | string |  | one line of your own, added to the forward line (why it goes there); the body is never edited |
+| `new_reader` | boolean |  | true for a role whose first session is about to start |
 
 ## Resources and the graph
 

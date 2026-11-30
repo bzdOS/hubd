@@ -18,11 +18,11 @@ ok(t1 === 'cedar-1' && t2 === 'cedar-2' && t3 === 'cedar-3', 'fixture: three tas
 
 /* ── A bare number in hub_queue_send is stamped as the task's whole id ── */
 {
-  const r = queueLib.queueSendChecked('worker-a', 'do the second', { from: 'head-a', root: T0, task: '2' });
+  const r = queueLib.queueSendChecked('worker-a', 'do the second', { from: 'head-a', root: T0, task: '2', newReader: true });
   ok(r.task === 'cedar-2' && r.taskAsGiven === '2' && r.taskKnown, 'queue send: task "2" is stamped as cedar-2, what was given kept beside it');
   const q = fs.readdirSync(path.join(T0, 'queues')).filter(f => f.startsWith('worker-a')).map(f => fs.readFileSync(path.join(T0, 'queues', f), 'utf8')).join('');
   ok(/· task #cedar-2\b/.test(q), 'queue send: the header carries the whole id');
-  const u = queueLib.queueSendChecked('worker-a', 'unknown', { from: 'head-a', root: T0, task: '77' });
+  const u = queueLib.queueSendChecked('worker-a', 'unknown', { from: 'head-a', root: T0, task: '77', newReader: true });
   ok(u.task === '77' && u.taskKnown === false && !u.taskAsGiven, 'queue send: a number naming no task is left as given');
 }
 

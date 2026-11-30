@@ -66,6 +66,7 @@ mcp hub_task_add '{"project":"shop","text":"link the refund policy from the chec
  "by": "dev-remote",
  "importance": "normal",
  "cat": null,
+ "assignee": "head-shop",
  "textPreview": "link the refund policy from the checkout page"
 }
 ```
@@ -77,11 +78,11 @@ hub task list -p shop
 ```
 
 ```text
+  #elm-1 [shop] write the refund policy page
 ! #oak-2 [shop] wire the hosted payment page into checkout
   #oak-4 [shop] load-test checkout with 200 items
   #oak-5 [shop] @worker rotate the staging API key
-  #elm-1 [shop] write the refund policy page
-  #oak-6 [shop] link the refund policy from the checkout page
+  #oak-6 [shop] @head-shop link the refund policy from the checkout page
 (5 tasks)
 ```
 

@@ -419,7 +419,13 @@ reading plain open, with no trace of the blocker. To see what has actually been 
 what is still waiting, across every host's file at once: `hub queue status [role]`. One per-host
 file read on its own is not the answer — a message already popped elsewhere looks undelivered in it.
 Every block's header ends in its id, `· id <node>-<N>` (`pine-12`): one block in the whole hub, as a
-task id is. Ack a block by it (`hub_queue_ack`), and quote it in an answer. A block from before
+task id is. Ack a block by it (`hub_queue_ack`) once the turn that took it is done — read is not
+handled, and `hub queue status` counts what was read and never acked apart — and quote it in an answer.
+**A message for another role goes to that role**: send it there yourself, or pass the block on whole
+with `hub queue forward <id> <role> --from <you>` (`hub_queue_forward`). Never retell it: what the
+retelling leaves out does not arrive. A send to a queue that has no reader at all (never read on any
+node, nobody of the role present, no role on record) is refused; check the name, or, for a role
+whose first session is about to start, send with `--new-reader`. A block from before
 0.9.54 has a bare number, counted per file; a bare number that names no such block is read as the
 one id ending in it.
 

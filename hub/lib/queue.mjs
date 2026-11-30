@@ -1697,6 +1697,15 @@ export function queueLedger({ root, role } = {}) {
     for (const rd of agg.readers) rd.behind = agg.total - rd.delivered;
     agg.readers.sort((a, b) => b.behind - a.behind);
   }
+  /* Read is not handled. A reader marks a block delivered when it hands it over, and acks it when
+   * the turn that took it is done; a role whose runner never acks shows every block it ever got as
+   * unhandled, which is its history, not a backlog, and says so apart. */
+  for (const x of byRole.values()) {
+    let u = { total: 0, acked: 0 };
+    try { u = getUnacked(x.role, { root: r }); } catch {}
+    x.unhandled = u.total;
+    x.everAcked = u.acked > 0;
+  }
   return { roles: [...byRole.values()].sort((a, b) => (a.role < b.role ? -1 : 1)) };
 }
 
@@ -2204,8 +2213,69 @@ export function briefWithQueues({ root, ...a } = {}) {
  *  message is the urgent thing, a mistyped id a warning the caller can act on at once.
  *  A ref that names one task is written into the header as that task's whole id: "task #442"
  *  meant a task of this node to its sender, and to every reader that matched ids whole, none. */
-export function queueSendChecked(role, text, { from, root, task, remote = false } = {}) {
+/* Forwarding a block. A message meant for another role was passed on retold, and what the retelling
+ * left out did not arrive: the first point of a letter to the orchestrator for another track's head
+ * never reached that head, which was still looking for the answer three hours on. A forward sends
+ * the block whole, its body byte for byte, under one line that says who forwarded it, from which
+ * queue, its first sender and id; the task it named goes with it. The target is checked like any
+ * send: a queue with no reader is refused. */
+export function queueForward(id, toRole, { from, root, newReader = false, note, remote = false } = {}) {
+  const blockId = idOf(id);
+  if (typeof blockId === 'number' ? !(Number.isInteger(blockId) && blockId >= 1) : !ID_FULL.test(blockId))
+    throw new Error(`block id is the "· id" of the block's header, as "pine-12", got ${JSON.stringify(id)}`);
   const r = root ?? resolveQueueRoot();
+  const qdir = path.join(r, 'queues');
+  let files = [];
+  try { files = fs.readdirSync(qdir).filter(f => f.endsWith('.queue.md')); } catch {}
+  const hits = [];
+  for (const f of files) {
+    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    for (const b of blocksIn(text)) if (b.id === blockId) hits.push({ file: f, role: SHARD_RE.exec(f)[1], ...b });
+  }
+  if (!hits.length) throw new Error(`no block ${blockId} in any queue of this hub; hub queue list <role> shows the ids`);
+  const roles = [...new Set(hits.map(h => h.role))];
+  if (roles.length > 1) throw new Error(`block ${blockId} is in the queues of ${roles.join(', ')}; this should not happen, forward by hand`);
+  const b = hits[0];
+  const extra = note ? String(note).replace(/\s+/g, ' ').trim() : '';
+  const mark = `FORWARDED by ${requireAuthor(from, 'from')} from queue ${b.role} · first sent ${b.ts} by ${b.from} · id ${blockId}` + (extra ? ` · ${extra}` : '');
+  const body = b.body.replace(/^\n+/, '').replace(/\s+$/, '');
+  return { forwarded: blockId, fromQueue: b.role,
+    ...queueSendChecked(toRole, mark + "\n" + body, { from, root: r, task: b.task || undefined, newReader, remote }) };
+}
+
+/* A queue nobody reads is a file that grows. A Claude session had a hook that refused such a send;
+ * every other client sent into it in silence, and orders sat there for days. So hubd refuses it
+ * itself, when it has no sign of a reader at all: no node ever read any of the role's files, no
+ * session of the role is present, and the role is not on record. A role that is about to start
+ * (its first session is coming up) is sent to with newReader. The owner's queue, a declared
+ * broadcast and a role in limits.json queue.exempt are never refused. */
+export function queueHasNoReader(role, { root } = {}) {
+  const r = root ?? resolveQueueRoot();
+  const name = String(role || '');
+  if (name === 'owner' || ownerRoles().includes(name)) return false;   // a person reads it, on their own time
+  try { if (subscriberRoles(r).includes(name)) return false; } catch {}
+  try { if (queueLimits().exempt.includes(name)) return false; } catch {}
+  // a team with no role cards has nothing to tell a typo from a role not started yet: its first sends
+  // (a tutorial, a new hub) go through as before; the check is for a team that keeps its roles on record
+  try { const reg = roleRegistry(); if (!reg.size || reg.has(name)) return false; } catch {}
+  try { if (loadPresence().some(p => p.role === name || p.agent === name)) return false; } catch {}
+  let files = [];
+  try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f)); } catch {}
+  if (files.some(f => fileEverRead(r, f))) return false;
+  try { if (whereRead(name, { root: r }).length) return false; } catch {}
+  return true;
+}
+
+export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false } = {}) {
+  const r = root ?? resolveQueueRoot();
+  assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
+  if (!newReader && queueHasNoReader(role, { root: r })) {
+    const e = new Error(`queue "${role}" has no reader: no node has ever read it, no session of it is present, and it is no role on record — ` +
+      `the message would sit in a file nobody reads. Check the name (hub queue status lists the roles that are read; a role is ` +
+      `<function>, e.g. "relay-dev"). For a role whose first session is about to start, send with --new-reader (MCP new_reader: true).`);
+    e.code = 'no-reader';
+    throw e;
+  }
   let taskKnown, asGiven;
   if (task != null && task !== '') {
     const ref = resolveTaskRef(task, loadTasks().tasks, { node: nodeKey(nodeName()) });

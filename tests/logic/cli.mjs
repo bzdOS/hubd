@@ -38,6 +38,16 @@ inCwd(['init', '--here']);
 ok(fs.existsSync(path.join(IN, 'AGENTS.md')),
   'init: --here scaffolds the cwd, so a deliberate scaffold-in-place is one flag away');
 
+// `--project` is declared for every command, so a command that read only `-p` took it and wrote
+// `hub report --project relay` into general without a word.
+{
+  const P = mktmp();
+  const e = { HUBD_DIR: P, HUBD_TEAM_DIR: P, HUBD_AGENT: '' };
+  const r = cli(['report', '--project', 'relay', '--agent', 'dev', '-m', 'FACT: the retry is capped at 5'], { env: e });
+  ok(r.code === 0 && /^Reported to relay: 1 fact/.test(r.out) && fs.existsSync(path.join(P, 'projects', 'relay.md')) &&
+    !fs.existsSync(path.join(P, 'projects', 'general.md')), `--project: a report goes to the project it names, not general (${r.out.split('\n')[0]})`);
+}
+
 // the newcomer: HOME is the cwd, no hub variable is set, and ~/.hubd is not there yet
 {
   const H = mktmp();
@@ -162,7 +172,7 @@ const HL = mktmp();
   const blocks = () => (fs.existsSync(qdir) ? fs.readdirSync(qdir) : []).filter(f => /^qs\..*\.queue\.md$/.test(f))
     .map(f => fs.readFileSync(path.join(qdir, f), 'utf8')).join('').split(/^## \d{4}-\d{2}-\d{2} .*$/m).slice(1);
   const last = () => { const b = blocks(); return (b[b.length - 1] || '').replace(/^\n/, ''); };
-  const send = (argv, input) => cli(['queue', 'send', 'qs', ...argv], { env, input });
+  const send = (argv, input) => cli(['queue', 'send', 'qs', '--new-reader', ...argv], { env, input });
   ok(send(['line one\nline two', '--from', 'smoke']).code === 0 && /^line one\nline two$/m.test(last()), 'queue send: a multiline positional body lands whole');
   ok(send(['--from', 'smoke', 'flag before text']).code === 0 && /^flag before text$/m.test(last()), 'queue send: --from before the text, and the body is the text, not the word --from');
   ok(send(['--from', 'smoke', '--text', '- starts with a dash']).code === 0 && /^- starts with a dash$/m.test(last()), 'queue send: --text carries a body that starts with -');

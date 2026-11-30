@@ -137,7 +137,7 @@ const TOOL_GROUPS = [
   ['Catching up', 'hub_onboarding hub_whatsnew hub_brief hub_inbox'],
   ['Tasks', 'hub_task_add hub_task_get hub_attempt hub_task_list hub_task_update hub_next hub_agenda hub_trajectory hub_kanban'],
   ['Claims and presence', 'hub_claim hub_claim_check hub_release hub_heartbeat hub_presence'],
-  ['Queues', 'hub_queue_send hub_queue_wait hub_queue_wait_all hub_queue_ack'],
+  ['Queues', 'hub_queue_send hub_queue_wait hub_queue_wait_all hub_queue_ack hub_queue_forward'],
   ['Resources and the graph', 'hub_resource_set hub_resource_list hub_resource_get hub_graph'],
   ['Rules, health and cost', 'hub_rules hub_operator hub_lint hub_audit hub_usage_add hub_usage hub_stats'],
 ].map(([title, names]) => [title, names.split(' ')]);
@@ -215,6 +215,8 @@ const ENV = [
     ['HUBD_NODE', 'the host name, its first label', 'This node\'s name: in the names of the files it writes (`journal.<node>.jsonl`, `tasks.<node>.events.jsonl`, `queues/<role>.<node>.queue.md`) and in the ids of its messages. mesh-sync commits under it too, so set it where the sync runs as well. Lower case, letters, digits, `-` and `_`, at most 40.'],
     ['HUBD_TASK_ID_PREFIX', 'the node\'s name', 'The prefix of new task ids (`<prefix>-<n>`), when the node\'s name should not appear in them. Existing ids keep theirs, and the numbers go on.'],
     ['HUBD_AGENT', '', 'The author when a call names none. Over MCP it fills `agent`, `by` and `from`, with a four-character suffix per session, so two sessions on one machine never write as one; on the CLI it stands in for `--by` or `--agent`. A model\'s or a client\'s name is no author: the server ignores such a value, with a warning. Not used over HTTP.'],
+    ['HUBD_RELEASES_URL', '`https://github.com/bzdOS/hubd/releases`', 'Where `hub self-update` takes releases from: `<url>/download/v<version>/` and `<url>/latest/download/`, each holding the tarball and `SHA256SUMS`. A mirror, or a `file://` tree.'],
+    ['HUBD_TASK', '', 'Set by `hub sweep` for the acceptance command it runs: the id of the task the command checks. Read by nothing else.'],
     ['HUBD_SESSION', 'the client\'s process and its start time', 'This session\'s id: the suffix above, and a reader name for queue cursors. Set it when a wrapper knows the session better than the process tree does.'],
     ['HUBD_SUBSCRIBER', '', 'The reader name for queue cursors, so a reader that restarts goes on where it stopped; else `HUBD_SESSION`, else `HUBD_AGENT`, else the client\'s process. `hub watch` takes it as its cursor when `--as` is left out.'],
   ]],

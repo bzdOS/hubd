@@ -65,6 +65,7 @@ hub queue status worker
 
 ```text
 worker: 1 message(s) — 1 delivered, 0 pending
+  read but not handled: 1 — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack worker <id>
     oak: 1 total, 1 delivered, 0 pending   read to 133/133B here
 ```
 

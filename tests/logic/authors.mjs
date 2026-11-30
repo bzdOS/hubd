@@ -238,7 +238,7 @@ ok(/already claimed by/.test(floorCall('two', { project: 'p', area: 'shared' }, 
 ok(floorCall('one', { project: 'p', text: 'mine', by: 'reviewer-hubd' }).by === 'reviewer-hubd',
   'floor: an explicit author wins over the floor untouched');
 // The floor reaches the queue too: hub_queue_send's `from` is an author like any other.
-const flQ = floorCall('one', { role: 'flr', text: 'queued by the floor' }, 'hub_queue_send');
+const flQ = floorCall('one', { role: 'flr', text: 'queued by the floor', new_reader: true }, 'hub_queue_send');
 const flQText = flQ && flQ.file ? fs.readFileSync(flQ.file, 'utf8') : '';
 ok(/· from dev-hubd-/.test(flQText),
   `floor: an omitted queue sender becomes the floor, not "mcp" (got ${(flQText.match(/from [^\n]+/) || ['nothing'])[0]})`);
@@ -524,8 +524,8 @@ ok(/Over HTTP every call names its own author/.test(htAdd.content[0].text) && !/
 const htNoText = await httpCall('hub_task_add', { project: 'p', title: 'misspelt', by: 'remote-dev' });
 ok(htNoText.isError === true && /text required/.test(htNoText.content[0].text), 'http: a task with no text is refused over HTTP too');
 // A remote sender gets the queue's depth, not a path on the server's disk or a verdict about "this node".
-await httpCall('hub_queue_send', { role: 'rq', text: 'first', from: 'remote-dev' });
-const htQ = await httpCall('hub_queue_send', { role: 'rq', text: 'second', from: 'remote-dev' });
+await httpCall('hub_queue_send', { role: 'rq', text: 'first', from: 'remote-dev', new_reader: true });
+const htQ = await httpCall('hub_queue_send', { role: 'rq', text: 'second', from: 'remote-dev', new_reader: true });
 const htQr = htQ.isError ? {} : JSON.parse(htQ.content[0].text);
 ok(htQ.isError === false && htQr.pending === 2 && !('file' in htQr) && !('consumedHere' in htQr) && !htQ.content[0].text.includes(HT),
   `http: hub_queue_send returns no server path and no consumedHere (got ${JSON.stringify(htQr).slice(0, 200)})`);

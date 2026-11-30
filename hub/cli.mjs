@@ -11,7 +11,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   HUB, PROJ, JOURNAL_NODE, VERSION, now, parseTs, slugify, sh, cardPath, digestOf, requireAuthor, runSync,
-  runCardSet, runReport, runReflect, runPromote, runLaw, runLawRetire, LAWS_WARN_BYTES, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES,
+  runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES,
   runTaskRetag, TASK_CATS, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, journalAppend, activeClaims,
@@ -34,10 +34,12 @@ import { startServer } from './lib/serve.mjs';
 import { runDoctor } from './lib/doctor.mjs';
 import { runSetup } from './lib/setup.mjs';
 import { runHubGc } from './lib/gc.mjs';
+import { runSweep, SWEEP_MIN_S } from './lib/sweep.mjs';
+import { selfUpdate } from './lib/selfupdate.mjs';
 import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
-import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList } from './lib/queue.mjs';
+import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -126,12 +128,15 @@ declareFlags(
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment',
-  '--for', '--only-tags', '--skip-tags', '--exclusive',
+  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader',
 );
 
 function getFlag(name) {
   const i = args.indexOf(name);
   if (i !== -1) knownFlags.add(name);
+  /* `--project` is declared for every command, so the unknown-flag check let it through; a command
+   * that read only `-p` then wrote `hub report --project relay` into general without a word. */
+  if (i === -1 && name === '-p') return getFlag('--project');
   return i !== -1 ? (args[i + 1] ?? true) : null;
 }
 // repeatable flag: every `--name value` occurrence, plus comma-splitting (so
@@ -438,6 +443,24 @@ command('upgrade', () => {
   done(0);
 });
 
+/* `hub self-update [<version>|latest] [--prefix <dir>]...` — install a release from its GitHub
+ * release: the tarball built from the tag, checked against the release's SHA256SUMS (lib/selfupdate.mjs).
+ * Not `upgrade`, which refreshes HUBD.md. */
+command('self-update', async () => {
+  const usage = 'Usage: hub self-update [<version>|latest] [--prefix <dir>]... [--dry] [--force] [--json]';
+  let pos; try { pos = positionals(1, { values: ['--prefix'], booleans: ['--dry', '--force', '--json'] }); } catch (e) { die(e.message + '\n' + usage); }
+  if (pos.length > 1) die(usage);
+  let r;
+  try { r = await selfUpdate({ version: pos[0] || 'latest', prefixes: getFlags('--prefix'), dry: args.includes('--dry'), force: args.includes('--force') }); }
+  catch (e) { die(e.message); }
+  if (args.includes('--json')) console.log(JSON.stringify(r));
+  else {
+    console.log(`hubd ${r.version} from ${r.url}\n  sha256 ${r.sha} (as SHA256SUMS lists)`);
+    for (const p of r.prefixes) console.log(`  ${p.status.padEnd(13)} ${p.prefix}  ${p.from || 'none'} → ${p.to}${p.error ? '  ' + p.error : ''}`);
+  }
+  done(r.prefixes.some(p => p.status === 'failed') ? 1 : 0);
+});
+
 command('init', () => {
   const pathArg = args.filter(a => !a.startsWith('-'))[1] ?? null;
   const here = args.includes('--here');
@@ -578,6 +601,9 @@ command(['plan', 'trajectory'], () => {
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
   console.log(`\nREADY NOW (${r.ready.length}):`);
   for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
+  if (r.goal) console.log(r.goal.done ? `\nGOAL #${r.goal.id}: done` : `\nGOAL #${r.goal.id}: ${r.goal.open} open on the way` +
+    (r.goal.ready.length ? `; ready now: ${r.goal.ready.map(id => '#' + id).join(' ')}` : '; nothing of it is ready') +
+    (r.goal.path.length > 1 ? `\n  path: ${r.goal.path.map(id => '#' + id).join(' → ')}` : ''));
   if (r.criticalPath.length) console.log(`\nCRITICAL PATH (${r.criticalPath.length}): ` + r.criticalPath.map(id => '#' + id).join(' → '));
   if (r.layers.length > 1) { console.log('\nUNLOCK ORDER (topo layers):'); r.layers.forEach((l, i) => console.log(`  L${i}: ${l.map(id => '#' + id).join(' ')}`)); }
   if (r.blocked.length) { console.log(`\nBLOCKED (${r.blocked.length}):`); for (const b of r.blocked) console.log(`  #${b.id} ← waiting on ${b.waitingOn.map(id => '#' + id).join(',')} — ${(b.text || '').slice(0, 50)}`); }
@@ -850,8 +876,8 @@ command('task', () => {
     // A flag in the text slot is a misplaced argument, not a task: `hub task add -p x --by y`
     // once filed a task whose text was "-p", and that task is in the append-only log forever.
     let pos;
-    try { pos = positionals(2, { values: ['-p', '-i', '-d', '--needs', '--resource', '--cat', '--tag', '--assignee', '--by'] }); }
-    catch (e) { die(e.message + '\nUsage: hub task add "<text>" -p <proj> [-i high|med] [-d <date>|+Nd] [--needs <ids>] [--resource <slug>] [--cat <cat>] [--tag <t>] [--assignee <who>] --by <who>'); }
+    try { pos = positionals(2, { values: ['-p', '-i', '-d', '--needs', '--resource', '--cat', '--tag', '--assignee', '--accept', '--by'] }); }
+    catch (e) { die(e.message + '\nUsage: hub task add "<text>" -p <proj> [-i high|med] [-d <date>|+Nd] [--needs <ids>] [--resource <slug>] [--cat <cat>] [--tag <t>] [--assignee <who>] [--accept "<command>"] --by <who>'); }
     const text = pos[0];
     if (!text || text.startsWith('-')) die('Text required: hub task add "<text>" -p <proj>');
     if (pos.length > 1) die(`unexpected extra argument ${JSON.stringify(pos[1].slice(0, 40))} — quote the whole text as one argument`);
@@ -869,7 +895,9 @@ command('task', () => {
     const cat = getFlag('--cat');
     const tags = getFlags('--tag');
     const assignee = getFlag('--assignee');
-    const t = runTaskAdd({ project: proj, text, importance: imp || 'normal', deadline: dl || null, cat: cat || null, tags, assignee: assignee || null, by: authorOrDie('--by'), depends_on, resources });
+    const accept = getFlag('--accept');
+    let t; try { t = runTaskAdd({ project: proj, text, importance: imp || 'normal', deadline: dl || null, cat: cat || null, tags, assignee: assignee || null, by: authorOrDie('--by'), depends_on, resources,
+      ...(typeof accept === 'string' ? { accept } : {}) }); } catch (e) { die(e.message); }
     const moved = cat && !t.task.cat;   // off-enum cat landed in tags — say so, don't swallow it
     console.log(`Task #${t.task.id} added: ${t.task.text}` + (resources.length ? `  [${resources.map(r => '⛬' + r).join(' ')}]` : '')
       + ((t.task.tags || []).length ? `  #${t.task.tags.join(' #')}` : '')
@@ -927,14 +955,15 @@ command('task', () => {
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
-    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>"] [--status open|done --why "<ground>"] [--needs <ids>] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--by'] }); } catch (e) { die(e.message + '\n' + UU); }
+    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>"] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
     const needs = str('--needs');
     const patch = { assignee: str('--assignee'), importance: str('-i'), deadline: str('-d'), text: str('--text'), status: str('--status'),
-      depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined };
+      depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
+      accept: str('--accept') };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
     let r; try { r = runTaskUpdate({ id, ...patch, why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     const t = r.task || {};
@@ -1520,6 +1549,43 @@ command('section', () => {
   done(0);
 });
 
+/* `hub goal <project> [<task-id> | --clear] --by <head>` — the one task the project works toward.
+ * With no id it says what the goal is and which of its parts can start now (lib/core.mjs, runGoal). */
+command('goal', () => {
+  const usage = 'Usage: hub goal <project> [<task-id> | --clear] [--reason "<why>"] --by <head>   |   hub goal <project> [--json]';
+  let pos; try { pos = positionals(1, { values: ['--by', '--reason', '-p', '--project'], booleans: ['--clear', '--json'] }); } catch (e) { die(e.message + '\n' + usage); }
+  const project = pos[0] || getFlag('-p');
+  if (!project || project === true) die(usage);
+  const id = pos[1];
+  let r;
+  try {
+    r = id == null && !args.includes('--clear') ? runGoal({ project })
+      : runGoal({ project, task: id, clear: args.includes('--clear'), by: authorOrDie('--by'), reason: getFlag('--reason') || undefined });
+  } catch (e) { die(e.message); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  if (r.ok) { console.log(r.goal ? `goal of ${r.project}: #${r.goal} — hub now hands out its parts first` : `goal of ${r.project} cleared`); done(0); }
+  if (!r.goal) { console.log(`${r.project} has no goal: hub goal ${r.project} <task-id> --by <head>`); done(0); }
+  console.log(`goal of ${r.project}: #${r.goal}${r.status ? ' (' + r.status + ')' : ''} ${r.text ? String(r.text).slice(0, 100) : ''}`);
+  console.log(`  ${r.open} open on the way; ready now: ${r.ready.length ? r.ready.map(x => '#' + x).join(' ') : 'none'}`);
+  done(0);
+});
+
+/* `hub sweep [--force] [--dry] [--json]` — run the acceptance command of each open task that has one
+ * and whose assignee works on this node; exit 0 closes the task (lib/sweep.mjs). At most once per
+ * 10 minutes per node unless --force; the timer is cron or a reactions.json rule. */
+command('sweep', () => {
+  const usage = 'Usage: hub sweep [--force] [--dry] [--json]';
+  try { positionals(0, { values: [], booleans: ['--force', '--dry', '--json'] }); } catch (e) { die(e.message + '\n' + usage); }
+  const r = runSweep({ force: args.includes('--force'), dry: args.includes('--dry') });
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  if (r.tooSoon) { console.log(`swept at ${r.last}; next not before ${r.next} (once per ${SWEEP_MIN_S / 60} min; --force to run now)`); done(0); }
+  for (const x of r.closed) console.log(`closed #${x.id}: ${x.why}`);
+  for (const x of r.failed) console.log(`open   #${x.id}: ${x.why}`);
+  for (const x of r.skipped) console.log(`skip   #${x.id}: ${x.why}`);
+  console.log(`sweep on ${r.node}: ${r.ran} ran, ${r.closed.length} closed, ${r.failed.length} still open, ${r.skipped.length} skipped`);
+  done(0);
+});
+
 command(['now', 'whatnext'], () => {
   const NU = 'Usage: hub now [project] [--assignee <who>]   |   hub now [project] --for <role> [--only-tags a,b] [--skip-tags a,b] [--json]';
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
@@ -1706,7 +1772,7 @@ command('reflect', () => {
     if (args.includes('--json')) { console.log(JSON.stringify(laws)); done(0); }
     for (const l of laws) console.log(`- ${l.rule}`);
     const kb = Buffer.byteLength(laws.map(l => l.line).join('\n'), 'utf8');
-    if (kb > LAWS_WARN_BYTES) console.error(`  ${laws.length} laws, ${(kb / 1024).toFixed(1)} KB, read by every role at the start of every session: retire what no longer holds (hub reflect --retire <id> --reason "<why>"; --json shows the ids)`);
+    if (kb > lawsLimit(project).bytes) console.error(`  ${laws.length} laws, ${(kb / 1024).toFixed(1)} KB, read by every role at the start of every session: retire what no longer holds (hub reflect --retire <id> --reason "<why>"; --json shows the ids)`);
     done(0);
   }
   if (args.includes('--promote')) {
@@ -2141,11 +2207,11 @@ function printWork(role, r) {
 command('queue', () => {
   const sub = args[1];
   if (sub === 'send') {
-    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>]\n' +
+    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--new-reader]\n' +
       '       hub queue send <role> --text "<text>" --from <who>     (text may start with "-")\n' +
       '       hub queue send <role> - --from <who> < file             (text from stdin)';
     let pos;
-    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text'] }); } catch (e) { die(e.message + '\n' + USAGE); }
+    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text'], booleans: ['--new-reader'] }); } catch (e) { die(e.message + '\n' + USAGE); }
     const role = pos[0];
     const textFlag = getFlag('--text');
     let text = typeof textFlag === 'string' ? textFlag : pos[1];
@@ -2164,10 +2230,11 @@ command('queue', () => {
     // their body to it. Accept it as the same thing.
     const fromFlag = typeof getFlag('--agent') === 'string' && typeof getFlag('--from') !== 'string' ? '--agent' : '--from';
     let sent;
-    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined }); }
+    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader') }); }
     catch (e) {
       // A full queue exits 4, apart from every other failure: the message is fine, its reader is not.
       if (e.code === 'queue-full') { console.error('Error [queue-full]: ' + e.message); done(4); return; }
+      if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
       throw e;
     }
     console.log(`→ ${path.basename(sent.file)} delivered` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
@@ -2270,6 +2337,9 @@ command('queue', () => {
       console.log(`${r.role}${tag}: ${r.total} message(s) — ` + (r.fanout
         ? 'delivered PER READER; a broadcast role has no shared position'
         : `${r.delivered} delivered, ${r.pending} pending`));
+      if (!r.fanout && r.unhandled) console.log(r.everAcked
+        ? `  read but not handled: ${r.unhandled} (delivered, no ack yet — the turn that took them has not said it is done)`
+        : `  read but not handled: ${r.unhandled} — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack ${r.role} <id>`);
       // Read positions are mesh-wide: this node's cursor or any node's read mark, whichever is further.
       const readAt = (f) => f.readTo === null ? '   nobody has read this file — no cursor here, no read mark from any node'
         : `   read to ${f.readTo}/${f.bytes}B ` + (f.readBy ? `on ${f.readBy}${f.readAt ? ' at ' + f.readAt : ''}` : 'here') +
@@ -2361,6 +2431,21 @@ command('queue', () => {
     if (r.neverRead > r.count) {
       console.log(`  note: ${r.neverRead} of ${r.total} queue file(s) have never been consumed at all — ${r.neverRead - r.count} of them newer than ${days}d and left alone. Lower the bar with --days <N> once you know they are dead.`);
     }
+    done(0);
+  } else if (sub === 'forward') {
+    // a block for another role goes to it whole, not retold (lib/queue.mjs, queueForward)
+    const usage = 'Usage: hub queue forward <block-id> <role> --from <who> [--note "<why>"] [--new-reader]';
+    let rest; try { rest = positionals(2, { values: ['--from', '--agent', '--note'], booleans: ['--new-reader'] }); } catch (e) { die(e.message + '\n' + usage); }
+    if (rest.length < 2) die(usage);
+    const fromFlag = typeof getFlag('--agent') === 'string' && typeof getFlag('--from') !== 'string' ? '--agent' : '--from';
+    const note = getFlag('--note');
+    let r;
+    try { r = queueForward(rest[0], rest[1], { from: authorOrDie(fromFlag), note: typeof note === 'string' ? note : undefined, root: resolveQueueRoot(), newReader: args.includes('--new-reader') }); }
+    catch (e) {
+      if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
+      die('queue forward: ' + e.message);
+    }
+    console.log(`→ ${r.forwarded} from ${r.fromQueue}'s queue forwarded whole to ${rest[1]} (${path.basename(r.file)})`);
     done(0);
   } else if (sub === 'ack') {
     // The reader says it handled a block, not only read it. Without this verb read and done
@@ -2459,7 +2544,7 @@ command('demo', () => {
 });
 
 command('serve', () => {
-  const port = parseInt(getFlag('-p') || getFlag('--port') || '7777');
+  const port = parseInt((args.includes('-p') ? getFlag('-p') : null) || getFlag('--port') || '7777');   // -p is the port here, never --project
   startServer(port);
 });
 
@@ -2473,6 +2558,7 @@ const HELP = [
   ['version | --version | -v', 'installed hubd version, and which copy is answering'],
   ['doctor', 'check hub base, team root, locks, queues and writer versions'],
   ['upgrade', 'refresh HUBD.md (the agent protocol) to the installed version'],
+  ['self-update [<version>|latest] [--prefix <dir>]... [--dry]', 'install a release from its GitHub release, sha256-checked'],
   ['status', 'project table'],
   ['brief [-h <hours>]', 'morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody'],
   ['inbox [--hours <N>]', 'what needs a decision now (blocked/overdue/unassigned/stale locks)'],
@@ -2497,8 +2583,9 @@ const HELP = [
   ['reflect --laws --project <proj>', "the project's laws, one per line"],
   ['decide "<what>" --why "<why>" -p <proj>', 'append a decision to ## Decisions'],
   ['next "<the one next action>" -p <proj>', 'set ## Next step'],
-  ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] --by <you>', 'a new task'],
-  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] --by <you>', 'change one task (reassign it)'],
+  ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>', 'a new task; --accept: the check that closes it (hub sweep)'],
+  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)'],
+  ['sweep [--force] [--dry] [--json]', "run the open tasks' accept commands here; exit 0 closes the task"],
   ['task done <id> --why "<ground>" --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],
   ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts'],
@@ -2545,11 +2632,13 @@ const HELP = [
   ['gc [--days 14] [--json]', 'what has piled up, by class — dry: touches nothing'],
   ['gc --apply --by <you>', "archive it (moved, never deleted) and clear this node's litter"],
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
-  ['queue send <role> "<text>" --from <who> [--task <id>]', 'address work to a role'],
+  ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
+  ['queue send <role> "<text>" --from <who> [--task <id>] [--new-reader]', 'address work to a role; a queue nobody reads is refused'],
+  ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
   ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],
   ['queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]', 'the same, again and again'],
   ['queue work <role> [--json]', "the role's ready tasks, as its queue"],
-  ['queue status [<role>] [--json]', 'per role and node: delivered and pending'],
+  ['queue status [<role>] [--json]', 'per role and node: delivered, pending, read but not handled'],
   ['queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]', 'the blocks, each pending or read; moves no cursor'],
   ['queue resolve [file...]', 'a conflicted queue file: ours in place, theirs appended'],
   ['queue gc [--days 30] [--apply]', 'archive queue files nobody ever read'],

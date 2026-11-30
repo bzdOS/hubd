@@ -1437,9 +1437,10 @@ export function runLint(a = {}) {
     // the start of every session: one card reached 116 laws, 17 KB.
     const laws = projectLaws(c.slug);
     const lawBytes = Buffer.byteLength(laws.map(l => l.line).join('\n'), 'utf8');
-    if (lawBytes > LAWS_WARN_BYTES) {
+    const limit = lawsLimit(c.slug);
+    if (lawBytes > limit.bytes) {
       findings.push({ id: 'laws-too-long', severity: 'med', project: c.slug,
-        what: `${c.slug} has ${laws.length} laws, ${(lawBytes / 1024).toFixed(1)} KB, over ${LAWS_WARN_BYTES / 1024} KB: every role reads them at the start of every session`,
+        what: `${c.slug} has ${laws.length} laws, ${(lawBytes / 1024).toFixed(1)} KB, over ${+(limit.bytes / 1024).toFixed(1)} KB (${limit.source}): every role reads them at the start of every session`,
         fix: `hub reflect --laws --project ${c.slug} --json lists them with ids; retire what no longer holds: hub reflect --retire <id> --reason "<why>" --project ${c.slug} --by <head>` });
     }
   }
@@ -2066,6 +2067,8 @@ const SECTIONS_DEFAULT = [
   // On a fleet role's card: an entry quoting an escalation's "<date> · from <role> · id <id>" answers it (escalations.mjs).
   { key: 'owner-decisions', heading: 'Owner decisions',  hint: 'the owner\'s answers to escalations, each quoting the escalation\'s "<date> · from <role> · id <id>"', scaffold: false },
   // Written by hub reflect --accept, read into hub_context: the rules the project's head accepted.
+  // Written by hub goal, read by hub now and hub plan: the one task (an epic) the project works toward.
+  { key: 'goal',          heading: 'Goal',               hint: 'the task the project works toward, set by its head (hub goal); hub now hands out its parts first', scaffold: false },
   { key: 'laws',          heading: 'Laws',               hint: 'the rules the project\'s head accepted from its roles\' reflections (hub reflect --promote); never rotated out', scaffold: false },
 ];
 export function sectionsConfig() {
@@ -3393,6 +3396,21 @@ export function runReflect(a = {}) {
  * returns to every role of the project; a rejected one is a journal line, which keeps the rule
  * off the list until it is said again after it. */
 export const LAWS_WARN_BYTES = 8 * 1024;
+/* The ceiling a project's Laws are held to. 8 KB unless rules.json declares otherwise: a hub whose
+ * laws are measured facts kept on purpose says so in laws['law-cost'] (threshold_kb, and
+ * threshold_kb_dense for the projects in dense_projects), and a check that never read that entry
+ * went red on every cycle over laws its owner had decided to keep. Returns the bytes and where
+ * the number came from. */
+export function lawsLimit(project) {
+  const lc = rulesConfig().laws['law-cost'];
+  const kb = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  if (lc && typeof lc === 'object') {
+    const dense = Array.isArray(lc.dense_projects) && lc.dense_projects.map(slugify).includes(slugify(project));
+    if (dense && kb(lc.threshold_kb_dense)) return { bytes: kb(lc.threshold_kb_dense) * 1024, source: "rules.json laws['law-cost'].threshold_kb_dense (a dense project)" };
+    if (kb(lc.threshold_kb)) return { bytes: kb(lc.threshold_kb) * 1024, source: "rules.json laws['law-cost'].threshold_kb" };
+  }
+  return { bytes: LAWS_WARN_BYTES, source: 'the default' };
+}
 export function projectLaws(project) {
   const card = readCard(canonProject(project));
   const body = card ? sectionHeadings('laws').map(h => sectionBody(card, h)).find(b => b != null) : null;
@@ -3548,6 +3566,77 @@ export function runLawRetire(a = {}) {
     law: { verdict: 'retired', id: law.id, rule: law.rule, reason },
     text: `law retired: ${law.rule.slice(0, 160)} (${reason})`, ...(trace ? { card: trace } : {}) });
   return { ok: true, project, verdict: 'retired', id: law.id, rule: law.rule, reason, history: hist, left: laws.length - 1 };
+}
+
+/* ── A project's goal ──
+ * A project had no goal the hub could read. With 126 open tasks, nearly all high, hub now handed a
+ * worker the oldest high one and hub plan named a chain that led nowhere near the track's tag, while
+ * the epic the track was for waited on nine open tasks neither of them named first; the lead session
+ * stood five hours at night beside an open blocker of the goal, and a supervisor patched the gap with
+ * a private hook. A goal is one task id (an epic as a rule) in the card's Goal section, set by the
+ * head under the same right as a law. Its open dependencies, followed all the way down, are the
+ * work toward it, and hub now hands that work out first. */
+export function projectGoal(project) {
+  const card = readCard(canonProject(project));
+  const body = card ? sectionHeadings('goal').map(h => sectionBody(card, h)).find(b => b != null) : null;
+  const m = /#?([A-Za-z][\w-]*-\d+|\d+)\b/.exec(String(body ?? ''));
+  return m ? m[1] : null;
+}
+/** The open tasks the goal waits on, all the way down, and the goal itself while it is open. */
+export function goalClosure(tasks, goalId) {
+  const byId = new Map(tasks.map(t => [String(t.id), t]));
+  const out = new Set();
+  const stack = [String(goalId)];
+  while (stack.length) {
+    const id = stack.pop();
+    const t = byId.get(id);
+    if (!t || t.status !== 'open' || out.has(id)) continue;
+    out.add(id);
+    for (const d of Array.isArray(t.depends_on) ? t.depends_on : []) stack.push(String(d));
+  }
+  return out;
+}
+/** For each project of `tasks` that has a goal: the goal and its closure. */
+export function goalsOf(tasks) {
+  const goals = new Map();
+  for (const p of new Set(tasks.map(t => t.project).filter(Boolean))) {
+    const g = projectGoal(p);
+    if (g) goals.set(p, { goal: g, closure: goalClosure(tasks, g) });
+  }
+  return goals;
+}
+const onGoal = (goals) => (t) => { const g = goals.get(t.project); return g && g.closure.has(String(t.id)) ? g.goal : null; };
+
+export function runGoal(a = {}) {
+  if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub goal <project> <task-id> --by <head>');
+  const project = canonProject(a.project);
+  if (a.task == null && !a.clear) {
+    const id = projectGoal(project);
+    const tasks = loadTasks().tasks;
+    const t = id ? tasks.find(x => String(x.id) === String(id)) : null;
+    const closure = id ? goalClosure(tasks, id) : new Set();
+    const { list } = eligibleOpen(tasks, { project });
+    return { project, goal: id, text: t ? t.text : null, status: t ? t.status : null, open: closure.size,
+      ready: list.filter(x => closure.has(String(x.id))).map(x => x.id) };
+  }
+  const by = requireAuthor(a.by, 'by');
+  lawRuler(a.project, by);
+  let id = null;
+  if (!a.clear) {
+    const ref = resolveTaskRef(String(a.task).replace(/^#/, ''), loadTasks().tasks, {});
+    if (!ref.known) throw new Error(`no task #${a.task}: a goal is a task the hub holds (an epic, as a rule)`);
+    id = ref.id;
+  }
+  const prevCard = readCard(project);
+  const before = prevCard || cardBaseFor(project);
+  const section = liveHeading(before, 'goal');
+  fs.mkdirSync(PROJ, { recursive: true });
+  const next = editSection(before, section, id ? `#${id} (set ${now()} by ${by})` : '(none)', 'set');
+  atomicWrite(cardPath(project), next);
+  const trace = cardTrace(prevCard, next, [section], 'goal', []);
+  journalAppend({ ts: now(), project, agent: by, kind: 'decision', goal: id,
+    text: id ? `goal of ${project}: #${id}${a.reason ? ' (' + String(a.reason).trim() + ')' : ''}` : `goal of ${project} cleared`, ...(trace ? { card: trace } : {}) });
+  return { ok: true, project, goal: id };
 }
 
 /** Where else this name exists — the pointer a "no card" error owes its caller. */
@@ -4092,6 +4181,21 @@ function requireTaskText(text) {
  * in one minute with nothing said, one of them with two of its five frames made; a rule in their
  * prompt to "close by measurement" did not stop it, so the hub asks for the ground and keeps it on
  * the task and in the journal, where the next reader checks it. */
+/* A task's acceptance command (accept): hub sweep runs it, and exit 0 closes the task. It runs on a
+ * node, in its assignee's working folder, so who may write one is who may rule on the project: its
+ * head, or a fleet role. A command that cannot fail is no acceptance and is refused, and so is more
+ * than one line. */
+const TRIVIAL_ACCEPT = /^\s*(true|:|exit(\s+0)?|\/(usr\/)?bin\/true|echo\b.*)\s*;?\s*$/i;
+function checkAccept(cmd, project, by) {
+  const c = String(cmd ?? '').trim();
+  if (!c) return null;
+  if (/[\r\n]/.test(c)) throw new Error('accept: one line, the command that checks the task is done (it runs with sh -c)');
+  if (c.length > 1000) throw new Error('accept: over 1000 characters; put the check in a script and name the script');
+  if (TRIVIAL_ACCEPT.test(c)) throw new Error(`accept: "${c}" cannot fail, so it accepts nothing; name the check that shows the task is done`);
+  lawRuler(project, by);
+  return c;
+}
+
 export const CLOSE_WHY_MIN = 12;
 function requireCloseWhy(why, id) {
   const w = typeof why === 'string' ? why.trim().replace(/\s+/g, ' ') : '';
@@ -4183,6 +4287,22 @@ function linkHints(db, { id, text, deps, tags }) {
   return out;
 }
 
+/* A project's task with nobody on it is nobody's. A head's sensor wakes it for the tasks on the head
+ * or filed by it, so a blocker filed without an assignee sat a night unseen, and an owner's asks sat
+ * two days. A task of a project with one live head (a role card of rank head, not switched off) is
+ * the head's until the head hands it on. Several live heads, or none: nobody is guessed, and the
+ * caller is told. A hub with no role cards at all is a hub without heads, and is told nothing. */
+export function projectHeadFor(projectName) {
+  const reg = roleRegistry();
+  if (!reg.size) return { head: null, warning: null };
+  const set = projectSlugSet(projectName);
+  const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
+  const project = canonProject(projectName);
+  if (heads.length === 1) return { head: heads[0], warning: `assigned to ${heads[0]}, the head of ${project}: a task of a project is never nobody's` };
+  if (heads.length > 1) return { head: null, warning: `${project} has ${heads.length} live heads (${heads.join(', ')}): name the assignee, nobody holds this task` };
+  return { head: null, warning: `${project} has no live head: nobody holds this task, give it an assignee` };
+}
+
 export function runTaskAdd(a) {
   const author = requireAuthor(a.by, 'by');
   requireTaskText(a.text);
@@ -4194,14 +4314,18 @@ export function runTaskAdd(a) {
     const deps = Array.isArray(a.depends_on) ? a.depends_on : [];
     const guard = dependsOnGuard(db, id, deps);
     const hints = linkHints(db, { id, text: a.text, deps, tags: norm.tags });
+    const accept = a.accept != null ? checkAccept(a.accept, a.project, author) : null;
+    const owner = a.assignee ? null : projectHeadFor(a.project);
+    if (owner && owner.warning) hints.push(owner.warning);
     const t = {
       // New work lands on the canonical slug, so an alias never grows a fresh backlog of its own.
       id, project: canonProject(a.project), text: a.text,
       importance: a.importance || 'normal', deadline: resolveDeadline(a.deadline),
-      cat: norm.cat, tags: norm.tags, assignee: a.assignee || null, status: 'open',
+      cat: norm.cat, tags: norm.tags, assignee: a.assignee || (owner && owner.head) || null, status: 'open',
       created: now(), by: author,
       depends_on: deps,
       resources: Array.isArray(a.resources) ? a.resources.map(slugify) : [],
+      ...(accept ? { accept, acceptBy: author } : {}),
     };
     fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }) + '\n');
     shareMode(TASK_EVENTS);
@@ -4605,6 +4729,17 @@ export function runTaskUpdate(a) {
     // next to it was editable. Passing it to update returned ok and silently did nothing.
     for (const k of ['status', 'importance', 'text', 'deadline', 'assignee']) if (a[k] != null) patch[k] = a[k];
     if (patch.deadline) patch.deadline = resolveDeadline(patch.deadline);
+    if (a.accept != null) {
+      const c = checkAccept(a.accept, t.project, author);
+      patch.accept = c; patch.acceptBy = c ? author : null;
+    }
+    // taking the assignee off an open task hands it back to its project's head, not to nobody
+    let ownerWarning = null;
+    if (a.assignee != null && !String(a.assignee).trim() && (patch.status || t.status) === 'open') {
+      const owner = projectHeadFor(t.project);
+      patch.assignee = owner.head || '';
+      ownerWarning = owner.warning;
+    }
     // cat and tags move together: an off-enum cat becomes a tag (see normalizeCat), so
     // editing either one has to recompute both from the task's current pair.
     if (a.cat != null || a.tags != null) {
@@ -4700,6 +4835,7 @@ export function runTaskUpdate(a) {
     const resourceHint = a.status === 'done' ? staleResourceHint(t) : null;
     const task = { ...t, ...patch };
     if (patch.status && patch.status !== 'done') delete task.done;   // as the fold does
+    if (ownerWarning) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), ownerWarning] };
     return { ok: true, task, ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });
   /* A closed task holds nothing. `hub claim --task` marks a task started, and closing it used to
@@ -5069,6 +5205,16 @@ export function runTrajectory(a = {}) {
   for (const [id, d] of depth) if (d > max) { max = d; end = id; }
   const criticalPath = [];
   for (let x = end; x != null; x = parent.get(x)) criticalPath.unshift(x);
+  // the way to the goal: its longest open chain, and which of its parts can start now
+  let goal = null;
+  const gid = proj ? projectGoal(proj) : null;
+  if (gid) {
+    const closure = goalClosure(all, gid);
+    const pathTo = [];
+    if (depth.has(String(gid))) for (let x = String(gid); x != null; x = parent.get(x)) pathTo.unshift(x);
+    goal = { id: gid, open: closure.size, done: byId.get(String(gid))?.status === 'done',
+      ready: ready.filter(t => closure.has(String(t.id))).map(t => t.id), path: pathTo };
+  }
 
   return {
     project: proj,
@@ -5081,6 +5227,7 @@ export function runTrajectory(a = {}) {
     blocked,
     layers,
     criticalPath,
+    goal,
     cycles: cyclic,
     weighting: _timed
       ? `measured minutes: median of tasks closed within 7 days in ${_timed} project(s); fallback 1 unit`
@@ -5215,7 +5362,7 @@ const tagList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('
  * A pure function: the ready tasks, the live claims, the owner roles and the dates come in, the
  * choice goes out. No file, no clock, so the same inputs give the same task on every node, and
  * the cases are checked as a table (tests/logic/tasks.mjs). */
-export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, today, today3 }) {
+export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, today, today3, goalOf = () => null }) {
   role = String(role);
   const only = tagList(onlyTags), skip = tagList(skipTags);
   const isOwner = isOwnerTask(owners instanceof Set ? owners : new Set(owners));
@@ -5238,7 +5385,9 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     else if (banned || (only.length && !tags.some(x => only.includes(x)))) skipped.tags++;
     else free.push(t);
   }
-  const take = [...mine, ...free];
+  // the goal's work first, the role's own before the free within it, then the rest as before
+  const g = (t) => (goalOf(t) ? 1 : 0);
+  const take = [...mine.filter(g), ...free.filter(g), ...mine.filter(t => !g(t)), ...free.filter(t => !g(t))];
   const base = { eligible: take.length, ready: ready.length, skipped, skippedOwn };
   const NAMED = 5;
   const keptBack = !skippedOwn.length ? '' : '; skipped own: ' + skippedOwn.slice(0, NAMED).map(x => `${x.id} (${x.tag})`).join(', ') +
@@ -5254,7 +5403,7 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     const hit = only.length ? tagList(t.tags).find(x => only.includes(x)) : null;
     pick = 'unassigned' + (hit ? `, tag ${hit}` : '');
   }
-  return { task: t, why: [pick, ...urgencyReasons(t, today, today3)].join(' · ') + keptBack,
+  return { task: t, why: [...(goalOf(t) ? [`on the way to the goal #${goalOf(t)}`] : []), pick, ...urgencyReasons(t, today, today3)].join(' · ') + keptBack,
     runnerUp: take[1] ? { id: take[1].id, text: (take[1].text || '').slice(0, 80) } : null, ...base };
 }
 
@@ -5265,7 +5414,7 @@ export function runNext(a = {}) {
     if (a.assignee) throw new Error('for and assignee ask different questions: for <role> already takes the role\'s own tasks first');
     const { list, blocked } = eligibleOpen(loadTasks().tasks, { project: a.project });
     const r = pickForRole({ ready: list, claims: activeClaims(loadClaims().claims), owners: ownerRoles(),
-      role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, today, today3 });
+      role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, today, today3, goalOf: onGoal(goalsOf(loadTasks().tasks)) });
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length };
   }
@@ -5275,9 +5424,13 @@ export function runNext(a = {}) {
       ? `nothing is ready: all ${blocked.length} open task(s) here wait on something still open (hub plan shows the chain)`
       : 'nothing open here', blockedCount: blocked.length };
   }
-  const sorted = [...list].sort(byUrgency(today3));
+  const goals = goalsOf(loadTasks().tasks);
+  const goalOf = onGoal(goals);
+  const urgent = byUrgency(today3);
+  const sorted = [...list].sort((x, y) => (goalOf(y) ? 1 : 0) - (goalOf(x) ? 1 : 0) || urgent(x, y));
   const t = sorted[0];
   const reasons = urgencyReasons(t, today, today3);
+  if (goalOf(t)) reasons.unshift(`on the way to the goal #${goalOf(t)}`);
   if (!reasons.length) reasons.push('oldest of the equally urgent');
   if (t.owner_kind === 'human' || (t.assignee && new Set(ownerRoles()).has(t.assignee)))
     reasons.push('NOTE: this one is the owner\'s to press, not an agent\'s — prepare it, do not decide it');

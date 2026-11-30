@@ -1,0 +1,95 @@
+/* selfupdate.mjs — install a hubd release from its GitHub release, not from the npm registry.
+ *
+ * A release carries two assets: the npm tarball built from its tag (scripts/pack-release.sh) and
+ * SHA256SUMS. `hub self-update [<version>|latest]` reads SHA256SUMS, downloads the tarball, refuses
+ * it unless its sha256 is the one listed, and runs `npm install -g --prefix <P> <tarball>` into each
+ * prefix: by default the one this hub runs from, or every `--prefix` given (a node often has more
+ * than one: the one a timer runs, the one its roles run). Nothing here waits on a registry, its
+ * cache, or a publish: a node takes the version the release names, and the release is a tag.
+ *
+ * HUBD_RELEASES_URL replaces https://github.com/bzdOS/hubd/releases (a mirror, or file:// in tests);
+ * under it a version is download/v<version>/<asset>, and the newest is latest/download/<asset>. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+export const PKG = '@bzdos/hubd';
+export const releasesBase = () => (process.env.HUBD_RELEASES_URL || 'https://github.com/bzdOS/hubd/releases').replace(/\/+$/, '');
+const ASSET_RE = /^bzdos-hubd-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/;
+
+/** The npm prefix a file of an installed hubd sits under, or null (a checkout, a bundled copy). */
+export function prefixOf(file) {
+  const f = path.resolve(file);
+  for (const tail of [path.join('lib', 'node_modules', '@bzdos', 'hubd'), path.join('node_modules', '@bzdos', 'hubd')]) {
+    const i = f.indexOf(path.sep + tail + path.sep);
+    if (i > 0) return f.slice(0, i);
+  }
+  return null;
+}
+
+/** The hubd version installed under a prefix, or null. */
+export function installedAt(prefix) {
+  for (const p of [path.join(prefix, 'lib', 'node_modules', '@bzdos', 'hubd', 'package.json'), path.join(prefix, 'node_modules', '@bzdos', 'hubd', 'package.json')]) {
+    try { return JSON.parse(fs.readFileSync(p, 'utf8')).version || null; } catch {}
+  }
+  return null;
+}
+
+async function get(url) {
+  if (url.startsWith('file://')) {
+    try { return fs.readFileSync(fileURLToPath(url)); } catch { throw new Error(`not found: ${url}`); }
+  }
+  let res;
+  try { res = await fetch(url, { redirect: 'follow' }); } catch (e) { throw new Error(`could not reach ${url}: ${e.cause?.code || e.message}`); }
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}${res.status === 404 ? ' (no such release, or it has no such asset)' : ''}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Which asset SHA256SUMS names, and its sha256. A version asked for must be the one listed. */
+export function pickAsset(sums, want) {
+  const rows = String(sums).split('\n').map(l => l.trim().match(/^([0-9a-f]{64})\s+\*?(\S+)$/i)).filter(Boolean)
+    .map(m => ({ sha: m[1].toLowerCase(), name: m[2], version: (m[2].match(ASSET_RE) || [])[1] })).filter(r => r.version);
+  if (!rows.length) throw new Error('SHA256SUMS names no hubd tarball (bzdos-hubd-<version>.tgz)');
+  const r = want ? rows.find(x => x.version === want) : rows[0];
+  if (!r) throw new Error(`SHA256SUMS of v${want} names ${rows.map(x => x.name).join(', ')}, not bzdos-hubd-${want}.tgz`);
+  return r;
+}
+
+/** Fetch, check, install. Returns { version, sha, url, prefixes: [{ prefix, from, to, status, error? }] };
+ *  status is installed | already | would install | failed. Throws before installing anything when
+ *  the release, its sums, or the tarball's sha256 is wrong. */
+export async function selfUpdate({ version = 'latest', prefixes = [], dry = false, force = false,
+  runningFile = fileURLToPath(import.meta.url), npm = process.platform === 'win32' ? 'npm.cmd' : 'npm' } = {}) {
+  const want = version === 'latest' ? null : String(version).replace(/^v/, '');
+  if (want && !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(want)) throw new Error(`"${version}" is no version: give X.Y.Z, vX.Y.Z or latest`);
+  const targets = prefixes.length ? prefixes.map(p => path.resolve(p)) : [prefixOf(runningFile)];
+  if (!targets[0]) throw new Error(`this hub runs from ${path.dirname(runningFile)}, which is no npm install of ${PKG}: name the prefix to install into with --prefix <dir>`);
+  const base = releasesBase();
+  const dir = want ? `${base}/download/v${want}` : `${base}/latest/download`;
+  const asset = pickAsset((await get(`${dir}/SHA256SUMS`)).toString('utf8'), want);
+  const url = `${base}/download/v${asset.version}/${asset.name}`;
+  const buf = await get(url);
+  const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  if (sha !== asset.sha) throw new Error(`${asset.name}: sha256 ${sha} is not the ${asset.sha} SHA256SUMS lists — nothing installed`);
+  const out = { version: asset.version, sha, url, prefixes: [] };
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-update-'));
+  try {
+    const tgz = path.join(tmp, asset.name);
+    fs.writeFileSync(tgz, buf);
+    for (const prefix of targets) {
+      const from = installedAt(prefix);
+      const row = { prefix, from, to: asset.version };
+      if (from === asset.version && !force) { out.prefixes.push({ ...row, status: 'already' }); continue; }
+      if (dry) { out.prefixes.push({ ...row, status: 'would install' }); continue; }
+      const r = spawnSync(npm, ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel', 'error', tgz],
+        { encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1', npm_config_update_notifier: 'false' } });
+      const now = installedAt(prefix);
+      if (r.status === 0 && now === asset.version) out.prefixes.push({ ...row, status: 'installed' });
+      else out.prefixes.push({ ...row, status: 'failed', error: (r.error ? r.error.message : String(r.stderr || '').trim().split('\n').slice(-3).join(' | ')) || `installed ${now || 'nothing'}` });
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  return out;
+}

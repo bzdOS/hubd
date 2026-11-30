@@ -158,6 +158,17 @@ ok(!lrIds.some(x => x.endsWith(':fine')), 'runLint: a card with a digest and sec
   const many = core.runLint({ projects: ['lawful'] }).findings.filter(f => f.id === 'laws-too-long');
   ok(few.length === 0 && many.length === 1 && /lawful has 120 laws, \d+\.\d KB, over 8 KB/.test(many[0].what) && /hub reflect --retire <id>/.test(many[0].fix),
     `runLint: Laws past 8 KB are a finding that says how to retire one (${many[0] && many[0].what})`);
+  ok(/over 8 KB \(the default\)/.test(many[0].what), 'runLint: and names the ceiling and where it came from');
+  // a hub that keeps its laws on purpose declares the ceiling in rules.json, and lint reads it
+  const rules = path.join(lrRoot, 'rules.json');
+  fs.writeFileSync(rules, JSON.stringify({ laws: { 'law-cost': { text: 'laws cost every session', threshold_kb: 8, threshold_kb_dense: 32, dense_projects: ['lawful'] } } }));
+  const dense = core.runLint({ projects: ['lawful'] }).findings.filter(f => f.id === 'laws-too-long');
+  ok(dense.length === 0, 'runLint: a dense project under its declared 32 KB is quiet');
+  fs.writeFileSync(rules, JSON.stringify({ laws: { 'law-cost': { threshold_kb: 12 } } }));
+  const twelve = core.runLint({ projects: ['lawful'] }).findings.filter(f => f.id === 'laws-too-long');
+  ok(twelve.length === 1 && /over 12 KB \(rules\.json laws\['law-cost'\]\.threshold_kb\)/.test(twelve[0].what),
+    `runLint: a declared ceiling is used and named (${twelve[0] && twelve[0].what})`);
+  fs.rmSync(rules);
   fs.rmSync(path.join(lrRoot, 'projects', 'lawful.md'));
 }
 ok(lr1.findings.find(f => f.id === 'card-empty').law && lr1.findings.find(f => f.id === 'card-empty').lawDeclared === false,
@@ -792,12 +803,12 @@ const AK = mktmp();
   for (let i = 1; i <= 12; i++) queueLib.queueSend('ak', 'order ' + i, { from: 'dev-t', root: AK, node: 'n1' });
   await queueLib.queueWait('ak', { root: AK, timeout: 0 });
   ok(queueLib.peekQueueDepthWithAcks('ak', { root: AK }).unacked === 12, 'acks: a delivered block is unacked until acked');
-  const never = queueLib.queueSendChecked('ak', 'order 13', { from: 'dev-t', root: AK });
+  const never = queueLib.queueSendChecked('ak', 'order 13', { from: 'dev-t', root: AK, newReader: true });
   ok(never.unacked === 12 && /never acked a block/.test(never.ackNote || ''), 'acks: a role that reads and has never acked is said to be one: its unacked count is its history, not a backlog');
   queueLib.queueAck('ak', 'n1-12', { root: AK });
   queueLib.queueAck('ak', '3', { root: AK });
   const u = queueLib.peekQueueDepthWithAcks('ak', { root: AK });
-  ok(!queueLib.queueSendChecked('ak', 'order 14', { from: 'dev-t', root: AK }).ackNote, 'acks: once the role acks, the send says nothing of it');
+  ok(!queueLib.queueSendChecked('ak', 'order 14', { from: 'dev-t', root: AK, newReader: true }).ackNote, 'acks: once the role acks, the send says nothing of it');
   ok(u.unacked === 10 && !u.unackedBlocks.some(b => b.id === 'n1-12' || b.id === 'n1-3'),
     `acks: an acked block leaves the unacked count, and a bare number is the one id ending in it (it only ever grew; got ${u.unacked})`);
   // a trimmed shard that still holds id 12 but not id 1, read before the shard that holds id 1
@@ -1076,13 +1087,13 @@ const AK = mktmp();
   // its send is told hubd cannot see its reads, never that its reader stopped, even with an old read mark about
   fs.mkdirSync(path.join(D, 'queues', 'read'), { recursive: true });
   fs.writeFileSync(path.join(D, 'queues', 'read', 'dfile.elm.json'), JSON.stringify({ at: '2026-09-01 10:00', files: { 'dfile.cedar.queue.md': { offset: 10 } } }));
-  const ex = queueLib.queueSendChecked('dfile', 'order 9', { from: 'head-x', root: D });
+  const ex = queueLib.queueSendChecked('dfile', 'order 9', { from: 'head-x', root: D, newReader: true });
   ok(ex.readerUnseen === true && ex.inFile === 9 && ex.pending === undefined && !ex.readOn && /queue\.exempt/.test(ex.note) &&
     /cannot see what it has read/.test(ex.note) && !/stopped|never consumed/.test(ex.note),
     `send: to a role in queue.exempt the answer says hubd cannot see its reads, not that its reader stopped (${ex.note})`);
   fs.rmSync(path.join(D, 'queues', 'read', 'dfile.elm.json'));
   fs.rmSync(path.join(T0, 'limits.json'));
-  const nx = queueLib.queueSendChecked('dfile', 'order 10', { from: 'head-x', root: D });
+  const nx = queueLib.queueSendChecked('dfile', 'order 10', { from: 'head-x', root: D, newReader: true });
   ok(nx.pending === 10 && !nx.readerUnseen && /no node has left a read mark/.test(nx.note), 'send: out of queue.exempt, the same role gets the depth and the plain note again');
 
   // what doctor lists: 80% of a limit and up, fullest first
@@ -1114,7 +1125,7 @@ const AK = mktmp();
   const nf = queueLib.queuesNearFull({ root: F });
   ok(nf.find(x => x.role === 'dfleet')?.fleet === true && nf.find(x => x.role === 'dfleet').full && !nf.find(x => x.role === 'dwork').fleet,
     'escalation: doctor\'s list still shows a fleet-rank queue over the limit, marked as such');
-  const c = cli(['queue', 'send', 'dwork', 'from the CLI', '--from', 'dhead'], { env: { HUBD_QUEUE_DIR: F, HUBD_TEAM_DIR: F }, cwd: F });
+  const c = cli(['queue', 'send', 'dwork', 'from the CLI', '--from', 'dhead', '--new-reader'], { env: { HUBD_QUEUE_DIR: F, HUBD_TEAM_DIR: F }, cwd: F });
   ok(c.code === 4 && /^Error \[queue-full\]: queue full: dwork/.test(c.stderr), `escalation: the CLI exits 4 and names the code (${c.code}, ${c.stderr.slice(0, 50)})`);
   const d = cli(['doctor'], { env: { HUBD_QUEUE_DIR: F, HUBD_TEAM_DIR: F }, cwd: F });
   ok(/dfleet: 61 msg, \d+B unread  — OVER THE LIMIT, not refused \(rank fleet/.test(d.out) && /dwork: 60 msg, \d+B unread  — FULL, sends to it are refused/.test(d.out),
@@ -1127,7 +1138,7 @@ const AK = mktmp();
   const Q = mktmp(), hub = path.join(Q, 'hub'), team = path.join(Q, 'team'); fs.mkdirSync(team);
   const env = { HUBD_DIR: hub, HUBD_TEAM_DIR: team, HUBD_QUEUE_DIR: team };
   const q = (argv, more = {}) => cli(argv, { env: { ...env, ...more }, cwd: team });
-  ok(q(['queue', 'send', 'smoketest', 'hello smoke', '--from', 'tester']).code === 0, 'queue send: exit 0');
+  ok(q(['queue', 'send', 'smoketest', 'hello smoke', '--from', 'tester', '--new-reader']).code === 0, 'queue send: exit 0');
   const w1 = q(['queue', 'wait', 'smoketest', '--timeout', '0']);
   ok(w1.code === 0 && /hello smoke/.test(w1.out), 'queue wait: delivers what was sent, exit 0');
   const w2 = q(['queue', 'wait', 'smoketest', '--timeout', '0']);
@@ -1151,11 +1162,11 @@ const AK = mktmp();
   const w3 = q(['queue', 'wait', 'smoketest', '--timeout', '0']);
   ok(/another waiter/i.test(w3.stderr) && (w3.code === 0 || w3.code === 2), 'queue wait: another live waiter is a warning on stderr, and the wait still runs');
   fs.rmSync(marker, { force: true });
-  const s0 = q(['queue', 'send', 'smoketest', 'no author'], { HUBD_AGENT: '' });
+  const s0 = q(['queue', 'send', 'smoketest', 'no author', '--new-reader'], { HUBD_AGENT: '' });
   ok(s0.code !== 0 && /from required/.test(s0.out), 'queue send: refused without --from or HUBD_AGENT, and the error names the flag');
-  ok(q(['queue', 'send', 'smoketest', 'floored'], { HUBD_AGENT: 'dev-smoke' }).code === 0, 'queue send: HUBD_AGENT floors an omitted --from');
+  ok(q(['queue', 'send', 'smoketest', 'floored', '--new-reader'], { HUBD_AGENT: 'dev-smoke' }).code === 0, 'queue send: HUBD_AGENT floors an omitted --from');
   // a file sent as the message: 20 KB is refused with the rule, 2 KB goes
-  const fileSend = (bytes) => cli(['queue', 'send', 'smokefile', '-', '--from', 'tester'], { env, cwd: team, input: 'line of a log file\n'.repeat(Math.ceil(bytes / 19)).slice(0, bytes) });
+  const fileSend = (bytes) => cli(['queue', 'send', 'smokefile', '-', '--from', 'tester', '--new-reader'], { env, cwd: team, input: 'line of a log file\n'.repeat(Math.ceil(bytes / 19)).slice(0, bytes) });
   const big = fileSend(20480);
   ok(big.code === 1 && /^Error: message refused: \d+ bytes, over the 16384-byte limit \(HUBD_MSG_MAX\)\. A message is prose, not cargo: put the artifact in a file on your node and send its path, size and sha256sum\./m.test(big.stderr),
     'queue send: a 20 KB file is refused, exit 1, and the error says where the artifact goes');
@@ -1259,6 +1270,51 @@ const AK = mktmp();
   ok(j.code === 0 && JSON.parse(j.stdout).blocks.length === 2, 'queue list: --json gives the blocks');
   ok(cli(['queue', 'list'], { env, cwd: L }).code === 1 && cli(['queue', 'list', 'lv', '-n', '0'], { env, cwd: L }).code === 1,
     'queue list: no role, or a count of 0, is refused');
+}
+
+/* ── A queue nobody reads is refused at the send ──
+ * A hook refused such a send for one client; every other client wrote into it in silence, and
+ * orders sat for days. hubd refuses it itself when it sees no reader at all. */
+{
+  const NR = mktmp();
+  core.setHubBase(NR); core.ensureHubDirs();
+  const e = { HUBD_DIR: NR, HUBD_TEAM_DIR: NR, HUBD_QUEUE_DIR: NR };
+  // a hub with no role cards cannot tell a typo from a role not started: it sends as before
+  ok(cli(['queue', 'send', 'worker', 'first order', '--from', 'dev-t'], { env: e, cwd: NR }).code === 0, 'no reader: a hub with no role cards sends as before');
+  core.runResourceSet({ slug: 'relay-head', type: 'role', attrs: { rank: 'head', project: 'relay' }, by: 'owner' });
+  const probe = cli(['queue', 'send', 'zzz-no-reader-probe', 'x', '--from', 'dev-t'], { env: e, cwd: NR });
+  ok(probe.code !== 0 && /\[no-reader\]: queue "zzz-no-reader-probe" has no reader/.test(probe.out) && /--new-reader/.test(probe.out) &&
+    !(fs.existsSync(path.join(NR, 'queues')) ? fs.readdirSync(path.join(NR, 'queues')) : []).some(f => f.startsWith('zzz-no-reader-probe')),
+    `no reader: the send is refused, says how to send to a role about to start, and writes nothing (${probe.code})`);
+  ok(cli(['queue', 'send', 'zzz-new-role', 'first order', '--from', 'dev-t', '--new-reader'], { env: e, cwd: NR }).code === 0,
+    'no reader: --new-reader sends to a role whose first session is coming');
+  const err = (role, opts = {}) => { try { queueLib.queueSendChecked(role, 'x', { from: 'dev-t', root: NR, ...opts }); return ''; } catch (x) { return x.code || x.message; } };
+  ok(err('zzz-mcp') === 'no-reader' && err('zzz-mcp', { newReader: true }) === '', 'no reader: the same through the library, and newReader lets it through');
+  ok(err('owner') === '', 'no reader: the owner\'s queue is never refused');
+  core.runResourceSet({ slug: 'relay-dev', type: 'role', attrs: { rank: 'worker', project: 'relay' }, by: 'owner' });
+  ok(err('relay-dev') === '', 'no reader: a role on record is sent to before its first read');
+  core.runHeartbeat({ agent: 'night-worker', role: 'night-worker', status: 'waiting' });
+  ok(err('night-worker') === '', 'no reader: a role with a session present is sent to');
+  queueLib.queueSendChecked('reader-x', 'first', { from: 'dev-t', root: NR, newReader: true });
+  queueLib.queueWaitOnce ? queueLib.queueWaitOnce('reader-x', { root: NR }) : cli(['queue', 'wait', 'reader-x', '--timeout', '1'], { env: e, cwd: NR });
+  ok(err('reader-x') === '', 'no reader: a queue read once is a queue with a reader');
+  // read is not handled: status says what was delivered and never acked, apart from the history
+  const st = cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out;
+  ok(/read but not handled: 1 — this role has never acked a block/.test(st), `status: a block read and never acked is counted apart (${st.split('\n')[1]})`);
+  const ackId = (fs.readFileSync(path.join(NR, 'queues', fs.readdirSync(path.join(NR, 'queues')).find(f => /^reader-x\..*queue\.md$/.test(f))), 'utf8').match(/· id (\S+)/) || [])[1];
+  cli(['queue', 'ack', 'reader-x', ackId], { env: e, cwd: NR });
+  ok(!/read but not handled/.test(cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out), `status: acked, it is handled (${ackId})`);
+  // forward: the block goes whole, under one line that says who passed it on
+  const long = 'point 1: gate-head needs the port list by noon\npoint 2: and the TLS cert path\n  indented, kept as is';
+  const sent = queueLib.queueSendChecked('reader-x', long, { from: 'dispatch-a', root: NR, task: undefined });
+  const fid = (fs.readFileSync(path.join(NR, 'queues', fs.readdirSync(path.join(NR, 'queues')).find(f => /^reader-x\..*queue\.md$/.test(f))), 'utf8').match(/· id (\S+)/g) || []).pop().slice(5);
+  const fw = cli(['queue', 'forward', fid, 'relay-dev', '--from', 'team-dispatch', '--note', 'yours, not mine'], { env: e, cwd: NR });
+  const got = fs.readFileSync(path.join(NR, 'queues', fs.readdirSync(path.join(NR, 'queues')).find(f => /^relay-dev\..*queue\.md$/.test(f))), 'utf8');
+  ok(fw.code === 0 && new RegExp(`FORWARDED by team-dispatch from queue reader-x · first sent .* by dispatch-a · id ${fid} · yours, not mine\n${long.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(got),
+    `forward: the block arrives whole under one forward line (${fw.out.trim()})`);
+  ok(sent && cli(['queue', 'forward', fid, 'zzz-nobody', '--from', 'team-dispatch'], { env: e, cwd: NR }).code === 5, 'forward: to a queue with no reader it is refused like a send');
+  ok(cli(['queue', 'forward', 'nope-99', 'relay-dev', '--from', 'team-dispatch'], { env: e, cwd: NR }).code !== 0, 'forward: a block that is not there is an error');
+  ok(/not a valid role|role/i.test(err('../escaped')) && err('../escaped') !== 'no-reader', 'no reader: a name that is no role is refused as such first');
 }
 
 done();

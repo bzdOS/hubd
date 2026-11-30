@@ -143,7 +143,7 @@ REQS2=$(cat <<EOF
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hub_report","arguments":{"project":"attr","agent":"doc-auditor@proj-29","kind":"done","text":"DECIDE: attribution test | must keep the explicit name\nNOTE: explicit agent, empty by"}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hub_task_add","arguments":{"project":"attr","text":"attribution task","by":"doc-auditor@proj-29"}}}
-{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"attr-role","text":"sent with agent, not from","agent":"doc-auditor@proj-29"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"attr-role","text":"sent with agent, not from","agent":"doc-auditor@proj-29","new_reader":true}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hub_report","arguments":{"project":"attr","text":"NOTE: nobody named — the floor applies"}}}
 EOF
 )
@@ -172,12 +172,12 @@ D4="$(mktemp -d)"
 REQS4=$(cat <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"local","text":"first","from":"o"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"local","text":"first","from":"o","new_reader":true}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hub_queue_wait","arguments":{"role":"local","timeout":2}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"local","text":"a","from":"o"}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"local","text":"b","from":"o"}}}
-{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"remote","text":"a","from":"o"}}}
-{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"remote","text":"b","from":"o"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"remote","text":"a","from":"o","new_reader":true}}}
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"remote","text":"b","from":"o","new_reader":true}}}
 EOF
 )
 OUT4=$(printf '%s\n' "$REQS4" | HUBD_DIR="$D4" HUBD_AGENT=dev-t node hub/index.mjs 2>/dev/null)
@@ -201,7 +201,7 @@ REQS3=$(cat <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hub_heartbeat","arguments":{"agent":"fleet-role","role":"fleet-role","status":"waiting"}}}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"head-orchestrator","text":"escalation","from":"fleet-role"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"hub_queue_send","arguments":{"role":"head-orchestrator","text":"escalation","from":"fleet-role","new_reader":true}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"hub_report","arguments":{"project":"onedir","agent":"fleet-role","text":"FACT: one directory"}}}
 EOF
 )
