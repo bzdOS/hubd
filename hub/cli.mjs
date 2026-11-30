@@ -2452,14 +2452,19 @@ command('queue', () => {
     // look alike: the sender sees pending=0 and cannot tell a block that was handled from one
     // a session read and then died on. The library had queueAck from the start; the CLI did
     // not offer it, so a role loop had no way to ack a block.
+    // Every id given is acked: a role loop acks the blocks of a turn in one call, and an id past
+    // the first used to be dropped in silence, so the loop's own count said done and the queue did not.
     const rest = positionals(2, {});
-    if (rest.length < 2) die('Usage: hub queue ack <role> <block-id>');
-    try {
-      const r = queueAck(rest[0], rest[1], { root: resolveQueueRoot() });
-      console.log(r && r.ok === false ? `  ack ${rest[1]}: ${r.reason || 'not acked'}`
-        : `  ack ${rest[1]}: acked`);
-      done(0);
-    } catch (e) { die('queue ack: ' + (e && e.message ? e.message : e)); }
+    if (rest.length < 2) die('Usage: hub queue ack <role> <block-id> [<block-id>...]');
+    let failed = 0;
+    for (const id of rest.slice(1)) {
+      try {
+        const r = queueAck(rest[0], id, { root: resolveQueueRoot() });
+        if (r && r.ok === false) failed++;
+        console.log(r && r.ok === false ? `  ack ${id}: ${r.reason || 'not acked'}` : `  ack ${id}: acked`);
+      } catch (e) { failed++; console.log(`  ack ${id}: ${e && e.message ? e.message : e}`); }
+    }
+    done(failed ? 1 : 0);
   } else if (sub === 'repair') {
     try { if (positionals(2, { booleans: ['--apply', '--json'] }).length) die('Usage: hub queue repair [--apply] [--json]'); } catch (e) { die(e.message); }
     const apply = args.includes('--apply');

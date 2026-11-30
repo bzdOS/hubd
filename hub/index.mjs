@@ -421,7 +421,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       role: { type: 'string', description: 'the role whose queue the block was delivered to' },
       id: { type: ['string', 'integer'], description: 'block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54' },
-    }, required: ['role', 'id'] } },
+      ids: { type: 'array', items: { type: ['string', 'integer'] }, description: 'several block ids at once, e.g. every block a turn handled; with or instead of id' },
+    }, required: ['role'] } },
 
   { name: 'hub_queue_forward',
     description: 'Pass a queue block on to the role it is really for, WHOLE: its body byte for byte, under one line that says who forwarded it, from which queue, its first sender and id; the task it named goes with it. A message for another role retold in your own words loses what the retelling leaves out — forward it instead. The target is checked like any send (a queue with no reader is refused unless new_reader).',
@@ -552,7 +553,13 @@ const DISPATCH = {
   // client, and then the cursor stays shared per node exactly as before.
   hub_queue_wait: (a) => queueWait(a.role, { timeout: Math.min(a.timeout || 45, 540), root: teamRoot(), subscriber: subscriberId(), work: !!a.tasks }),
   hub_queue_wait_all: (a) => queueWaitAll({ timeout: Math.min(a.timeout || 45, 540), root: teamRoot(), subscriber: subscriberId() }),
-  hub_queue_ack: (a) => queueAck(a.role, a.id, { root: teamRoot() }),
+  hub_queue_ack: (a) => {
+    const ids = [...(a.id != null ? [a.id] : []), ...(Array.isArray(a.ids) ? a.ids : [])];
+    if (!ids.length) throw new Error('hub_queue_ack: give id or ids');
+    if (ids.length === 1 && !Array.isArray(a.ids)) return queueAck(a.role, ids[0], { root: teamRoot() });
+    const results = ids.map(id => { try { return { id, ...queueAck(a.role, id, { root: teamRoot() }) }; } catch (e) { return { id, ok: false, reason: e.message }; } });
+    return { ok: results.every(r => r.ok !== false), results };
+  },
   hub_queue_forward: (a) => queueForward(a.id, a.role, { from: a.from, note: a.note, root: teamRoot(), newReader: a.new_reader === true, remote: a.local === false }),
 };
 

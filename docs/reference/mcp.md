@@ -468,7 +468,8 @@ Confirm that a delivered queue block was processed, not just read. Without this,
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `role` | string | yes | the role whose queue the block was delivered to |
-| `id` | string or integer | yes | block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54 |
+| `id` | string or integer |  | block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54 |
+| `ids` | (string or integer)[] |  | several block ids at once, e.g. every block a turn handled; with or instead of id |
 
 ### hub_queue_forward
 

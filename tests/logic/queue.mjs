@@ -1147,6 +1147,12 @@ const AK = mktmp();
   const ak = q(['queue', 'ack', 'smoketest', bid || 'none']);
   ok(bid && ak.code === 0 && ak.out.includes(`ack ${bid}: acked`), `queue ack: the CLI acks a block it handled by its id (got ${ak.out.trim()})`);
   ok(q(['queue', 'ack', 'smoketest']).code !== 0, 'queue ack: without a block id it is a usage error');
+  // a turn's blocks in one call: every id is acked, none dropped
+  q(['queue', 'send', 'smoketest', 'two', '--from', 'tester']); q(['queue', 'send', 'smoketest', 'three', '--from', 'tester']);
+  const ids2 = [...q(['queue', 'wait', 'smoketest', '--timeout', '0']).out.matchAll(/ · id (\S+)/g)].map(m => m[1]);
+  const ak2 = q(['queue', 'ack', 'smoketest', ...ids2]);
+  ok(ids2.length === 2 && ak2.code === 0 && ids2.every(id => ak2.out.includes(`ack ${id}: acked`)), `queue ack: several ids in one call, each acked (${ak2.out.trim().replace(/\n\s*/g, ' ')})`);
+  ok(q(['queue', 'ack', 'smoketest', 'zz-404']).code === 1, 'queue ack: an id it cannot ack exits 1');
   // doctor reads the cursor the consumer really writes: a path it never wrote showed the full size
   ok(/smoketest.*pending 0B/.test(q(['doctor']).out), 'doctor: a consumed queue shows pending 0B');
   fs.writeFileSync(path.join(hub, 'limits.json'), JSON.stringify({ queue: { exempt: ['smoketest'] } }));

@@ -554,6 +554,18 @@ printf 'a\nb\n' > "$TMP/fir/queues/r.Fir.queue.md"; cm "$TMP/fir"; printf 'b\n' 
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out37" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && echo 1 || echo 0)" "lost lines: a file named after this node in capitals is its own (got $rc)"
 
+# A hook that takes files back out of the sync commit: the run does not say ok, names them, exits 7.
+printf '#!/bin/sh\ngit reset -q -- queues/ 2>/dev/null\nexit 0\n' > "$TMP/fir/.git/hooks/pre-commit"; chmod +x "$TMP/fir/.git/hooks/pre-commit"
+printf 'a reply that must leave this node\n' >> "$TMP/fir/queues/r.fir.queue.md"
+printf '{"ts":"2026-10-05 19:00","kind":"note","text":"carried"}\n' >> "$TMP/fir/journal.fir.jsonl"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out38" 2>&1; rc=$?
+ok "$([ $rc -eq 7 ] && grep -q 'LEFT OUT - 1 changed file' "$TMP/out38" && grep -qi 'queues/r.fir.queue.md' "$TMP/out38" && grep -q 'hooks: pre-commit' "$TMP/out38" && ! grep -q 'mesh-sync: ok' "$TMP/out38" && echo 1 || echo 0)" \
+  "left out: a hook that unstages queues/ is named, the run exits 7 and does not say ok (got $rc)"
+ok "$(git -C "$TMP/fir" show --name-only --format= HEAD | grep -q journal.fir.jsonl && echo 1 || echo 0)" "left out: what the hook let through is still committed"
+rm -f "$TMP/fir/.git/hooks/pre-commit"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out39" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'mesh-sync: ok' "$TMP/out39" && echo 1 || echo 0)" "left out: hook gone, the next run carries it and says ok (got $rc)"
+
 echo ""
 echo "$pass pass, $fail fail"
 [ "$fail" -eq 0 ] || exit 1

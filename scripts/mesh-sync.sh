@@ -60,6 +60,11 @@
 #     its acks grow and are written by their node; a line gone from one of another node's is a
 #     tree older than HEAD, whatever the cause. A line found in an archive of the same file is
 #     moved, not lost. HUBD_SYNC_OWN names the other node names a hub is written under.
+#   * A WRITE LEFT OUT OF THE COMMIT IS NOT "ok" (exit 7). After `git add -A` and the commit, a
+#     changed file can only still be changed if something took it back out: a pre-commit hook in
+#     .git/hooks did exactly that to queues/ on one node, and for six hours every run printed "ok"
+#     while that node's replies, acks and read marks never left it. The run still exchanges with
+#     the peers; it ends naming what stayed out, and exits 7 so a timer shows it failed.
 #   * PUSH FAILURE IS NOT DATA LOSS (exit 3). The commit is already local; the next run
 #     retries. A busy or briefly unreachable peer must not turn into an error you learn
 #     about by losing work.
@@ -325,9 +330,18 @@ if [ -n "$LOST" ]; then
 fi
 
 # 1. commit local hub writes, if any
+# What was staged is compared with what the commit holds, blob by blob: a file written again after
+# the add is not "left out", a file a hook unstaged (or a refused commit) is.
+LEFT_OUT=""
 if [ -n "$(git status --porcelain)" ]; then
   git add -A
+  STAGED="$(git -c core.quotePath=false diff --cached --raw --no-abbrev --diff-filter=AM 2>/dev/null)"
   git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE $STAMP" || true
+  LEFT_OUT="$(printf '%s\n' "$STAGED" | while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    f="$(printf '%s\n' "$l" | cut -f2-)"; b="$(printf '%s\n' "$l" | cut -f1 | awk '{print $4}')"
+    [ "$(git rev-parse -q --verify "HEAD:$f" 2>/dev/null)" = "$b" ] || printf '%s\n' "$f"
+  done)"
 fi
 
 # 2. exchange with upstream, if one is configured (the always-on hub has none)
@@ -402,4 +416,11 @@ nice git -c gc.autoDetach=false gc --auto --quiet ||
 [ "$OBJ_BEFORE" = "$(git count-objects 2>/dev/null)" ] || share_perms
 
 [ -z "${PUSH_FAILED:-}" ] || { echo "mesh-sync: push failed (remote busy/dirty?) — retry next run" >&2; exit 3; }
+if [ -n "$LEFT_OUT" ]; then
+  HOOKS="$(ls .git/hooks 2>/dev/null | grep -v '\.sample$' | grep -E '^(pre-commit|commit-msg|prepare-commit-msg)$' | tr '\n' ' ')"
+  echo "mesh-sync: LEFT OUT - $(printf '%s\n' "$LEFT_OUT" | wc -l | tr -d ' ') changed file(s) stayed out of the commit, so they do not leave this node:" >&2
+  printf '%s\n' "$LEFT_OUT" | head -10 | sed 's/^/    /' >&2
+  echo "  Something takes them back out of the commit${HOOKS:+: hook(s) in $DIR/.git/hooks: $HOOKS}." >&2
+  exit 7
+fi
 echo "mesh-sync: ok ($NODE $STAMP, $BR)"

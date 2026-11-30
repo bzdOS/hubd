@@ -146,6 +146,22 @@ export function versionSkew() {
  * A sync loop that keeps retrying is indistinguishable from a working one unless somebody counts
  * the commits. So doctor counts them, from git rather than from the log: the log says whatever the
  * script chose to say, and in this case the script's own diagnosis was wrong. */
+const LEFT_MIN = 10;
+/** Commit hooks in the hub's repo, and tracked files changed over LEFT_MIN minutes ago that are still
+ *  not committed: a sync runs every minute, so such a file is one the sync does not carry. */
+export function localWritesLeft() {
+  const out = { hooks: [], files: [] };
+  if (!fs.existsSync(path.join(HUB, '.git'))) return out;
+  try { out.hooks = fs.readdirSync(path.join(HUB, '.git', 'hooks')).filter(h => /^(pre-commit|commit-msg|prepare-commit-msg)$/.test(h)); } catch {}
+  const cut = Date.now() - LEFT_MIN * 60_000;
+  for (const l of hubGit('git status --porcelain --untracked-files=no').split('\n')) {
+    const f = l.slice(3).trim();
+    if (!f) continue;
+    try { if (fs.statSync(path.join(HUB, f)).mtimeMs < cut) out.files.push(f); } catch {}
+  }
+  return out;
+}
+
 export function meshStatus() {
   if (!fs.existsSync(path.join(HUB, '.git'))) return null;
   const branch = hubGit('git rev-parse --abbrev-ref HEAD') || 'main';
@@ -422,6 +438,15 @@ export function runDoctor() {
       for (const d of drivers) console.log('            ' + d.name + ': ' + d.what + ' - ' + d.instead);
       console.log('            on this node: hub card merge-driver (nothing it sets travels with the mesh)');
     } else console.log('  drivers:  ' + CARD_DRIVER + ', ' + STATE_DRIVER + ': in place');
+    // A commit hook in the hub's repo runs on every sync commit, and one that drops paths keeps
+    // this node's writes here while the sync says ok (one node: six hours of replies and acks).
+    const left = localWritesLeft();
+    if (left.hooks.length || left.files.length) {
+      warnings++;
+      console.log('  commits:  ' + (left.files.length ? `${left.files.length} file(s) changed over ${LEFT_MIN} min ago and still not committed  WARNING` : 'commit hook(s) in the hub repo  WARNING'));
+      for (const f of left.files.slice(0, 5)) console.log('            ' + f);
+      if (left.hooks.length) console.log('            hooks: ' + left.hooks.map(h => path.join(HUB, '.git', 'hooks', h)).join(', ') + ' - every sync commit runs them');
+    } else console.log('  commits:  no commit hooks, nothing left uncommitted');
     /* The half only a PEER can see. A node whose pull keeps aborting knows it — its own doctor says
      * so — and nobody is running its doctor; from here it simply stops appearing in the shared
      * history. One node sat 77 commits behind on a single card conflict that way. */

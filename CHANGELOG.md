@@ -4,6 +4,20 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.91 — 2026-11-30
+
+- **`hub queue ack` acks every id it is given.** `hub queue ack <role> <id1> <id2>` acked the first
+  id and dropped the rest without a word, so a role loop acking a turn's blocks in one call counted
+  them handled while the queue did not. Each id is now acked and named in the output, and the exit
+  is 1 when one could not be. `hub_queue_ack` takes `ids` for several at once.
+- **A sync that leaves a write behind does not say ok.** A pre-commit hook in one node's hub repo
+  took `queues/` back out of every sync commit, and for six hours each run printed `mesh-sync: ok`
+  while that node's replies, acks and read marks never left it. `mesh-sync.sh` now compares what it
+  staged with what the commit holds; a file left out is named, with the commit hooks found, and the
+  run exits 7 after exchanging with its peers. A file written again after the add is not counted.
+  `hub doctor` gains a `commits:` line: commit hooks in the hub repo, and tracked files changed
+  over 10 minutes ago that are still not committed.
+
 ## 0.9.90 — 2026-11-30
 
 - **A task with no assignee goes to the leading head, not the reserve.** A project with a leading
