@@ -4196,6 +4196,32 @@ function checkAccept(cmd, project, by) {
   return c;
 }
 
+/* The text of a task is its requirement. A role marking its progress replaced it three times in an
+ * evening — an acceptance for end-to-end encryption among them — and a rule in AGENTS.md against it
+ * did not stop the tool. Replacing the text is its author's, its project's head's, or the owner's;
+ * anyone else may add to the end, the old text kept whole as the start. Progress goes in a report
+ * or an attempt on the task. A hub with no role cards is left as it was. */
+const sameAuthor = (x, y) => {
+  const a = String(x || ''), b = String(y || '');
+  if (!a || !b) return false;
+  const sfx = (long, short) => long.startsWith(short + '-') && /^[0-9a-z]{4}$/.test(long.slice(short.length + 1));
+  return a === b || sfx(a, b) || sfx(b, a);
+};
+function checkTextOwner(t, text, by) {
+  const reg = roleRegistry();
+  if (!reg.size) return;
+  if (sameAuthor(by, t.by)) return;
+  if (ownerRoles().some(o => sameAuthor(by, o))) return;
+  const set = projectSlugSet(t.project);
+  const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
+  if (heads.some(h => sameAuthor(by, h))) return;
+  const old = String(t.text || '').replace(/\s+$/, '');
+  if (String(text).startsWith(old)) return;
+  throw new Error(`the text of #${t.id} is its requirement: replacing it is ${t.by || 'its author'}'s` +
+    (heads.length ? `, or the head's of ${canonProject(t.project)} (${heads.join(', ')})` : '') + `, not ${by}'s. ` +
+    `Progress goes in hub_report (with task) or hub_attempt on the task; to add to the requirement, keep the old text whole and append after it.`);
+}
+
 export const CLOSE_WHY_MIN = 12;
 function requireCloseWhy(why, id) {
   const w = typeof why === 'string' ? why.trim().replace(/\s+/g, ' ') : '';
@@ -4301,9 +4327,14 @@ export function projectHeadFor(projectName) {
   // A head on standby is the reserve: it takes the lead only once the leading head goes quiet. With
   // a leading head (status live) and a reserve, the task is the leading head's; a reserve woken for
   // it coded the same change the leader's coder did, and two branches with one fix landed a minute apart.
-  const leading = all.filter(r => r.status === 'live');
+  // Leading is said, not assumed: a card with no status (an alias a head once signed with) reads
+  // as live by default, and two such cards next to the one real leading head left a project with
+  // four "live" heads and every unassigned task nobody's.
+  const leading = all.filter(r => r.attrs && r.attrs.status === 'live');
   const heads = (all.length > 1 && leading.length === 1 ? leading : all).map(r => r.role);
-  const reserve = all.length > 1 && leading.length === 1 ? `, the leading head of ${project} (${all.length - 1} on standby)` : `, the head of ${project}`;
+  const sb = all.filter(r => r.attrs && r.attrs.status === 'standby').length, bare = all.length - 1 - sb;
+  const reserve = all.length > 1 && leading.length === 1
+    ? `, the leading head of ${project} (${[sb ? `${sb} on standby` : '', bare ? `${bare} with no status on its card` : ''].filter(Boolean).join(', ')})` : `, the head of ${project}`;
   if (heads.length === 1) return { head: heads[0], warning: `assigned to ${heads[0]}${reserve}: a task of a project is never nobody's` };
   if (heads.length > 1) return { head: null, warning: `${project} has ${heads.length} live heads (${heads.join(', ')}): name the assignee, nobody holds this task` };
   return { head: null, warning: `${project} has no live head: nobody holds this task, give it an assignee` };
@@ -4734,6 +4765,7 @@ export function runTaskUpdate(a) {
     // given a priority at creation and never change it again, while `deadline` right
     // next to it was editable. Passing it to update returned ok and silently did nothing.
     for (const k of ['status', 'importance', 'text', 'deadline', 'assignee']) if (a[k] != null) patch[k] = a[k];
+    if (a.text != null && a.text !== t.text) checkTextOwner(t, a.text, author);
     if (patch.deadline) patch.deadline = resolveDeadline(patch.deadline);
     if (a.accept != null) {
       const c = checkAccept(a.accept, t.project, author);

@@ -65,6 +65,15 @@
 #     .git/hooks did exactly that to queues/ on one node, and for six hours every run printed "ok"
 #     while that node's replies, acks and read marks never left it. The run still exchanges with
 #     the peers; it ends naming what stayed out, and exits 7 so a timer shows it failed.
+#   * A NODE THAT STOPS SYNCING IS SEEN BY ITS PEERS. A node that crashed mid-sync refused every run
+#     for an hour and a half (rightly: its tree was older than HEAD), and said so only in its own
+#     log; its roles were cut off and nobody saw it. A stuck node cannot tell anyone - its push is
+#     what is stuck. So every node keeps a beat, mesh/<node>.beat, rewritten at most every
+#     HUBD_SYNC_BEAT_MIN minutes (10) and carried by the sync itself; a node that syncs sees each
+#     peer's beat, and one older than HUBD_SYNC_PEER_QUIET_MIN minutes (30) is written to this
+#     node's journal as broken, once, and again when it beats. The stuck node itself counts its
+#     failed runs in .git/hubd-sync-fails and says STUCK from HUBD_SYNC_ALARM_AFTER runs on (5).
+#     HUBD_SYNC_ALARM_CMD, when set, is run with MESH_SYNC_ALARM in its environment on both.
 #   * PUSH FAILURE IS NOT DATA LOSS (exit 3). The commit is already local; the next run
 #     retries. A busy or briefly unreachable peer must not turn into an error you learn
 #     about by losing work.
@@ -140,6 +149,41 @@ NODE="$(printf '%s' "${HUBD_NODE:-$(hostname 2>/dev/null)}" | cut -d. -f1 | tr '
 BR="$(sed -n 's#^ref: refs/heads/##p' .git/HEAD 2>/dev/null)"
 [ -n "$BR" ] || BR="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -n "$BR" ] || BR=main
 STAMP="$(date -u '+%Y-%m-%d %H:%M')"
+
+# A run's outcome, counted: a node whose every run fails has nobody else to say so.
+FAILS=".git/hubd-sync-fails"
+alarm_cmd() {   # alarm_cmd <message> -> runs HUBD_SYNC_ALARM_CMD with it, if one is set
+  [ -n "${HUBD_SYNC_ALARM_CMD:-}" ] || return 0
+  MESH_SYNC_ALARM="$1" sh -c "$HUBD_SYNC_ALARM_CMD" >/dev/null 2>&1 || true
+}
+sync_exit() {
+  rc=$1
+  if [ "$rc" = 0 ]; then rm -f "$FAILS"; return; fi
+  n="$(cut -d' ' -f1 "$FAILS" 2>/dev/null)"; since="$(cut -d' ' -f2- "$FAILS" 2>/dev/null)"
+  n=$(( ${n:-0} + 1 )); [ -n "$since" ] || since="$STAMP"
+  printf '%s %s\n' "$n" "$since" > "$FAILS" 2>/dev/null || true
+  after="${HUBD_SYNC_ALARM_AFTER:-5}"
+  if [ "$n" -ge "$after" ]; then
+    msg="mesh-sync: STUCK - $n runs in a row failed on $NODE since $since UTC (last exit $rc); its writes do not leave it and its roles do not see the others'. Read the lines above; the recipe is in docs/self-hosting.md, When mesh-sync stops."
+    echo "$msg" >&2
+    [ "$n" = "$after" ] || [ $(( n % 60 )) = 0 ] && alarm_cmd "$msg"
+  fi
+}
+trap 'sync_exit $?' EXIT
+journal_alarm() {   # journal_alarm <kind> <text> -> one line in this node's own journal
+  t="$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  printf '{"ts":"%s","project":"general","agent":"mesh-sync-%s","kind":"%s","text":"%s"}\n' "$STAMP" "$NODE" "$1" "$t" >> "journal.$NODE.jsonl"
+}
+BEAT_MIN="${HUBD_SYNC_BEAT_MIN:-10}"; QUIET_MIN="${HUBD_SYNC_PEER_QUIET_MIN:-30}"
+NOW_S="$(date -u +%s)"
+beat_age() {   # beat_age <node> -> seconds since its newest beat, or -1
+  t="$(sed -n 's/^\([0-9][0-9]*\).*/\1/p' "mesh/$1.beat" 2>/dev/null | sort -n | tail -1)"
+  [ -n "$t" ] && echo $(( NOW_S - t )) || echo -1
+}
+# Two clones under one node name write the same beat file: a line merge keeps both lines, never a
+# conflict that stops the sync, and the next beat writes one line again. Local, like the drivers.
+mkdir -p .git/info 2>/dev/null
+grep -qx 'mesh/\*.beat merge=union' .git/info/attributes 2>/dev/null || echo 'mesh/*.beat merge=union' >> .git/info/attributes
 
 # The node a per-node file belongs to: the second part of its name, in lower case as NODE is.
 # journal.<node>.jsonl and its month archives journal.<node>-<YYYY-MM>[.<n>].jsonl,
@@ -299,7 +343,7 @@ lost_lines() {   # lost_lines <file> <archive...> -> lines <file> lost since HEA
       END { n = 0; for (l in lost) n++; print n }' - "$@"
 }
 LOST=""; GI=""
-CAND="$(git diff --name-only --diff-filter=M HEAD -- '*.jsonl' 'queues/*.queue.md' 'queues/*.acks' 2>/dev/null)"
+CAND="$(git diff --name-only --diff-filter=M HEAD -- '*.jsonl' 'queues/*.queue.md' 'queues/*.acks' 'projects/history/*.md' 2>/dev/null)"
 if [ -n "$CAND" ] && GI="$(mktemp "${TMPDIR:-/tmp}/hubd-sync-index.XXXXXX")"; then
   cp .git/index "$GI" 2>/dev/null || GIT_INDEX_FILE="$GI" git read-tree HEAD
   GIT_INDEX_FILE="$GI" git add -A -- $CAND 2>/dev/null
@@ -308,6 +352,7 @@ fi
 for f in $CAND; do
   case "$f" in
     queues/*/*|tasks.*.events.jsonl) continue ;;    # archives; task logs have the guard above
+    projects/history/*) n="$(lost_lines "$f")"; [ "${n:-1}" = 0 ] || LOST="$LOST $f"; continue ;;   # every node appends; none removes
     queues/*) b="${f##*/}"; b="${b%.queue.md}"; arch="queues/archive/${b%.acks}." ;;
     */*) continue ;;
     *) b="${f%.jsonl}"; arch="${b%-[0-9][0-9][0-9][0-9]-[0-9][0-9]*}-" ;;
@@ -330,6 +375,12 @@ if [ -n "$LOST" ]; then
 fi
 
 # 1. commit local hub writes, if any
+# This node's beat, before the commit that carries it: a peer reads its age to know this node syncs.
+ba="$(beat_age "$NODE")"
+if [ "$ba" -lt 0 ] || [ "$ba" -ge $(( BEAT_MIN * 60 )) ]; then
+  mkdir -p mesh && printf '%s %s\n' "$NOW_S" "$STAMP" > "mesh/$NODE.beat"
+fi
+
 # What was staged is compared with what the commit holds, blob by blob: a file written again after
 # the add is not "left out", a file a hook unstaged (or a refused commit) is.
 LEFT_OUT=""
@@ -416,6 +467,24 @@ nice git -c gc.autoDetach=false gc --auto --quiet ||
 [ "$OBJ_BEFORE" = "$(git count-objects 2>/dev/null)" ] || share_perms
 
 [ -z "${PUSH_FAILED:-}" ] || { echo "mesh-sync: push failed (remote busy/dirty?) — retry next run" >&2; exit 3; }
+# Peers that stopped beating: written once to this node's journal, which the next run carries.
+for f in mesh/*.beat; do
+  [ -f "$f" ] || continue
+  p="${f#mesh/}"; p="${p%.beat}"
+  [ "$p" = "$NODE" ] && continue
+  a="$(beat_age "$p")"; mark=".git/hubd-quiet-$p"
+  if [ "$a" -ge $(( QUIET_MIN * 60 )) ]; then
+    if [ ! -f "$mark" ]; then
+      : > "$mark"
+      m="node $p has not synced for $(( a / 60 )) min (its last beat: $(cut -d' ' -f2- "$f") UTC): its writes do not reach the mesh and its roles do not see the others'. On $p: hub doctor, and its mesh-sync log."
+      journal_alarm broken "$m"; alarm_cmd "$m"
+      echo "mesh-sync: PEER QUIET - $m" >&2
+    fi
+  elif [ "$a" -ge 0 ] && [ -f "$mark" ]; then
+    rm -f "$mark"; journal_alarm note "node $p syncs again (beat $(cut -d' ' -f2- "$f") UTC)"
+  fi
+done
+
 if [ -n "$LEFT_OUT" ]; then
   HOOKS="$(ls .git/hooks 2>/dev/null | grep -v '\.sample$' | grep -E '^(pre-commit|commit-msg|prepare-commit-msg)$' | tr '\n' ' ')"
   echo "mesh-sync: LEFT OUT - $(printf '%s\n' "$LEFT_OUT" | wc -l | tr -d ' ') changed file(s) stayed out of the commit, so they do not leave this node:" >&2

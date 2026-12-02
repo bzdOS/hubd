@@ -198,7 +198,7 @@ const MASKS = [
   // stands: first on a line, as git log --oneline prints it, or after "commit".
   [/^(\s*)\d{7,40}(?= )/gm, '$1<hash>'],
   [/\b(commit:? )\d{7,40}\b/g, '$1<hash>'],
-  [/\bv?\d+\.\d+\.\d+\b/g, '<version>'],
+  [/\bv?\d+\.\d+\.\d+(?:-(?:dev|trunk)(?:\.g[0-9a-f]{7})?)?\b/g, '<version>'],   // a main-line build is a version too
   [/\b\d+m\b/g, '<n>m'],
   [/ {2,}/g, ' '],
 ];

@@ -455,7 +455,7 @@ HUBD_NODE=pine HUBD_DIR="$TMP/pine" sh "$SCRIPT" >"$TMP/out20" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && grep -q 'damaged' "$TMP/out20" && grep -q 'repaired' "$TMP/out20" && echo 1 || echo 0)" \
   "crash: a branch naming an empty object is repaired in the run, which goes through (got $rc)"
 changed="$(git -C "$TMP/origin7" diff --name-only "$before" main | tr '\n' ' ')"
-ok "$([ "$changed" = 'journal.pine.jsonl queues/w.pine.queue.md ' ] && echo 1 || echo 0)" \
+ok "$([ "$changed" = 'journal.pine.jsonl mesh/pine.beat queues/w.pine.queue.md ' ] && echo 1 || echo 0)" \
   "crash: the mirror gets this node's files and nothing else (got: $changed)"
 ok "$([ "$(git -C "$TMP/origin7" rev-parse main^1)" = "$before" ] && echo 1 || echo 0)" "crash: on top of origin's branch, not beside it"
 ok "$(git -C "$TMP/origin7" show main:journal.pine.jsonl | grep -q 'pine at the panic' && echo 1 || echo 0)" \
@@ -486,7 +486,7 @@ git -C "$TMP/ash" remote set-url origin "$TMP/origin7"
 before="$(git -C "$TMP/origin7" rev-parse main)"
 HUBD_NODE=ash HUBD_DIR="$TMP/ash" sh "$SCRIPT" >"$TMP/out24" 2>&1; rc=$?
 changed="$(git -C "$TMP/origin7" diff --name-only "$before" main | tr '\n' ' ')"
-ok "$([ $rc -eq 0 ] && [ "$changed" = 'journal.ash.jsonl ' ] && [ "$(git -C "$TMP/origin7" rev-parse main^1)" = "$before" ] && echo 1 || echo 0)" \
+ok "$([ $rc -eq 0 ] && [ "$changed" = 'journal.ash.jsonl mesh/ash.beat ' ] && [ "$(git -C "$TMP/origin7" rev-parse main^1)" = "$before" ] && echo 1 || echo 0)" \
   "crash: the next run that reaches origin finishes it - origin's branch and this node's files (got $rc: $changed)"
 
 # A branch file the panic left at zero bytes: git ignores it when listing refs, and cannot delete it.
@@ -496,7 +496,7 @@ elm_writes 4
 before="$(git -C "$TMP/origin7" rev-parse main)"
 HUBD_NODE=yew HUBD_DIR="$TMP/yew" sh "$SCRIPT" >"$TMP/out25" 2>&1; rc=$?
 changed="$(git -C "$TMP/origin7" diff --name-only "$before" main | tr '\n' ' ')"
-ok "$([ $rc -eq 0 ] && [ "$changed" = 'journal.yew.jsonl ' ] && grep -q '^refs/heads/main' "$TMP/yew/.git/hubd-quarantine/"*/bad-refs.txt && echo 1 || echo 0)" \
+ok "$([ $rc -eq 0 ] && [ "$changed" = 'journal.yew.jsonl mesh/yew.beat ' ] && grep -q '^refs/heads/main' "$TMP/yew/.git/hubd-quarantine/"*/bad-refs.txt && echo 1 || echo 0)" \
   "crash: an empty branch file is moved aside and the branch set to origin's (got $rc: $changed)"
 
 # An empty object nothing reachable needs (a write the panic cut off before any ref named it): it
@@ -565,6 +565,32 @@ ok "$(git -C "$TMP/fir" show --name-only --format= HEAD | grep -q journal.fir.js
 rm -f "$TMP/fir/.git/hooks/pre-commit"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out39" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && grep -q 'mesh-sync: ok' "$TMP/out39" && echo 1 || echo 0)" "left out: hook gone, the next run carries it and says ok (got $rc)"
+
+# A node that stops syncing is seen by its peers: its beat ages, a peer writes it to its own journal, once.
+printf '%s 2026-10-05 09:00\n' "$(( $(date -u +%s) - 3600 ))" > "$TMP/fir/mesh/oak.beat"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out40" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'PEER QUIET - node oak has not synced for 60 min' "$TMP/out40" && grep -q '"kind":"broken","text":"node oak has not synced for 60 min' "$TMP/fir/journal.fir.jsonl" && echo 1 || echo 0)" \
+  "beat: a peer quiet over 30 min is written to this node's journal as broken (got $rc)"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out41" 2>&1
+ok "$([ "$(grep -c 'node oak has not synced' "$TMP/fir/journal.fir.jsonl")" = 1 ] && echo 1 || echo 0)" "beat: once, not every run"
+printf '%s 2026-10-05 10:00\n' "$(date -u +%s)" > "$TMP/fir/mesh/oak.beat"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out42" 2>&1
+ok "$(grep -q '"kind":"note","text":"node oak syncs again' "$TMP/fir/journal.fir.jsonl" && echo 1 || echo 0)" "beat: and once more when it beats again"
+ok "$(git -C "$TMP/fir" ls-files mesh | grep -q 'mesh/fir.beat' && echo 1 || echo 0)" "beat: this node's own beat travels with the sync"
+# A stuck node counts its failed runs and says STUCK; HUBD_SYNC_ALARM_CMD hears it.
+# another node's journal emptied here: every run refuses (exit 4)
+: > "$TMP/fir/journal.elm.jsonl"
+for i in 1 2; do HUBD_SYNC_ALARM_AFTER=2 HUBD_SYNC_ALARM_CMD="printf '%s' \"\$MESH_SYNC_ALARM\" > '$TMP/alarm.txt'" HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out43" 2>&1; done
+ok "$(grep -q 'mesh-sync: STUCK - 2 runs in a row failed on fir' "$TMP/out43" && grep -q 'STUCK - 2 runs' "$TMP/alarm.txt" && echo 1 || echo 0)" "stuck: the second failed run says STUCK and runs the alarm command"
+git -C "$TMP/fir" checkout -q -- journal.elm.jsonl
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out44" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && [ ! -f "$TMP/fir/.git/hubd-sync-fails" ] && echo 1 || echo 0)" "stuck: a run that goes through clears the count (got $rc)"
+# A card history every node appends to is append-only too: lines gone from it are refused.
+mkdir -p "$TMP/fir/projects/history"; printf 'one\ntwo\n' > "$TMP/fir/projects/history/app.md"; git -C "$TMP/fir" add -A; git -C "$TMP/fir" commit -qm hist
+printf 'one\n' > "$TMP/fir/projects/history/app.md"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out45" 2>&1; rc=$?
+ok "$([ $rc -eq 4 ] && grep -q 'projects/history/app.md' "$TMP/out45" && echo 1 || echo 0)" "history: a card history that lost lines is refused with exit 4 (got $rc)"
+git -C "$TMP/fir" checkout -q -- projects/history/app.md
 
 echo ""
 echo "$pass pass, $fail fail"

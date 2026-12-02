@@ -216,6 +216,8 @@ const ENV = [
     ['HUBD_TASK_ID_PREFIX', 'the node\'s name', 'The prefix of new task ids (`<prefix>-<n>`), when the node\'s name should not appear in them. Existing ids keep theirs, and the numbers go on.'],
     ['HUBD_AGENT', '', 'The author when a call names none. Over MCP it fills `agent`, `by` and `from`, with a four-character suffix per session, so two sessions on one machine never write as one; on the CLI it stands in for `--by` or `--agent`. A model\'s or a client\'s name is no author: the server ignores such a value, with a warning. Not used over HTTP.'],
     ['HUBD_RELEASES_URL', '`https://github.com/bzdOS/hubd/releases`', 'Where `hub self-update` takes releases from: `<url>/download/v<version>/` and `<url>/latest/download/`, each holding the tarball and `SHA256SUMS`. A mirror, or a `file://` tree.'],
+    ['HUBD_TRUNK_URL', '`https://codeload.github.com/bzdOS/hubd/tar.gz`', 'Where `hub self-update --trunk` takes a commit\'s archive from: `<url>/<commit>`, a tar.gz with one folder holding the package.'],
+    ['HUBD_TRUNK_API', '`https://api.github.com/repos/bzdOS/hubd/commits`', 'Where `hub self-update --trunk <branch>` resolves a branch or tag to a commit: `<url>/<ref>` answering JSON with `sha`.'],
     ['HUBD_TASK', '', 'Set by `hub sweep` for the acceptance command it runs: the id of the task the command checks. Read by nothing else.'],
     ['HUBD_SESSION', 'the client\'s process and its start time', 'This session\'s id: the suffix above, and a reader name for queue cursors. Set it when a wrapper knows the session better than the process tree does.'],
     ['HUBD_SUBSCRIBER', '', 'The reader name for queue cursors, so a reader that restarts goes on where it stopped; else `HUBD_SESSION`, else `HUBD_AGENT`, else the client\'s process. `hub watch` takes it as its cursor when `--as` is left out.'],
@@ -247,6 +249,10 @@ const ENV = [
   ['mesh-sync', [
     ['HUBD_SYNC_TIMEOUT', '`300`', 'Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`.'],
     ['HUBD_SYNC_PUSH_TRIES', '`3`', 'Pushes a run makes in all when another node\'s push wins the race; each one fetches and merges first.'],
+    ['HUBD_SYNC_BEAT_MIN', '`10`', 'Minutes between rewrites of this node\'s beat, `mesh/<node>.beat`, which the sync carries to its peers.'],
+    ['HUBD_SYNC_PEER_QUIET_MIN', '`30`', 'Minutes a peer\'s beat may age before this node writes "node X has not synced" to its own journal, once, as broken.'],
+    ['HUBD_SYNC_ALARM_AFTER', '`5`', 'Failed runs in a row after which a run says STUCK and runs `HUBD_SYNC_ALARM_CMD`; again every 60th.'],
+    ['HUBD_SYNC_ALARM_CMD', '', 'A shell command run on STUCK here and on a quiet peer, with the message in `MESH_SYNC_ALARM`: a way to reach a person or a queue. Unset: the journal and the log only.'],
     ['HUBD_SYNC_OWN', '', 'Other node names this node writes files under, comma-separated. Their files count as its own: kept from the tree when a crash is repaired, and lines removed from them are not refused.'],
   ]],
   ['Sensors and secrets', [

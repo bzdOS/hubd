@@ -30,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
-  roleRegistry, journalAppend, journalTail, nodeKey } from './core.mjs';
+  roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive } from './core.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -1346,14 +1346,45 @@ export function getUnacked(role, { root } = {}) {
     }
     for (const a of pending.values()) if (a) blocks.push({ id: a.id, status: a.status, ts: a.ts, roleFile: f });
   }
-  return { blocks, total: blocks.length, acked };
+  // The total runs from the role's first delivery: a reader that answers every block and acks none
+  // shows hundreds, and a sender read that as a reader that stopped. What came in the last day, and
+  // how old the oldest is, say whether anything is waiting now.
+  const dayAgo = Date.now() - 86400000;
+  const ms = (b) => { const t = b.ts ? parseTs(b.ts).getTime() : NaN; return Number.isFinite(t) ? t : null; };
+  const recent = blocks.filter(b => (ms(b) ?? 0) >= dayAgo).length;
+  const oldest = blocks.map(ms).filter(x => x != null).sort((x, y) => x - y)[0];
+  return { blocks, total: blocks.length, acked, recent, oldest: oldest != null ? new Date(oldest).toISOString().slice(0, 16).replace('T', ' ') : null };
+}
+
+/* A reply is an ack. The recipient of a block about task T that sends anything about T has handled
+ * the block: it answered. Measured on one head: 304 "unacked", most of them answered within minutes
+ * and never acked, and a sender escalated a reader that was alive. Acks the replying role's
+ * delivered blocks that carry "· task #T"; returns their ids. */
+export function ackRepliedBlocks(role, task, { root } = {}) {
+  if (!role || task == null || task === '') return [];
+  const r = root ?? resolveQueueRoot();
+  let u; try { u = getUnacked(role, { root: r }); } catch { return []; }
+  if (!u.total) return [];
+  const qdir = path.join(r, 'queues');
+  const want = String(task).replace(/^#/, '');
+  const done = [];
+  const texts = new Map();
+  for (const b of u.blocks.slice(-500)) {
+    if (!texts.has(b.roleFile)) { try { texts.set(b.roleFile, fs.readFileSync(path.join(qdir, b.roleFile), 'utf8')); } catch { texts.set(b.roleFile, ''); } }
+    const head = texts.get(b.roleFile).split('\n').find(l => l.startsWith('## ') && new RegExp(`· id ${escRe(String(b.id))}(\\s|$)`).test(l));
+    if (!head) continue;
+    const m = /· task #(\S+)/.exec(head);
+    if (!m || m[1] !== want) continue;
+    try { const a = queueAck(role, b.id, { root: r }); if (!a || a.ok !== false) done.push(b.id); } catch {}
+  }
+  return done;
 }
 
 /** Extend peekQueueDepth with unacked counts. */
 export function peekQueueDepthWithAcks(role, opts = {}) {
   const d = peekQueueDepth(role, opts);
   const u = getUnacked(role, opts);
-  return { ...d, unacked: u.total, everAcked: u.acked > 0, unackedBlocks: u.blocks.slice(0, 20) };
+  return { ...d, unacked: u.total, unackedDay: u.recent, oldestUnacked: u.oldest, everAcked: u.acked > 0, unackedBlocks: u.blocks.slice(0, 20) };
 }
 
 /**
@@ -2245,37 +2276,86 @@ export function queueForward(id, toRole, { from, root, newReader = false, note, 
 
 /* A queue nobody reads is a file that grows. A Claude session had a hook that refused such a send;
  * every other client sent into it in silence, and orders sat there for days. So hubd refuses it
- * itself, when it has no sign of a reader at all: no node ever read any of the role's files, no
- * session of the role is present, and the role is not on record. A role that is about to start
- * (its first session is coming up) is sent to with newReader. The owner's queue, a declared
- * broadcast and a role in limits.json queue.exempt are never refused. */
-export function queueHasNoReader(role, { root } = {}) {
+ * itself, when it has no sign of a reader: no session of the role is alive, the role is not on
+ * record, and either no node ever read any of its files, or the last read anywhere is older than
+ * the stale limit (rules.json laws['queue-reader-stale'].days, 7 by default). The second case is a
+ * reader that stopped: a head signed its orders "from=orchestrator", a name it never read, and a
+ * reserve head answered that name for ten days, a finished patch and verdicts among the blocks.
+ * A role that is about to start is sent to with newReader. The owner's queue, a declared broadcast
+ * and a role in limits.json queue.exempt are never refused. */
+export const READER_STALE_DAYS = 7;
+export function readerStaleDays() {
+  let v; try { v = Number((rulesConfig().laws['queue-reader-stale'] || {}).days); } catch {}
+  return v > 0 ? v : READER_STALE_DAYS;
+}
+
+/** When any node last read this role's queue, as ms, or null: the read marks every reader
+ *  publishes, the ack ledgers every node appends to, and this node's own cursors. */
+export function queueLastRead(role, { root } = {}) {
+  const r = root ?? resolveQueueRoot();
+  const qdir = path.join(r, 'queues'), st = path.join(r, '.qstate');
+  let last = null;
+  const seen = (ms) => { if (Number.isFinite(ms) && (last == null || ms > last)) last = ms; };
+  try { for (const w of whereRead(role, { root: r })) if (w.at) seen(parseTs(w.at).getTime()); } catch {}
+  let names = [];
+  try { names = fs.readdirSync(qdir); } catch {}
+  const esc = escRe(role);
+  for (const f of names.filter(n => new RegExp(`^${esc}(\\.[^.]+)?\\.acks$`).test(n))) {
+    try {
+      const fd = fs.openSync(path.join(qdir, f), 'r'); const size = fs.fstatSync(fd).size;
+      const len = Math.min(size, 4096); const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
+      for (const l of buf.toString('utf8').split('\n')) { try { const j = JSON.parse(l); if (j && j.ts) seen(parseTs(j.ts).getTime()); } catch {} }
+    } catch {}
+  }
+  for (const f of names.filter(n => roleFileRe(role).test(n))) {
+    for (const d of ['', ...subscriberDirs(st)]) { try { seen(fs.statSync(path.join(st, d, `${f}.offset`)).mtimeMs); } catch {} }
+  }
+  return last;
+}
+
+/** Why this role's queue has no reader, or null when it has one: { never: true } or
+ *  { lastRead: 'YYYY-MM-DD HH:MM', days }. */
+export function queueReaderGone(role, { root, nowMs = Date.now() } = {}) {
   const r = root ?? resolveQueueRoot();
   const name = String(role || '');
-  if (name === 'owner' || ownerRoles().includes(name)) return false;   // a person reads it, on their own time
-  try { if (subscriberRoles(r).includes(name)) return false; } catch {}
-  try { if (queueLimits().exempt.includes(name)) return false; } catch {}
+  if (name === 'owner' || ownerRoles().includes(name)) return null;   // a person reads it, on their own time
+  try { if (subscriberRoles(r).includes(name)) return null; } catch {}
+  try { if (queueLimits().exempt.includes(name)) return null; } catch {}
   // a team with no role cards has nothing to tell a typo from a role not started yet: its first sends
   // (a tutorial, a new hub) go through as before; the check is for a team that keeps its roles on record
-  try { const reg = roleRegistry(); if (!reg.size || reg.has(name)) return false; } catch {}
-  try { if (loadPresence().some(p => p.role === name || p.agent === name)) return false; } catch {}
-  let files = [];
-  try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f)); } catch {}
-  if (files.some(f => fileEverRead(r, f))) return false;
-  try { if (whereRead(name, { root: r }).length) return false; } catch {}
-  return true;
+  // a role switched off on its card is no reader: its card only says the name was a role once
+  try { const reg = roleRegistry(); if (!reg.size || (reg.has(name) && reg.get(name).status !== 'off')) return null; } catch {}
+  // a session of the role alive now: a record from September of a session long gone is no reader
+  try { if (loadPresence().some(p => (p.role === name || p.agent === name) && (p.alive ?? presenceAlive(p, nowMs)))) return null; } catch {}
+  const last = queueLastRead(name, { root: r });
+  if (last == null) {
+    let files = [];
+    try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f)); } catch {}
+    if (files.some(f => fileEverRead(r, f))) return null;   // read, from before any time was kept
+    return { never: true };
+  }
+  const days = readerStaleDays();
+  if (nowMs - last < days * 86400000) return null;
+  return { lastRead: new Date(last).toISOString().slice(0, 16).replace('T', ' '), days };
+}
+export const queueHasNoReader = (role, opts) => !!queueReaderGone(role, opts);
+
+function noReaderError(role, gone) {
+  const why = gone.never
+    ? 'no node has ever read it, no session of it is present, and it is no role on record'
+    : `it was last read ${gone.lastRead} (over ${gone.days} days ago), no session of it is alive, and it is no role on record`;
+  const e = new Error(`queue "${role}" has no reader: ${why} — the message would sit in a file nobody reads. ` +
+    `A reply goes to the queue of the role that reads it, not to the name a message was signed with (from=). ` +
+    `Check the name (hub queue status lists the roles that are read; a role is <function>, e.g. "relay-dev"). ` +
+    `For a role whose first session is about to start, send with --new-reader (MCP new_reader: true).`);
+  e.code = 'no-reader';
+  return e;
 }
 
 export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
-  if (!newReader && queueHasNoReader(role, { root: r })) {
-    const e = new Error(`queue "${role}" has no reader: no node has ever read it, no session of it is present, and it is no role on record — ` +
-      `the message would sit in a file nobody reads. Check the name (hub queue status lists the roles that are read; a role is ` +
-      `<function>, e.g. "relay-dev"). For a role whose first session is about to start, send with --new-reader (MCP new_reader: true).`);
-    e.code = 'no-reader';
-    throw e;
-  }
+  if (!newReader) { const gone = queueReaderGone(role, { root: r }); if (gone) throw noReaderError(role, gone); }
   let taskKnown, asGiven;
   if (task != null && task !== '') {
     const ref = resolveTaskRef(task, loadTasks().tasks, { node: nodeKey(nodeName()) });
@@ -2283,6 +2363,8 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     if (ref.known && ref.id !== String(task).trim()) { asGiven = String(task).trim(); task = ref.id; }
   }
   const file = queueSend(role, text, { from, root: r, task });
+  // the sender answering about a task has handled what it was sent about that task
+  const repliedAcked = (() => { try { return task != null && task !== '' && from && from !== role ? ackRepliedBlocks(String(from), task, { root: r }) : []; } catch { return []; } })();
   // What is actually WAITING for this role, after the append. "Sent" says the write happened; it
   // never said whether anything is reading, and a sender read it as "delivered" — while four roles
   // sat on a day of undelivered orders. A depth that keeps climbing is the sender's own evidence.
@@ -2325,8 +2407,12 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
   return { ...(remote ? {} : { file }), ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
     ...(depth ? { pending: depth.pending, oldestWaiting: depth.oldestWaiting, ...(remote ? {} : { consumedHere: seenHere }),
       ...(readOn.length ? { readOn: readOn.map(x => x.node) } : {}),
-      unacked: depth.unacked || 0, ...(note ? { note } : {}),
+      unacked: depth.unacked || 0, unackedDay: depth.unackedDay || 0, ...(depth.oldestUnacked ? { oldestUnacked: depth.oldestUnacked } : {}),
+      ...(note ? { note } : {}),
       /* A count of unacked blocks reads as a consumer that stopped. A role that reads every block and
-       * has never acked one counts its whole history there: say that, not the bare number. */
-      ...(depth.unacked && !depth.everAcked ? { ackNote: `This role reads its queue but has never acked a block: the ${depth.unacked} unacked are its whole history, not a backlog. Delivery is the read mark above; ask its runner to ack what it has handled.` } : {}) } : {}) };
+       * has never acked one counts its whole history there: say that, not the bare number. A role
+       * that acks counts its history too: say what of it came in the last day. */
+      ...(depth.unacked && !depth.everAcked ? { ackNote: `This role reads its queue but has never acked a block: the ${depth.unacked} unacked are its whole history, not a backlog. Delivery is the read mark above; ask its runner to ack what it has handled.` }
+        : depth.unacked > (depth.unackedDay || 0) ? { ackNote: `${depth.unackedDay || 0} of the ${depth.unacked} unacked came in the last 24 h; the rest is history back to ${depth.oldestUnacked || 'an unknown time'}, delivered and never acked. What waits now is pending, above.` } : {}) } : {}),
+    ...(repliedAcked.length ? { repliedAcked } : {}) };
 }

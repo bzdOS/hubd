@@ -421,11 +421,14 @@ file read on its own is not the answer — a message already popped elsewhere lo
 Every block's header ends in its id, `· id <node>-<N>` (`pine-12`): one block in the whole hub, as a
 task id is. Ack a block by it (`hub_queue_ack`) once the turn that took it is done — read is not
 handled, and `hub queue status` counts what was read and never acked apart — and quote it in an answer.
+Ack the blocks of a turn in one call: `hub queue ack <role> <id> <id> …`. A reply is an ack too: a send
+`--task <id>` from you acks the blocks you were sent about that task.
 **A message for another role goes to that role**: send it there yourself, or pass the block on whole
 with `hub queue forward <id> <role> --from <you>` (`hub_queue_forward`). Never retell it: what the
-retelling leaves out does not arrive. A send to a queue that has no reader at all (never read on any
-node, nobody of the role present, no role on record) is refused; check the name, or, for a role
-whose first session is about to start, send with `--new-reader`. A block from before
+retelling leaves out does not arrive. A send to a queue that has no reader (never read on any node,
+or last read over 7 days ago; nobody of the role alive; no role on record that is not off) is refused;
+check the name — a reply goes to the role that reads, not to the name a message was signed with — or,
+for a role whose first session is about to start, send with `--new-reader`. A block from before
 0.9.54 has a bare number, counted per file; a bare number that names no such block is read as the
 one id ending in it.
 
@@ -499,6 +502,10 @@ either list. hubd does not hibernate, defer or close your work because you did n
 is not consent, and a default executed in your name is not a default, it is a decision.
 
 ### Passing work on — the queue IS the channel, not the terminal
+**The text of a task is its requirement.** Replacing it is its author's, its project head's or the
+owner's; anyone else's replacement is refused. Progress goes in `hub_report` with the task, or in
+`hub_attempt`; to add to the requirement, keep the old text whole and append after it.
+
 When you pass a task to another agent, the task text goes in the QUEUE (`hub queue send`),
 a durable file that mesh/Zenoh-replicates across nodes. Do NOT paste task bodies into an
 agent's terminal — that is a fragile side-channel. If you must poke a running agent, send

@@ -4,6 +4,43 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.92 — unreleased (on the main line)
+
+- **A node installs the main line.** `hub self-update --trunk [<branch>|<commit>] [--prefix <dir>]...`
+  takes GitHub's archive of a commit (main by default), packs it here as a release is packed, and
+  installs it into each prefix, its version marked with the commit (`0.9.92-dev.g1a2b3c4`), so
+  `hub version` says which commit a node runs. Releases can come less often than rollouts.
+  `HUBD_TRUNK_URL` and `HUBD_TRUNK_API` point it at a mirror.
+- **A queue whose reader stopped refuses a send.** The refusal covered only a queue nobody had ever
+  read. A head signed its orders with a name it never read, and a reserve head answered that name
+  for ten days, a finished patch among the blocks, every send accepted. A queue last read over
+  `rules.json` `laws['queue-reader-stale'].days` ago (7 by default) on any node (read marks, ack
+  ledgers, cursors), with no session of the role alive and no role card that is not off, is now
+  refused too; the error says when it was last read, and that a reply goes to the role that reads,
+  not to the name a message was signed with. `--new-reader` still sends. A presence record of a
+  session long gone no longer counts as a reader.
+- **A reply is an ack; the unacked figure says what is recent.** A role sending `--task T` acks the
+  blocks it was sent about T (`repliedAcked` in the reply). A send reports `unackedDay` (delivered
+  in the last 24 h and not acked) and `oldestUnacked` next to the total, and says what of the total
+  is history: one head showed 304 unacked, nearly all answered within minutes, and was escalated
+  as stopped.
+- **The text of a task is its requirement.** A role marking progress replaced three requirements in
+  one evening, an acceptance among them. Replacing a task's text is now its author's, its project
+  head's or the owner's; anyone else's replacement is refused with where progress goes
+  (`hub_report`, `hub_attempt`). Appending with the old text kept whole goes through. A hub with no
+  role cards is left as it was.
+- **The leading head is said, not assumed.** A head card with no status counted as live, so two old
+  alias cards beside the one leading head left a project with four live heads and every unassigned
+  task nobody's. Only `status: live` leads now; the reply names the heads on standby and those
+  with no status.
+- **A node that stops syncing is seen by its peers.** A node that crashed mid-sync refused every run
+  for an hour and a half, rightly, and said so only in its own log. Every node now keeps a beat,
+  `mesh/<node>.beat`, carried by the sync; a peer whose beat is older than 30 min is written to the
+  syncing node's journal as broken, once, and again when it beats. The stuck node says `STUCK` from
+  its fifth failed run in a row. `HUBD_SYNC_ALARM_CMD` runs on both with the message. A card history
+  (`projects/history/*.md`) that lost lines is refused like another node's log (exit 4), and
+  `docs/self-hosting.md` has the recovery recipe, "When mesh-sync stops".
+
 ## 0.9.91 — 2026-11-30
 
 - **`hub queue ack` acks every id it is given.** `hub queue ack <role> <id1> <id2>` acked the first

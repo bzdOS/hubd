@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { ok, mktmp, cli, done } from './_h.mjs';
-import { selfUpdate, prefixOf, pickAsset, installedAt } from '../../hub/lib/selfupdate.mjs';
+import { selfUpdate, selfUpdateTrunk, trunkVersion, prefixOf, pickAsset, installedAt } from '../../hub/lib/selfupdate.mjs';
 
 // a release tree as GitHub serves it: download/v<ver>/<asset>, latest/download/<asset>
 const R = mktmp();
@@ -50,5 +50,25 @@ ok(/HTTP|not found/.test(await err(() => selfUpdate({ version: '9.9.7', prefixes
 
 const c = cli(['self-update', '9.9.2', '--prefix', Q], { env: { HUBD_RELEASES_URL: process.env.HUBD_RELEASES_URL } });
 ok(c.code === 0 && /installed\s+\S+\s+9\.9\.1 → 9\.9\.2/.test(c.out) && /sha256 [0-9a-f]{64}/.test(c.out), `CLI: hub self-update (${c.out.trim().split('\n').pop()})`);
+
+// the main line: GitHub's archive of a commit, packed here, its version marked with the commit
+const T = mktmp(), commit = 'ab12cd3' + '4'.repeat(33);
+{
+  const top = path.join(T, 'src', 'hubd-' + commit); fs.mkdirSync(top, { recursive: true });
+  fs.writeFileSync(path.join(top, 'package.json'), JSON.stringify({ name: '@bzdos/hubd', version: '9.9.3-dev', files: ['index.js'] }));
+  fs.writeFileSync(path.join(top, 'index.js'), '');
+  fs.mkdirSync(path.join(top, 'tests')); fs.writeFileSync(path.join(top, 'tests', 'big.txt'), 'not shipped');
+  spawnSync('tar', ['-czf', path.join(T, commit), '-C', path.join(T, 'src'), 'hubd-' + commit]);
+}
+process.env.HUBD_TRUNK_URL = pathToFileURL(T).href;
+ok(trunkVersion('9.9.3-dev', commit) === '9.9.3-dev.gab12cd3' && trunkVersion('9.9.3', commit) === '9.9.3-trunk.gab12cd3', 'trunk: the version names the commit');
+const W = mktmp();
+const tr = await selfUpdateTrunk({ ref: commit, prefixes: [W] });
+const shipped = path.join(W, 'lib', 'node_modules', '@bzdos', 'hubd');
+ok(tr.prefixes[0].status === 'installed' && installedAt(W) === '9.9.3-dev.gab12cd3' && !fs.existsSync(path.join(shipped, 'tests')),
+  `trunk: a commit is packed and installed, only what the package ships (${tr.prefixes[0].status} ${installedAt(W)})`);
+ok((await selfUpdateTrunk({ ref: commit, prefixes: [W] })).prefixes[0].status === 'already', 'trunk: the same commit again: already');
+const ct = cli(['self-update', '--trunk', commit, '--prefix', W, '--dry'], { env: { HUBD_TRUNK_URL: process.env.HUBD_TRUNK_URL } });
+ok(ct.code === 0 && new RegExp(`commit ${commit}`).test(ct.out) && /already/.test(ct.out), `CLI: hub self-update --trunk (${ct.out.trim().split('\n').pop()})`);
 
 done();

@@ -7,6 +7,12 @@
  * than one: the one a timer runs, the one its roles run). Nothing here waits on a registry, its
  * cache, or a publish: a node takes the version the release names, and the release is a tag.
  *
+ * `--trunk [<ref>]` installs a commit of the main line instead of a release: GitHub's archive of
+ * that commit, packed here with `npm pack` as a release would be, its version marked with the commit
+ * (0.9.92-dev.g1a2b3c4), so `hub version` says which commit a node runs. No sums: the commit id is
+ * what pins the content. HUBD_TRUNK_URL replaces https://codeload.github.com/bzdOS/hubd/tar.gz, and
+ * HUBD_TRUNK_API the commits API a branch name is resolved through.
+ *
  * HUBD_RELEASES_URL replaces https://github.com/bzdOS/hubd/releases (a mirror, or file:// in tests);
  * under it a version is download/v<version>/<asset>, and the newest is latest/download/<asset>. */
 import fs from 'node:fs';
@@ -43,7 +49,7 @@ async function get(url) {
     try { return fs.readFileSync(fileURLToPath(url)); } catch { throw new Error(`not found: ${url}`); }
   }
   let res;
-  try { res = await fetch(url, { redirect: 'follow' }); } catch (e) { throw new Error(`could not reach ${url}: ${e.cause?.code || e.message}`); }
+  try { res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'hubd-self-update', accept: '*/*' } }); } catch (e) { throw new Error(`could not reach ${url}: ${e.cause?.code || e.message}`); }
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}${res.status === 404 ? ' (no such release, or it has no such asset)' : ''}`);
   return Buffer.from(await res.arrayBuffer());
 }
@@ -79,17 +85,68 @@ export async function selfUpdate({ version = 'latest', prefixes = [], dry = fals
   try {
     const tgz = path.join(tmp, asset.name);
     fs.writeFileSync(tgz, buf);
-    for (const prefix of targets) {
-      const from = installedAt(prefix);
-      const row = { prefix, from, to: asset.version };
-      if (from === asset.version && !force) { out.prefixes.push({ ...row, status: 'already' }); continue; }
-      if (dry) { out.prefixes.push({ ...row, status: 'would install' }); continue; }
-      const r = spawnSync(npm, ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel', 'error', tgz],
-        { encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1', npm_config_update_notifier: 'false' } });
-      const now = installedAt(prefix);
-      if (r.status === 0 && now === asset.version) out.prefixes.push({ ...row, status: 'installed' });
-      else out.prefixes.push({ ...row, status: 'failed', error: (r.error ? r.error.message : String(r.stderr || '').trim().split('\n').slice(-3).join(' | ')) || `installed ${now || 'nothing'}` });
-    }
+    out.prefixes = installInto(tgz, asset.version, targets, { dry, force, npm });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   return out;
+}
+
+function installInto(tgz, version, targets, { dry, force, npm }) {
+  const rows = [];
+  for (const prefix of targets) {
+    const from = installedAt(prefix);
+    const row = { prefix, from, to: version };
+    if (from === version && !force) { rows.push({ ...row, status: 'already' }); continue; }
+    if (dry) { rows.push({ ...row, status: 'would install' }); continue; }
+    const r = spawnSync(npm, ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel', 'error', tgz],
+      { encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1', npm_config_update_notifier: 'false' } });
+    const now = installedAt(prefix);
+    if (r.status === 0 && now === version) rows.push({ ...row, status: 'installed' });
+    else rows.push({ ...row, status: 'failed', error: (r.error ? r.error.message : String(r.stderr || '').trim().split('\n').slice(-3).join(' | ')) || `installed ${now || 'nothing'}` });
+  }
+  return rows;
+}
+
+export const trunkBase = () => (process.env.HUBD_TRUNK_URL || 'https://codeload.github.com/bzdOS/hubd/tar.gz').replace(/\/+$/, '');
+const trunkApi = () => (process.env.HUBD_TRUNK_API || 'https://api.github.com/repos/bzdOS/hubd/commits').replace(/\/+$/, '');
+/** The version a trunk commit installs as: the tree's own, marked with the commit. */
+export const trunkVersion = (base, commit) => `${base}${String(base).includes('-') ? '.' : '-trunk.'}g${String(commit).slice(0, 7)}`;
+
+/** Install a commit of the main line: `ref` is a branch, a tag or a commit id (main by default). */
+export async function selfUpdateTrunk({ ref = 'main', prefixes = [], dry = false, force = false,
+  runningFile = fileURLToPath(import.meta.url), npm = process.platform === 'win32' ? 'npm.cmd' : 'npm' } = {}) {
+  const targets = prefixes.length ? prefixes.map(p => path.resolve(p)) : [prefixOf(runningFile)];
+  if (!targets[0]) throw new Error(`this hub runs from ${path.dirname(runningFile)}, which is no npm install of ${PKG}: name the prefix to install into with --prefix <dir>`);
+  let commit = String(ref);
+  if (!/^[0-9a-f]{40}$/.test(commit)) {
+    let j; try { j = JSON.parse((await get(`${trunkApi()}/${encodeURIComponent(commit)}`)).toString('utf8')); } catch (e) { throw new Error(`could not resolve ${ref} to a commit: ${e.message}`); }
+    if (!j || !/^[0-9a-f]{40}$/.test(j.sha || '')) throw new Error(`could not resolve ${ref} to a commit`);
+    commit = j.sha;
+  }
+  const url = `${trunkBase()}/${commit}`;
+  const buf = await get(url);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-trunk-'));
+  try {
+    fs.writeFileSync(path.join(tmp, 'src.tgz'), buf);
+    const x = spawnSync('tar', ['-xzf', 'src.tgz'], { cwd: tmp, encoding: 'utf8' });
+    if (x.status !== 0) throw new Error(`${url}: not a tar.gz archive (${String(x.stderr || '').trim().slice(0, 120)})`);
+    const top = fs.readdirSync(tmp).filter(n => n !== 'src.tgz' && fs.statSync(path.join(tmp, n)).isDirectory());
+    if (top.length !== 1) throw new Error(`${url}: expected one folder in the archive, found ${top.length}`);
+    const src = path.join(tmp, top[0]);
+    const pj = path.join(src, 'package.json');
+    let pkg; try { pkg = JSON.parse(fs.readFileSync(pj, 'utf8')); } catch { throw new Error(`${url}: no package.json at the top`); }
+    if (pkg.name !== PKG) throw new Error(`${url}: the package is ${pkg.name}, not ${PKG}`);
+    const version = trunkVersion(pkg.version, commit);
+    pkg.version = version;
+    fs.writeFileSync(pj, JSON.stringify(pkg, null, 2) + '\n');
+    const out = { version, commit, url, prefixes: [] };
+    if (dry || targets.every(p => installedAt(p) === version && !force)) {
+      out.prefixes = installInto(null, version, targets, { dry: true, force, npm });
+      return out;
+    }
+    const pk = spawnSync(npm, ['pack', '--silent', '--pack-destination', tmp], { cwd: src, encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1' } });
+    const name = String(pk.stdout || '').trim().split('\n').pop();
+    if (pk.status !== 0 || !name || !fs.existsSync(path.join(tmp, name))) throw new Error(`npm pack of ${commit.slice(0, 7)} failed: ${String(pk.stderr || '').trim().slice(-200)}`);
+    out.prefixes = installInto(path.join(tmp, name), version, targets, { dry, force, npm });
+    return out;
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

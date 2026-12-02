@@ -1321,6 +1321,51 @@ const AK = mktmp();
   ok(sent && cli(['queue', 'forward', fid, 'zzz-nobody', '--from', 'team-dispatch'], { env: e, cwd: NR }).code === 5, 'forward: to a queue with no reader it is refused like a send');
   ok(cli(['queue', 'forward', 'nope-99', 'relay-dev', '--from', 'team-dispatch'], { env: e, cwd: NR }).code !== 0, 'forward: a block that is not there is an error');
   ok(/not a valid role|role/i.test(err('../escaped')) && err('../escaped') !== 'no-reader', 'no reader: a name that is no role is refused as such first');
+  // a reader that stopped: last read anywhere over the stale limit ago, nobody alive, no card
+  {
+    const qd = path.join(NR, 'queues');
+    const old = '2026-09-01 10:00';
+    fs.writeFileSync(path.join(qd, 'gone-role.elm.queue.md'), '\n## 2026-09-01 09:00 · from dev-t · id elm-1\nold order\n');
+    fs.writeFileSync(path.join(qd, 'gone-role.elm.acks'), JSON.stringify({ id: 'elm-1', status: 'acked', ts: old }) + '\n');
+    const msg = (role, opts = {}) => { try { queueLib.queueSendChecked(role, 'x', { from: 'dev-t', root: NR, ...opts }); return ''; } catch (x) { return x.message; } };
+    const m = msg('gone-role');
+    ok(/has no reader: it was last read 2026-09-01 10:00 \(over 7 days ago\)/.test(m) && /not to the name a message was signed with/.test(m),
+      `stale reader: last read over 7 days ago, nobody alive, no card — refused, with when (${m.slice(0, 90)})`);
+    ok(msg('gone-role', { newReader: true }) === '', 'stale reader: --new-reader still sends');
+    // an old dead presence does not count; a live one does
+    core.runHeartbeat({ agent: 'gone-role', role: 'gone-role', status: 'waiting' });
+    ok(msg('gone-role') === '', 'stale reader: a session of the role alive now is a reader, old ack or not');
+    const pres = path.join(NR, 'presence');
+    for (const f of fs.existsSync(pres) ? fs.readdirSync(pres) : []) { const pf = path.join(pres, f); try { const j = JSON.parse(fs.readFileSync(pf, 'utf8')); if (j && (j.agent === 'gone-role' || j.role === 'gone-role')) fs.rmSync(pf); } catch {} }
+    core.runHeartbeat({ agent: 'gone-role', role: 'gone-role', status: 'done', ttlMin: 0 });
+    ok(/last read 2026-09-01/.test(msg('gone-role')), 'stale reader: a session that has gone is no reader');
+    // a fresh ack on any node file is a reader
+    fs.writeFileSync(path.join(qd, 'gone-role.oak.acks'), JSON.stringify({ id: 'oak-1', status: 'delivered', ts: core.now() }) + '\n');
+    ok(msg('gone-role') === '', 'stale reader: a fresh ack from any node is a reader');
+    fs.rmSync(path.join(qd, 'gone-role.oak.acks'));
+    // the limit is the hub's: rules.json laws['queue-reader-stale'].days
+    fs.writeFileSync(path.join(NR, 'rules.json'), JSON.stringify({ laws: { 'queue-reader-stale': { days: 10000 } } }));
+    ok(queueLib.readerStaleDays() === 10000 && msg('gone-role') === '', 'stale reader: the limit is read from rules.json');
+    fs.rmSync(path.join(NR, 'rules.json'));
+    // a card switched off is no reader; a card that is on still is one
+    core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { rank: 'worker', project: 'relay' }, by: 'owner' });
+    ok(msg('gone-role') === '', 'stale reader: a role on record is sent to');
+    core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { status: 'off' }, by: 'owner' });
+    ok(/last read 2026-09-01/.test(msg('gone-role')), 'stale reader: a role switched off on its card is no reader');
+  }
+  // a reply about a task acks what the replier was sent about it; the figures say what is recent
+  {
+    const tk = core.runTaskAdd({ project: 'relay', text: 'the relay drops a frame under load', by: 'dev-t' }).task.id;
+    queueLib.queueSendChecked('relay-dev', 'look at the dropped frame', { from: 'relay-head-x', root: NR, task: tk, newReader: true });
+    queueLib.queueSendChecked('relay-dev', 'and something else, no task', { from: 'relay-head-x', root: NR });
+    cli(['queue', 'wait', 'relay-dev', '--timeout', '0'], { env: e, cwd: NR });
+    const before = queueLib.getUnacked('relay-dev', { root: NR });
+    ok(before.total >= 2 && before.recent >= 2 && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(before.oldest || ''), `unacked: the total, what came in the last day, and the oldest (${before.total}/${before.recent}/${before.oldest})`);
+    const rep = queueLib.queueSendChecked('relay-head-x', 'found it: the ring buffer wraps early', { from: 'relay-dev', root: NR, task: tk, newReader: true });
+    const after = queueLib.getUnacked('relay-dev', { root: NR });
+    ok((rep.repliedAcked || []).length === 1 && after.total === before.total - 1, `reply is an ack: relay-dev answering about ${tk} acks the block it got about it, not the other (${JSON.stringify(rep.repliedAcked)})`);
+    ok(typeof rep.unackedDay === 'number', 'send: the reply carries unackedDay');
+  }
 }
 
 done();

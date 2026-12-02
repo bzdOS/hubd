@@ -35,7 +35,7 @@ import { runDoctor } from './lib/doctor.mjs';
 import { runSetup } from './lib/setup.mjs';
 import { runHubGc } from './lib/gc.mjs';
 import { runSweep, SWEEP_MIN_S } from './lib/sweep.mjs';
-import { selfUpdate } from './lib/selfupdate.mjs';
+import { selfUpdate, selfUpdateTrunk } from './lib/selfupdate.mjs';
 import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
@@ -128,7 +128,7 @@ declareFlags(
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment',
-  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader',
+  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk',
 );
 
 function getFlag(name) {
@@ -447,15 +447,19 @@ command('upgrade', () => {
  * release: the tarball built from the tag, checked against the release's SHA256SUMS (lib/selfupdate.mjs).
  * Not `upgrade`, which refreshes HUBD.md. */
 command('self-update', async () => {
-  const usage = 'Usage: hub self-update [<version>|latest] [--prefix <dir>]... [--dry] [--force] [--json]';
-  let pos; try { pos = positionals(1, { values: ['--prefix'], booleans: ['--dry', '--force', '--json'] }); } catch (e) { die(e.message + '\n' + usage); }
+  const usage = 'Usage: hub self-update [<version>|latest] [--prefix <dir>]... [--dry] [--force] [--json]\n' +
+    '       hub self-update --trunk [<branch>|<commit>] [--prefix <dir>]... [--dry] [--force] [--json]';
+  let pos; try { pos = positionals(1, { values: ['--prefix'], booleans: ['--dry', '--force', '--json', '--trunk'] }); } catch (e) { die(e.message + '\n' + usage); }
   if (pos.length > 1) die(usage);
+  const trunk = args.includes('--trunk');
   let r;
-  try { r = await selfUpdate({ version: pos[0] || 'latest', prefixes: getFlags('--prefix'), dry: args.includes('--dry'), force: args.includes('--force') }); }
-  catch (e) { die(e.message); }
+  try {
+    const o = { prefixes: getFlags('--prefix'), dry: args.includes('--dry'), force: args.includes('--force') };
+    r = trunk ? await selfUpdateTrunk({ ref: pos[0] || 'main', ...o }) : await selfUpdate({ version: pos[0] || 'latest', ...o });
+  } catch (e) { die(e.message); }
   if (args.includes('--json')) console.log(JSON.stringify(r));
   else {
-    console.log(`hubd ${r.version} from ${r.url}\n  sha256 ${r.sha} (as SHA256SUMS lists)`);
+    console.log(trunk ? `hubd ${r.version} from ${r.url}\n  commit ${r.commit}` : `hubd ${r.version} from ${r.url}\n  sha256 ${r.sha} (as SHA256SUMS lists)`);
     for (const p of r.prefixes) console.log(`  ${p.status.padEnd(13)} ${p.prefix}  ${p.from || 'none'} → ${p.to}${p.error ? '  ' + p.error : ''}`);
   }
   done(r.prefixes.some(p => p.status === 'failed') ? 1 : 0);
@@ -2564,6 +2568,7 @@ const HELP = [
   ['doctor', 'check hub base, team root, locks, queues and writer versions'],
   ['upgrade', 'refresh HUBD.md (the agent protocol) to the installed version'],
   ['self-update [<version>|latest] [--prefix <dir>]... [--dry]', 'install a release from its GitHub release, sha256-checked'],
+  ['self-update --trunk [<branch>|<commit>] [--prefix <dir>]...', 'install a commit of the main line, its version marked with the commit'],
   ['status', 'project table'],
   ['brief [-h <hours>]', 'morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody'],
   ['inbox [--hours <N>]', 'what needs a decision now (blocked/overdue/unassigned/stale locks)'],

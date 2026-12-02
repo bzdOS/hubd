@@ -11,7 +11,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`version`](#version) | installed hubd version, and which copy is answering |
 | [`doctor`](#doctor) | check hub base, team root, locks, queues and writer versions |
 | [`upgrade`](#upgrade) | refresh HUBD.md (the agent protocol) to the installed version |
-| [`self-update`](#self-update) | install a release from its GitHub release, sha256-checked |
+| [`self-update`](#self-update) | install a release from its GitHub release, sha256-checked; install a commit of the main line, its version marked with the commit |
 | [`status`](#status) | project table |
 | [`brief`](#brief) | morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody |
 | [`inbox`](#inbox) | what needs a decision now (blocked/overdue/unassigned/stale locks) |
@@ -87,6 +87,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 ## self-update
 
 - `hub self-update [<version>|latest] [--prefix <dir>]... [--dry]` — install a release from its GitHub release, sha256-checked
+- `hub self-update --trunk [<branch>|<commit>] [--prefix <dir>]...` — install a commit of the main line, its version marked with the commit
 
 ## status
 
@@ -452,6 +453,7 @@ The commands each flag appears with, in their usage lines.
 | `--tokens-in` | [usage](#usage) |
 | `--tokens-out` | [usage](#usage) |
 | `--tried` | [attempt](#attempt) |
+| `--trunk` | [self-update](#self-update) |
 | `--ttl` | [heartbeat](#heartbeat) |
 | `--type` | [resource](#resource), [graph](#graph) |
 | `--uninstall` | [setup](#setup) |

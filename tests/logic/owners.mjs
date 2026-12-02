@@ -52,6 +52,14 @@ role('shop-head2', { rank: 'head', project: 'shop', status: 'standby' });
     `live + standby: the leading head gets it, not the reserve (${r.task.assignee})`);
 }
 
+// a head card with no status (an alias) does not compete with the one head said to be live
+role('shop-alias', { rank: 'head', project: 'shop' });
+{
+  const r = core.runTaskAdd({ project: 'shop', text: 'the wishlist forgets its sort order', by: 'orchestrator' });
+  ok(r.task.assignee === 'shop-head', `live + standby + a head card with no status: the one said live gets it (${r.task.assignee})`);
+}
+core.runResourceSet({ slug: 'shop-alias', type: 'role', attrs: { status: 'off' }, by: 'owner' });
+
 // two live heads: none is picked
 role('shop-head', { rank: 'head', project: 'shop', status: 'live' });
 role('shop-head2', { rank: 'head', project: 'shop', status: 'live' });

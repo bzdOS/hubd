@@ -145,10 +145,12 @@ hub queue wait worker --timeout 3
 ```text
 {
  "pending": 1,
- "oldestWaiting": "2026-10-07 13:14",
- "unacked": 2
+ "oldestWaiting": "2026-12-02 12:01",
+ "unacked": 2,
+ "unackedDay": 2,
+ "oldestUnacked": "2026-12-02 12:01"
 }
-## 2026-10-07 13:14 · from dev-remote · id oak-7
+## 2026-12-02 12:01 · from dev-remote · id oak-7
 the refund page is up on staging; check its links
 ```
 

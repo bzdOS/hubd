@@ -204,6 +204,41 @@ The variables a server uses. Every variable hubd reads is in
 | `HUBD_RATE_LIMIT` | `120` | max POSTs per minute per client IP (over the limit → 429) |
 | `HUBD_MAX_TENANTS` | `1000` | cap on new tenant creation in multi-tenant mode (over the cap → 403) |
 
+## When mesh-sync stops
+
+A node whose sync fails says so in three places: its own log, which nobody reads on time; the line
+`mesh-sync: STUCK - N runs in a row failed` from the fifth failed run on (`HUBD_SYNC_ALARM_AFTER`);
+and the journal of every peer that still syncs, as a `broken` entry "node X has not synced for N min",
+once its beat in `mesh/<node>.beat` is older than `HUBD_SYNC_PEER_QUIET_MIN` (30). Set
+`HUBD_SYNC_ALARM_CMD` to have both reach a person or a queue; the message is in `$MESH_SYNC_ALARM`.
+
+On the stuck node, read the exit code and the lines above it:
+
+| exit | what it means | what to do |
+|---|---|---|
+| 2 | a real content conflict | resolve the named files, commit, re-run |
+| 3 | the push failed | nothing; the next run retries. Many in a row: the peer is unreachable |
+| 4 | an append-only file lost lines or was deleted here | take HEAD's version back: the command is printed |
+| 6 | the branch is damaged and there is no origin | restore from a peer clone |
+| 7 | a write was left out of the commit | a commit hook in `.git/hooks` unstaged it: remove the hook |
+
+After a crash in the middle of a sync, the usual state is a stale lock, a branch that points back in
+time, and other nodes' logs cut short. With the timer stopped (or `hub freeze`):
+
+```bash
+cd "$HUBD_DIR"
+ls .git/*.lock .git/ORIG_HEAD 2>/dev/null        # stale locks and an empty ORIG_HEAD from the crash
+git fsck --no-dangling | head                    # what git itself finds broken
+git rev-parse -q --verify refs/heads/main || git log -1 --format=%H origin/main   # the branch, or origin's
+```
+
+Remove the stale `*.lock` files and an empty `ORIG_HEAD`. If `refs/heads/main` is gone or points to a
+commit older than `origin/main`, set it to the last good commit that `origin/main` contains (a lock
+file often still holds its sha): `git update-ref refs/heads/main <sha>`, then `git reset` to rebuild
+the index. Take back every other node's file that is shorter than in that commit:
+`git checkout <sha> -- <files>`. This node's own files keep their content. Then run `mesh-sync.sh`
+once by hand: it has to say `ok`, and the peers' `broken` entry is followed by "node X syncs again".
+
 ## The hub directory is data, not code
 
 `HUBD_DIR` holds only your data — cards, journal, tasks. The code comes from the
