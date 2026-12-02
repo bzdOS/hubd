@@ -8,8 +8,9 @@
  *
  * What it will not do, each on purpose:
  *   - run a command for a task with no assignee, or whose assignee is no role on record with a
- *     working folder (`cwd`) on this node: the command runs where that role works, and another
- *     node's sweep runs it there;
+ *     working folder (`cwd`) on this node: the command runs where that role works (its card's
+ *     runs_on, or node:), and another node's sweep runs it there — a folder of the same name on
+ *     another node is another checkout, and its answer is not the role's;
  *   - run more often than every SWEEP_MIN_S (10 minutes) on a node, unless forced;
  *   - say anything about a command that fails: the task stays open, nobody is blamed, and the
  *     next sweep tries again;
@@ -20,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HUB, JOURNAL_NODE, nodeKey, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
+import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
 
 export const SWEEP_MIN_S = 600;
 export const ACCEPT_TIMEOUT_S = 60;
@@ -34,14 +35,17 @@ export function runSweep({ force = false, dry = false, nowMs = Date.now(), timeo
     return { tooSoon: true, last: last.at, next: new Date(Date.parse(last.at) + SWEEP_MIN_S * 1000).toISOString() };
   }
   const reg = roleRegistry();
-  const here = (r) => !r.node || nodeKey(r.node) === JOURNAL_NODE;
+  // A role's node is its card's runs_on, or node: when neither is there it runs wherever its folder
+  // is. runs_on may name several nodes; the command runs on any of them that has the folder.
+  const nodesOf = (r) => { const v = (r.attrs && (r.attrs.runs_on || r.attrs.node)) || ''; const l = extractLinks(v); return l.length ? l : v ? v.split(',').map(x => slugify(x.trim())).filter(Boolean) : []; };
+  const here = (r) => { const n = nodesOf(r); return !n.length || n.some(x => nodeKey(x) === JOURNAL_NODE); };
   const out = { node: JOURNAL_NODE, closed: [], failed: [], skipped: [], ran: 0 };
   for (const t of loadTasks().tasks.filter(x => x.status === 'open' && x.accept)) {
     const role = t.assignee ? reg.get(t.assignee) : null;
     const cwd = role && role.attrs && role.attrs.cwd;
     if (!t.assignee) { out.skipped.push({ id: t.id, why: 'no assignee: no working folder to run it in' }); continue; }
     if (!role || !cwd) { out.skipped.push({ id: t.id, why: `${t.assignee} is no role with a cwd on record` }); continue; }
-    if (!here(role)) { out.skipped.push({ id: t.id, why: `${t.assignee} runs on ${role.node}` }); continue; }
+    if (!here(role)) { out.skipped.push({ id: t.id, why: `${t.assignee} runs on ${nodesOf(role).join(', ')}` }); continue; }
     if (!fs.existsSync(cwd)) { out.skipped.push({ id: t.id, why: `${cwd} is not on this node` }); continue; }
     if (dry) { out.skipped.push({ id: t.id, why: `would run in ${cwd}: ${t.accept}` }); continue; }
     out.ran++;

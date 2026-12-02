@@ -13,6 +13,8 @@ const role = (slug, attrs) => core.runResourceSet({ slug, type: 'role', attrs, b
 role('app-head', { rank: 'head', project: 'app' });
 role('app-dev', { rank: 'worker', project: 'app', head: '[[app-head]]', cwd: W });
 role('app-far', { rank: 'worker', project: 'app', head: '[[app-head]]', cwd: W, runs_on: 'some-other-node' });
+role('app-far2', { rank: 'worker', project: 'app', head: '[[app-head]]', cwd: W, node: 'some-other-node' });   // node: instead of runs_on
+role('app-both', { rank: 'worker', project: 'app', head: '[[app-head]]', cwd: W, runs_on: `[[some-other-node]], [[${core.JOURNAL_NODE}]]` });
 const add = (text, extra = {}) => core.runTaskAdd({ project: 'app', text, assignee: 'app-dev', by: 'app-head', ...extra });
 const err = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
 
@@ -25,6 +27,8 @@ ok(/one line/.test(err(() => add('the build is green', { accept: 'test -f a\ntes
 const pass = add('the build is green', { accept: 'test -f built && test "$HUBD_TASK" != ""' }).task;
 const fail = add('the release is tagged', { accept: 'test -f tagged' }).task;
 const far = add('the far box is up', { accept: 'test -f built', assignee: 'app-far' }).task;
+const far2 = add('the far box is up too', { accept: 'test -f built', assignee: 'app-far2' }).task;
+const both = add('both boxes are up', { accept: 'test -f built', assignee: 'app-both' }).task;
 const plain = add('write the notes').task;
 ok(pass.accept && pass.acceptBy === 'app-head', `accept: the head sets it, the task holds it and who set it (${pass.acceptBy})`);
 
@@ -40,6 +44,8 @@ const pt = core.runTaskGet({ id: pass.id }).task;
 ok(pt.status === 'done' && /^accept: test -f built .* → 0, /.test(pt.why || pt.closeWhy || JSON.stringify(pt)), 'sweep: closed on the ground "accept: <cmd> → 0, <time>"');
 ok(r.failed.some(x => x.id === fail.id && /exited 1/.test(x.why)) && core.runTaskGet({ id: fail.id }).task.status === 'open', 'sweep: a failing command keeps the task open');
 ok(r.skipped.some(x => x.id === far.id && /runs on some-other-node/.test(x.why)) && core.runTaskGet({ id: far.id }).task.status === 'open', "sweep: another node's role is not run here");
+ok(r.skipped.some(x => x.id === far2.id && /runs on some-other-node/.test(x.why)) && core.runTaskGet({ id: far2.id }).task.status === 'open', "sweep: a card's node: is its node too: a folder of that name here is another checkout");
+ok(r.closed.some(x => x.id === both.id), 'sweep: runs_on naming several nodes, this one among them: run here');
 ok(![...r.closed, ...r.failed, ...r.skipped].some(x => x.id === plain.id), 'sweep: a task without accept is not touched');
 
 // not more often than every 10 minutes

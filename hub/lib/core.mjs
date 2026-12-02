@@ -2698,7 +2698,7 @@ export function readResource(name) {
   const p = resourcePath(name);
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
 }
-function extractLinks(value) {
+export function extractLinks(value) {
   const re = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g; const out = []; let m;
   while ((m = re.exec(String(value)))) out.push(slugify(m[1]));
   return out;
@@ -2839,7 +2839,7 @@ export function roleRegistry() {
     const idle = parseInt(attrs.idle_min, 10);
     roles.set(name, {
       role: name, rank: attrs.rank || 'worker', project: link(attrs.project), head: link(attrs.head),
-      status: attrs.status || 'live', node: link(attrs.runs_on), idleMin: Number.isFinite(idle) ? idle : null,
+      status: attrs.status || 'live', node: link(attrs.runs_on || attrs.node), idleMin: Number.isFinite(idle) ? idle : null,
       attrs,
     });
   }

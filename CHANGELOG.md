@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **`hub sweep` runs a task's command only on its role's node.** A role card naming its node with
+  `node:` instead of `runs_on:` counted as a role of every node, so a sweep on another node ran its
+  acceptance command in a folder of the same name there, another checkout, and could close the task
+  on that checkout's answer. Both fields now name the node, and `runs_on` naming several nodes runs
+  it on any of them.
 - **A node installs the main line.** `hub self-update --trunk [<branch>|<commit>] [--prefix <dir>]...`
   takes GitHub's archive of a commit (main by default), packs it here as a release is packed, and
   installs it into each prefix, its version marked with the commit (`0.9.92-dev.g1a2b3c4`), so
