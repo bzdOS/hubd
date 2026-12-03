@@ -847,6 +847,7 @@ command('report', () => {
       ' — check the id with `hub task list`. ' + r.doneForm);
   }
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
+  if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
   const onlyNote = r.note && !r.reflect && !r.decisions && !r.facts && !r.hypos && !r.comms && !r.next && !r.handoff && !r.done.length && !r.tasks.length;
   if (onlyNote) console.error('  hint: a note-only report is usually coordination — "I\'m on it" is a `hub claim`, not a report (see HUBD.md).');
   done(0);

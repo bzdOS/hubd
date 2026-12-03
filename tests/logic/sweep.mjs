@@ -22,6 +22,10 @@ const err = (f) => { try { f(); return ''; } catch (e) { return e.message; } };
 ok(/head's to rule on/.test(err(() => add('the build is green', { accept: 'test -f built', by: 'app-dev' }))), 'accept: a worker may not set it');
 ok(/cannot fail/.test(err(() => add('the build is green', { accept: 'true' }))), 'accept: "true" accepts nothing and is refused');
 ok(/cannot fail/.test(err(() => add('the build is green', { accept: 'echo ok' }))), 'accept: "echo …" is refused too');
+ok(/its last stage, head, exits 0 whatever came before/.test(err(() => add('the branch is merged', { accept: 'false | head -1' }))), 'accept: a pipeline ending in a filter is refused, and told why');
+ok(!err(() => add('the branch has commits', { accept: 'git log a..b | grep -q .' })), 'accept: a pipeline ending in grep -q is fine');
+ok(!err(() => add('the branch has a commit', { accept: 'test -n "$(git log a..b | head -1)"' })), 'accept: a filter inside $( ) under test is fine');
+ok(/accept command of a task of app is its head's/.test(err(() => add('x', { accept: 'test -f y', by: 'app-dev' }))), 'accept: the refusal names accept, not a law');
 ok(/one line/.test(err(() => add('the build is green', { accept: 'test -f a\ntest -f b' }))), 'accept: one line only');
 
 const pass = add('the build is green', { accept: 'test -f built && test "$HUBD_TASK" != ""' }).task;
@@ -30,6 +34,12 @@ const far = add('the far box is up', { accept: 'test -f built', assignee: 'app-f
 const far2 = add('the far box is up too', { accept: 'test -f built', assignee: 'app-far2' }).task;
 const both = add('both boxes are up', { accept: 'test -f built', assignee: 'app-both' }).task;
 const plain = add('write the notes').task;
+// a mute accept already on record (written before the check existed) is skipped by a sweep, not run
+const muted = add('an old accept', { accept: 'test -f built' }).task;
+const o = muted._origin || { node: core.JOURNAL_NODE, id: muted.id };
+fs.appendFileSync(core.TASK_EVENTS, JSON.stringify({ ts: core.now(), node: o.node, ev: 'set', id: o.id, keyed: 'origin', patch: { accept: 'false | head -1' } }) + '\n');
+core.rebuildTaskCache();
+
 ok(pass.accept && pass.acceptBy === 'app-head', `accept: the head sets it, the task holds it and who set it (${pass.acceptBy})`);
 
 // dry: runs nothing, says what it would
@@ -46,6 +56,7 @@ ok(r.failed.some(x => x.id === fail.id && /exited 1/.test(x.why)) && core.runTas
 ok(r.skipped.some(x => x.id === far.id && /runs on some-other-node/.test(x.why)) && core.runTaskGet({ id: far.id }).task.status === 'open', "sweep: another node's role is not run here");
 ok(r.skipped.some(x => x.id === far2.id && /runs on some-other-node/.test(x.why)) && core.runTaskGet({ id: far2.id }).task.status === 'open', "sweep: a card's node: is its node too: a folder of that name here is another checkout");
 ok(r.closed.some(x => x.id === both.id), 'sweep: runs_on naming several nodes, this one among them: run here');
+ok(r.skipped.some(x => x.id === muted.id && /ends in head/.test(x.why)) && core.runTaskGet({ id: muted.id }).task.status === 'open', 'sweep: a mute accept on record is not run; the task stays open');
 ok(![...r.closed, ...r.failed, ...r.skipped].some(x => x.id === plain.id), 'sweep: a task without accept is not touched');
 
 // not more often than every 10 minutes

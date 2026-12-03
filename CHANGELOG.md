@@ -6,6 +6,16 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A task assigned to another role is not yours to close.** Closing takes the assignee, the
+  author, the project's heads, a fleet role, the owner, or a sweep on the accept its head set; a
+  worker naming another role's task on a `DONE:` line closed an owner's task twice in three days.
+  The refusal names whose it is; in a report it is listed as `doneNotYours` and the report goes on.
+  A task with no assignee, and a hub with no role cards, are as before. Reopening is not guarded.
+- **An accept ending in a filter is refused.** A pipeline's exit code is its last stage's, so
+  `git log A..B | head -1` passed with no branch and a sweep closed the task before work began.
+  An accept whose last stage only passes text along (head, tail, cat, wc, sort, ...) is refused
+  when written and skipped by a sweep when on record; quoted text and `$( )` do not count.
+- The refusal of an accept by a worker says "the accept command of a task", not "a law".
 - **`hub sweep` runs a task's command only on its role's node.** A role card naming its node with
   `node:` instead of `runs_on:` counted as a role of every node, so a sweep on another node ran its
   acceptance command in a folder of the same name there, another checkout, and could close the task

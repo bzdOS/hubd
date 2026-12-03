@@ -3262,12 +3262,14 @@ export function runReport(a) {
         (r.noop === 'already-done' ? summary.doneAlready : summary.done).push(id);
         if (r.released) summary.released = (summary.released || 0) + r.released;
       } catch (e) {
-        if (/needs a ground/.test(e.message)) (summary.doneNoGround ||= []).push(id);
+        if (e.notYours) (summary.doneNotYours ||= []).push({ id, assignee: e.notYours });
+        else if (/needs a ground/.test(e.message)) (summary.doneNoGround ||= []).push(id);
         else summary.doneMissed.push(id);
       }
     }
   }
   if (summary.doneMissed.length) summary.doneForm = DONE_FORM;
+  if (summary.doneNotYours) summary.doneNotYoursNote = `not closed: ${summary.doneNotYours.map(x => `#${x.id} is ${x.assignee}'s`).join(', ')} — a task assigned to another role is closed by that role; naming it in your report is enough.`;
   if (summary.doneNoGround) summary.doneGround = `not closed: ${summary.doneNoGround.join(', ')} — a DONE: line closes on the ground the report gives; add a FACT: line with what was checked and what it showed.`;
   for (const t of b.task) { try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {} }
   /* A verdict is its own entry, filed under the task's project: the stats read the outcome of an
@@ -3454,14 +3456,14 @@ export function runPromote(a = {}) {
 
 /* Who rules on a project's laws: its live head (a head switched off has handed the project over, so
  * its successor rules, not it), or a fleet role above the heads; with no head on record, whoever signs. */
-function lawRuler(projectName, by) {
+function lawRuler(projectName, by, what = 'a law') {
   const project = canonProject(projectName);
   const set = projectSlugSet(projectName);
   const reg = roleRegistry();
   const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
   const me = reg.get(slugify(by));
   if (heads.length && !heads.includes(me?.role) && me?.rank !== 'fleet')
-    throw new Error(`a law of ${project} is its head's to rule on (${heads.join(', ')}) or a fleet role's; ${by} is ${me ? 'of rank ' + me.rank : 'no role on record'}`);
+    throw new Error(`${what} of ${project} is its head's to rule on (${heads.join(', ')}) or a fleet role's; ${by} is ${me ? 'of rank ' + me.rank : 'no role on record'}`);
 }
 
 /** The head's verdict on one candidate, by its id: `accept` makes it a law of the project, `reject`
@@ -4192,8 +4194,72 @@ function checkAccept(cmd, project, by) {
   if (/[\r\n]/.test(c)) throw new Error('accept: one line, the command that checks the task is done (it runs with sh -c)');
   if (c.length > 1000) throw new Error('accept: over 1000 characters; put the check in a script and name the script');
   if (TRIVIAL_ACCEPT.test(c)) throw new Error(`accept: "${c}" cannot fail, so it accepts nothing; name the check that shows the task is done`);
-  lawRuler(project, by);
+  const tail = acceptMuteTail(c);
+  if (tail) throw new Error(`accept: ${acceptMuteWhy(tail)}`);
+  lawRuler(project, by, 'the accept command of a task');
   return c;
+}
+
+/* An accept is a pipeline's exit code, and that is its LAST stage's. `git log A..B | head -1`
+ * exits 0 with no branch at all: git failed, head did not, and a sweep closed the task before
+ * anyone began it. A last stage that only passes text along (head, cat, wc, sort ...) cannot say
+ * no, so such an accept is refused when written and skipped by a sweep if one is on record.
+ * Quoted text and $( ) are not pipelines of the accept itself: `test -n "$(git log | head -1)"`
+ * is a test, and its answer is test's. (pipefail is no fix: a `grep -q` early exit would kill
+ * the writer with SIGPIPE and fail checks that passed.) Returns the filter's name, or null. */
+const MUTE_FILTERS = new Set(['head', 'tail', 'cat', 'wc', 'sort', 'uniq', 'cut', 'tr', 'tee', 'sed', 'awk',
+  'nl', 'fold', 'rev', 'paste', 'column', 'fmt', 'echo', 'printf', 'true', 'od', 'xxd', 'less', 'more']);
+export function acceptMuteTail(cmd) {
+  let s = String(cmd || ''), out = '', i = 0;
+  // blank out quoted text, $( ), and backticks, nesting included
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === '\\') { out += '__'; i += 2; continue; }
+    if (ch === "'") { const j = s.indexOf("'", i + 1); const e = j < 0 ? s.length : j + 1; out += '_'.repeat(e - i); i = e; continue; }
+    if (ch === '"' || ch === '`' || (ch === '$' && s[i + 1] === '(')) {
+      const close = ch === '$' ? ')' : ch; let depth = 0, j = ch === '$' ? i + 2 : i + 1;
+      for (; j < s.length; j++) {
+        if (s[j] === '\\') { j++; continue; }
+        if (ch === '$' && s[j] === '(') depth++;
+        else if (s[j] === close) { if (depth === 0) break; depth--; }
+      }
+      const e = Math.min(j + 1, s.length); out += '_'.repeat(e - i); i = e; continue;
+    }
+    out += ch; i++;
+  }
+  // the list's last pipeline: after the last ; && || or &
+  const lists = out.split(/;|&&|\|\||&(?!>)/);
+  const last = lists[lists.length - 1].trim() ? lists[lists.length - 1] : (lists[lists.length - 2] || '');
+  const stages = last.split(/\|(?!\|)/);
+  if (stages.length < 2) return null;
+  const words = stages[stages.length - 1].trim().split(/\s+/).filter(w => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+  while (words.length && /^(command|nice|env|exec|time)$/.test(words[0])) words.shift();
+  const name = (words[0] || '').replace(/^.*\//, '');
+  return MUTE_FILTERS.has(name) ? name : null;
+}
+export const acceptMuteWhy = (tail) => `its last stage, ${tail}, exits 0 whatever came before it, so the command passes even when the check failed; ` +
+  'the exit code is the last command\'s: end it with a check that can fail, as `grep -q <pattern>` or `test -n "$(<command> | head -1)"`';
+
+/* Closing a task is its assignee's: a worker that named another role's task on a DONE: line of a
+ * side answer closed an owner's task twice in three days, and the rule in its loop text did not
+ * stop the tool. Closing takes the assignee, the author, the project's heads, a fleet role, the
+ * owner, or a sweep on the accept its head set. A task with no assignee, and a hub with no role
+ * cards, close as before. Reopening is not guarded. */
+export const SWEEP_CLOSE = Symbol('sweep-close');
+function checkCloser(t, by, a) {
+  if (a && a[SWEEP_CLOSE]) return;
+  const reg = roleRegistry();
+  if (!reg.size || !t.assignee) return;
+  if (sameAuthor(by, t.assignee) || sameAuthor(by, t.by)) return;
+  if (ownerRoles().some(o => sameAuthor(by, o))) return;
+  const set = projectSlugSet(t.project);
+  const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
+  if (heads.some(h => sameAuthor(by, h))) return;
+  const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
+  if (me && me.rank === 'fleet') return;
+  const e = new Error(`task #${t.id} is assigned to ${t.assignee}: ${by} may not close it. Name it as #${t.id} in your report; ${t.assignee} closes it (or its author, its project's head, a fleet role)`);
+  e.notYours = t.assignee;
+  throw e;
 }
 
 /* The text of a task is its requirement. A role marking its progress replaced it three times in an
@@ -4802,7 +4868,7 @@ export function runTaskUpdate(a) {
      * still worth a line in the journal: it says two sessions believed they owned it. */
     const reclose = a.status === 'done' && t.status === 'done';
     if (reclose) delete patch.status;
-    else if (a.status === 'done') { patch.done = now(); patch.why = requireCloseWhy(a.why, t.id); }
+    else if (a.status === 'done') { checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id); }
     else if (a.status != null && t.status === 'done') patch.why = null;   // reopened: the old ground no longer holds
     if (reclose && !Object.keys(patch).length) {
       journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',

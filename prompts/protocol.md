@@ -96,6 +96,16 @@ held back goes with its context. The quoted `'EOF'` keeps `$` and backticks in t
   showed. `DONE:` alone closes nothing (`doneNoGround`). Outside a report:
   `hub task done <id> --why "<what was checked, what it showed>"`. A report on a
   task already closed needs no new task: `DONE: <id>` reads as already closed.
+- **A task assigned to another role is that role's to close.** Closing takes
+  the assignee, the task's author, the project's head, a fleet role or the
+  owner; anyone else is refused, and a `DONE:` line naming another role's task
+  closes nothing and comes back in `doneNotYours`. Name it as `#<id>` in your
+  report instead. A task with no assignee closes as before.
+- **An accept command is its last stage's exit code.** `git log A..B | head -1`
+  exits 0 with no branch at all, so an accept ending in a filter (head, tail,
+  cat, wc, sort, ...) is refused, and a sweep does not run one on record. End it
+  with a check that can fail: `| grep -q <pattern>`, or
+  `test -n "$(<command> | head -1)"`.
 - **DONE: closes tasks by id, no per-task confirmation** — check EACH id in the
   list is actually finished before writing the line, not just the ones you're
   most confident about. `DONE: 12, 13, 14` closes all three the instant the

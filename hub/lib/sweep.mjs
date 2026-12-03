@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
+import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, acceptMuteTail, SWEEP_CLOSE, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
 
 export const SWEEP_MIN_S = 600;
 export const ACCEPT_TIMEOUT_S = 60;
@@ -47,13 +47,15 @@ export function runSweep({ force = false, dry = false, nowMs = Date.now(), timeo
     if (!role || !cwd) { out.skipped.push({ id: t.id, why: `${t.assignee} is no role with a cwd on record` }); continue; }
     if (!here(role)) { out.skipped.push({ id: t.id, why: `${t.assignee} runs on ${nodesOf(role).join(', ')}` }); continue; }
     if (!fs.existsSync(cwd)) { out.skipped.push({ id: t.id, why: `${cwd} is not on this node` }); continue; }
+    const mute = acceptMuteTail(t.accept);
+    if (mute) { out.skipped.push({ id: t.id, why: `accept ends in ${mute}, which exits 0 whatever the check found: not run` }); continue; }
     if (dry) { out.skipped.push({ id: t.id, why: `would run in ${cwd}: ${t.accept}` }); continue; }
     out.ran++;
     const r = spawnSync('/bin/sh', ['-c', t.accept], { cwd, timeout: timeoutS * 1000, killSignal: 'SIGKILL', stdio: 'ignore',
       env: { ...process.env, HUBD_TASK: String(t.id), HUBD_AGENT: by } });
     if (r.status === 0) {
       const why = `accept: ${t.accept} → 0, ${now()}`;
-      try { runTaskUpdate({ id: t.id, status: 'done', why, by }); out.closed.push({ id: t.id, why }); }
+      try { runTaskUpdate({ id: t.id, status: 'done', why, by, [SWEEP_CLOSE]: true }); out.closed.push({ id: t.id, why }); }
       catch (e) { out.failed.push({ id: t.id, why: 'closing failed: ' + e.message }); }
     } else {
       out.failed.push({ id: t.id, why: r.error && r.error.code === 'ETIMEDOUT' ? `ran past ${timeoutS} s` : r.signal ? `killed by ${r.signal}` : `exited ${r.status}` });
