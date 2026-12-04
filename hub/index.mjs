@@ -551,7 +551,7 @@ const DISPATCH = {
   // Resolved from THIS process, never from the caller's arguments — the
   // model cannot forget it or invent a different one mid-loop. Null on an unknown
   // client, and then the cursor stays shared per node exactly as before.
-  hub_queue_wait: (a) => queueWait(a.role, { timeout: Math.min(a.timeout || 45, 540), root: teamRoot(), subscriber: subscriberId(), work: !!a.tasks }),
+  hub_queue_wait: (a) => queueWait(a.role, { timeout: Math.min(a.timeout || 45, 540), root: teamRoot(), subscriber: subscriberId(), work: !!a.tasks, holder: SERVE_MODE === 'http' ? null : sessionId() }),
   hub_queue_wait_all: (a) => queueWaitAll({ timeout: Math.min(a.timeout || 45, 540), root: teamRoot(), subscriber: subscriberId() }),
   hub_queue_ack: (a) => {
     const ids = [...(a.id != null ? [a.id] : []), ...(Array.isArray(a.ids) ? a.ids : [])];

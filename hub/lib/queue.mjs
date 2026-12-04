@@ -28,6 +28,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startToken } from './session.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
   roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive } from './core.mjs';
@@ -464,8 +465,8 @@ function readAcks(acksFile) {
   } catch { return []; }
 }
 
-function writeAck(acksFile, id, status) {
-  fs.appendFileSync(acksFile, JSON.stringify({ id, status, ts: now() }) + '\n', 'utf8');
+function writeAck(acksFile, id, status, extra = null) {
+  fs.appendFileSync(acksFile, JSON.stringify({ id, status, ts: now(), ...(extra || {}) }) + '\n', 'utf8');
   shareMode(acksFile);
 }
 
@@ -673,7 +674,7 @@ function drainFile(qdir, stateDir, f, reader = null) {
           const have = new Set(readAcks(af).map(a => idOf(a.id)));
           for (const m of chunk.matchAll(BLOCK_ID_RE)) {
             const id = idOf(m[1]);
-            if (id && !have.has(id)) { writeAck(af, id, 'delivered'); have.add(id); }
+            if (id && !have.has(id)) { writeAck(af, id, 'delivered', reader.holder ? { holder: reader.holder, node: nodeName() } : null); have.add(id); }
           }
         } catch {}
       }
@@ -992,7 +993,66 @@ function withholdClosed(text) {
   return { text: keep.join('').trim(), skipped };
 }
 
-export async function queueWait(role, { timeout = 540, root, subscriber, fromNow = false, work = false } = {}) {
+/* A block handed out is not a block handled. The cursor moves when a block is read, and a turn that
+ * died before it did anything took the block with it: the queue read "pending 0, delivered = total",
+ * healthy, and four orders of one head were lost in a day, each sent again by hand.
+ *
+ * So a block is LEASED to the session that took it. Its "delivered" line names that session (the
+ * MCP client's pid and start time, the identity session.mjs already gives a cursor) and its node.
+ * While that session lives the block is its own, however long the turn; once the session is gone
+ * and the block was never acked, the next wait for the role on that node hands it out again, marked,
+ * up to REDELIVER_MAX hand-outs in all. Nothing is guessed from time: a dead holder is a fact. A
+ * block whose task is closed is not handed out again; a block taken on another node, by the CLI (its
+ * parent is a shell that is gone at once), or before leases existed, has no holder to check and
+ * stays as it was. */
+export const REDELIVER_MAX = 3;
+export function holderGone(holder) {
+  const m = /^p-(\d+)(?:-(.+))?$/.exec(String(holder || ''));
+  if (!m) return false;                                      // not a holder we can check
+  const pid = Number(m[1]);
+  if (!pidAlive(pid)) return true;
+  return !!m[2] && startToken(pid) !== m[2];                 // the pid lives on in another process
+}
+export function redeliverable(role, { root, node = nodeName(), gone = holderGone } = {}) {
+  const r = root ?? resolveQueueRoot();
+  const qdir = path.join(r, 'queues');
+  const fileRe = roleFileRe(role);
+  let files = []; try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+  const open = new Map(loadTasks().tasks.map(t => [String(t.id), t.status]));
+  const out = [];
+  for (const f of files) {
+    const ids = new Map();
+    for (const a of readAcks(acksPath(path.join(qdir, f)))) {
+      const id = idOf(a.id);
+      const e = ids.get(id) || { n: 0, last: null, acked: false };
+      if (a.status === 'acked') e.acked = true;
+      else if (a.status === 'delivered') { e.n++; e.last = a; }
+      ids.set(id, e);
+    }
+    const due = [...ids].filter(([, e]) => !e.acked && e.n < REDELIVER_MAX && e.last && e.last.holder && e.last.node === node && gone(e.last.holder));
+    if (!due.length) continue;
+    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    const blocks = blocksIn(text);
+    for (const [id, e] of due) {
+      const b = blocks.find(x => x.id === id);
+      if (!b) continue;
+      const tasks = b.task ? b.task.split(/[\s,#]+/).filter(Boolean) : [];
+      if (tasks.length && tasks.every(t => open.has(t) && open.get(t) !== 'open')) continue;
+      const nl = text.indexOf('\n', b.at);
+      const head = text.slice(b.at, nl === -1 ? undefined : nl);
+      out.push({ file: f, id, n: e.n,
+        text: `${head}\n(again, ${e.n + 1} of ${REDELIVER_MAX}: the session that took it at ${e.last.ts} ended without acking it; when it is handled: hub queue ack ${role} ${id})${b.body.replace(/\s+$/, '')}\n` });
+    }
+  }
+  return out;
+}
+function redeliver(role, r, holder) {
+  const again = redeliverable(role, { root: r });
+  for (const a of again) writeAck(acksPath(path.join(r, 'queues', a.file)), a.id, 'delivered', holder ? { holder, node: nodeName() } : null);
+  return again;
+}
+
+export async function queueWait(role, { timeout = 540, root, subscriber, fromNow = false, work = false, holder = null } = {}) {
   assertRole(role);
   assertSubscriber(subscriber);
   const r = root ?? resolveQueueRoot();
@@ -1097,7 +1157,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
     const bad = cursorStalls(stateDir, sourceFiles());
     if (bad.length) throw new QueueStalled(bad[0].file, { code: bad[0].code });
   }
-  const reader = { role, sub: fanout ? subscriber : null };
+  const reader = { role, sub: fanout ? subscriber : null, holder: fanout ? null : holder };
   // Never fatal: a mark that could not be written only leaves the other nodes' counts behind.
   try { publishPositions(qdir, stateDir, sourceFiles(), reader); } catch {}
 
@@ -1119,6 +1179,9 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
       // With `work`, the role's ready tasks are part of what wakes it: an unclaimed one means there
       // is something to do whether or not a message arrived — including after a turn that did
       // nothing with it, which is exactly the case where a consumed order used to be lost.
+      // Nothing new on the shared cursor: a block handed out earlier and never acked comes again.
+      let again = [];
+      if (!parts.length && !fanout) { again = redeliver(role, r, holder); if (again.length) parts.push(again.map(a => a.text).join('\n')); }
       const view = work ? roleWork(role, { root: r }) : null;
       const offered = view ? view.filter(w => !w.claim) : [];
       if (parts.length || offered.length) {
@@ -1127,7 +1190,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
         if (work && text) ({ text, skipped } = withholdClosed(text));
         const tasks = parseTaskRefs(text);
         if (text || offered.length || skipped.length) {
-          return { changed: true, text, ...(tasks.length ? { tasks } : {}),
+          return { changed: true, text, ...(tasks.length ? { tasks } : {}), ...(again.length ? { redelivered: again.map(a => a.id) } : {}),
             ...(view ? { work: view, offered: offered.map(w => w.id) } : {}),
             ...(skipped.length ? { skipped } : {}),
             ...(stalled.length ? { stalled: stalled.map(s => ({ file: s.file, code: s.code })) } : {}) };

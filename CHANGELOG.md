@@ -6,6 +6,14 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A block is leased to the session that took it.** The cursor moved when a block was read, so a
+  turn that died before handling it took the block along, and the queue read healthy; one head lost
+  four orders in a day. A block's "delivered" line now names the session that took it (the MCP
+  client's pid and start time) and its node. While that session lives the block is its own; once it
+  is gone and the block was never acked, the next wait for the role on that node hands it out again,
+  marked "again, N of 3" with the ack command, up to three hand-outs in all. A block whose task is
+  closed is not handed out again. Blocks taken by the CLI, on another node, or before this release
+  have no holder to check and are left as they were.
 - **mesh-sync heals a lost log instead of standing on it.** A queue file deleted on one node, then
   an old copy of another node's ledger, held that node on exit 4 for 2.5 hours, until someone ran
   the checkout the message named; its roles were cut off. Now a deleted journal, queue or acks file

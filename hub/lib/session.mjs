@@ -56,7 +56,7 @@ const clean = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').repla
  * clock ticks (read directly — no subprocess). Elsewhere: `ps -o lstart=`, spawned at
  * most once per process because sessionId() memoises. Empty string when unavailable.
  */
-function startToken(pid) {
+export function startToken(pid) {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
     // comm is parenthesised and may itself contain spaces — split after the last ')'.

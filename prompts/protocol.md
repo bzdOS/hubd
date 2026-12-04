@@ -431,6 +431,9 @@ file read on its own is not the answer — a message already popped elsewhere lo
 Every block's header ends in its id, `· id <node>-<N>` (`pine-12`): one block in the whole hub, as a
 task id is. Ack a block by it (`hub_queue_ack`) once the turn that took it is done — read is not
 handled, and `hub queue status` counts what was read and never acked apart — and quote it in an answer.
+A block you take is leased to your session: if the session ends without acking it, the next
+wait for the role hands it out again, marked "again, N of 3". A turn that died no longer takes its
+orders with it. A block that comes again and was in fact handled: ack it, and it stops.
 Ack the blocks of a turn in one call: `hub queue ack <role> <id> <id> …`. A reply is an ack too: a send
 `--task <id>` from you acks the blocks you were sent about that task.
 **A message for another role goes to that role**: send it there yourself, or pass the block on whole
