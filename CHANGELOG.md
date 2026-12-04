@@ -6,6 +6,15 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **mesh-sync heals a lost log instead of standing on it.** A queue file deleted on one node, then
+  an old copy of another node's ledger, held that node on exit 4 for 2.5 hours, until someone ran
+  the checkout the message named; its roles were cut off. Now a deleted journal, queue or acks file
+  takes HEAD's copy back, and a log that lost lines becomes HEAD's lines followed by what this tree
+  added, so nothing of either side is lost; the tree's copy is kept in `.git/hubd-heal/` and the
+  node's journal says what was healed. A task event log rewritten here is still exit 4.
+- **A write during the sync no longer stops the merge.** A role writing between the sync's commit
+  and its merge made git refuse the merge (exit 5); the run now commits the late write and merges
+  again. The STUCK line names the cause of the last failure.
 - **A task assigned to another role is not yours to close.** Closing takes the assignee, the
   author, the project's heads, a fleet role, the owner, or a sweep on the accept its head set; a
   worker naming another role's task on a `DONE:` line closed an owner's task twice in three days.

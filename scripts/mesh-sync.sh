@@ -60,6 +60,15 @@
 #     its acks grow and are written by their node; a line gone from one of another node's is a
 #     tree older than HEAD, whatever the cause. A line found in an archive of the same file is
 #     moved, not lost. HUBD_SYNC_OWN names the other node names a hub is written under.
+#   * A LOG LOST HERE IS PUT BACK, NOT STOOD ON. The two guards above used to refuse and wait: a
+#     queue file removed on one node, then an old copy of another node's ledger, held that node
+#     2.5 hours until someone ran the checkout the message named, its roles cut off meanwhile.
+#     Refusing was right (committing would remove the lines from every peer); waiting for a human
+#     was not. Nothing is lost by putting it back: a deleted log takes HEAD's copy (there is
+#     nothing in a deleted file), and a log that lost lines takes HEAD's lines followed by what
+#     this tree added after the part the two share, so every line of both stays. The tree's copy
+#     is kept in .git/hubd-heal/<stamp>/, and the node's journal gets a line. Task event logs are
+#     not healed: a changed line there is a rewrite, not a lag, and stays exit 4.
 #   * A WRITE LEFT OUT OF THE COMMIT IS NOT "ok" (exit 7). After `git add -A` and the commit, a
 #     changed file can only still be changed if something took it back out: a pre-commit hook in
 #     .git/hooks did exactly that to queues/ on one node, and for six hours every run printed "ok"
@@ -156,6 +165,7 @@ alarm_cmd() {   # alarm_cmd <message> -> runs HUBD_SYNC_ALARM_CMD with it, if on
   [ -n "${HUBD_SYNC_ALARM_CMD:-}" ] || return 0
   MESH_SYNC_ALARM="$1" sh -c "$HUBD_SYNC_ALARM_CMD" >/dev/null 2>&1 || true
 }
+SYNC_WHY=""
 sync_exit() {
   rc=$1
   if [ "$rc" = 0 ]; then rm -f "$FAILS"; return; fi
@@ -164,7 +174,7 @@ sync_exit() {
   printf '%s %s\n' "$n" "$since" > "$FAILS" 2>/dev/null || true
   after="${HUBD_SYNC_ALARM_AFTER:-5}"
   if [ "$n" -ge "$after" ]; then
-    msg="mesh-sync: STUCK - $n runs in a row failed on $NODE since $since UTC (last exit $rc); its writes do not leave it and its roles do not see the others'. Read the lines above; the recipe is in docs/self-hosting.md, When mesh-sync stops."
+    msg="mesh-sync: STUCK - $n runs in a row failed on $NODE since $since UTC (last exit $rc${SYNC_WHY:+: $SYNC_WHY}); its writes do not leave it and its roles do not see the others'. Read the lines above; the recipe is in docs/self-hosting.md, When mesh-sync stops."
     echo "$msg" >&2
     [ "$n" = "$after" ] || [ $(( n % 60 )) = 0 ] && alarm_cmd "$msg"
   fi
@@ -300,6 +310,7 @@ if git diff HEAD -- '*.events.jsonl' 2>/dev/null | grep -E '^-[^-]' | grep -q .;
   echo "  Event logs only grow; migrations add events, never strip fields. Restore, then re-sync:" >&2
   echo "    git -C \"$DIR\" checkout -- '*.events.jsonl'" >&2
   git diff --stat HEAD -- '*.events.jsonl' >&2
+  SYNC_WHY="a task event log lost or changed lines"
   exit 4
 fi
 
@@ -320,15 +331,46 @@ DELETED_LOGS=""
 for f in $(git diff --name-only --diff-filter=D HEAD -- '*.jsonl' '*.queue.md' 2>/dev/null); do
   archived "$f" || DELETED_LOGS="$DELETED_LOGS $f"
 done
+HEAL_DIR=".git/hubd-heal/$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -n "$DELETED_LOGS" ]; then
-  echo "mesh-sync: REFUSED — an append-only log file was DELETED, not appended to:" >&2
-  printf '    %s\n' $DELETED_LOGS >&2
-  echo "  Committing this would remove that history from every peer on the next push." >&2
-  echo "  Restore it, then re-sync:" >&2
-  echo "    git -C \"$DIR\" checkout -- $(printf '%s ' $DELETED_LOGS)" >&2
-  echo "  (Retiring a queue on purpose? hub gc --apply --by <you> MOVES it to queues/archive/ instead.)" >&2
-  exit 4
+  NOT_BACK=""
+  for f in $DELETED_LOGS; do
+    if git checkout -q HEAD -- "$f" 2>/dev/null && [ -f "$f" ]; then
+      echo "mesh-sync: healed - $f was deleted here; HEAD's copy put back (a deleted log would remove its history from every peer)" >&2
+      journal_alarm note "mesh-sync: $f was deleted on $NODE; HEAD's copy put back, nothing lost. Retiring a queue is hub gc --apply, which moves it to queues/archive/."
+    else NOT_BACK="$NOT_BACK $f"; fi
+  done
+  if [ -n "$NOT_BACK" ]; then
+    echo "mesh-sync: REFUSED — an append-only log file was DELETED, and HEAD's copy could not be put back:" >&2
+    printf '    %s\n' $NOT_BACK >&2
+    echo "  Committing this would remove that history from every peer on the next push. Restore it, then re-sync:" >&2
+    echo "    git -C \"$DIR\" checkout -- $(printf '%s ' $NOT_BACK)" >&2
+    SYNC_WHY="deleted log(s) could not be put back:$NOT_BACK"
+    exit 4
+  fi
 fi
+
+# heal_lines <file>: HEAD's lines, then what this tree added after the lines the two share at the
+# start, unless HEAD already holds that tail. Every line of both stays; the tree's copy is kept.
+heal_lines() {
+  f="$1"; h="$(mktemp "${TMPDIR:-/tmp}/hubd-heal.XXXXXX")" || return 1
+  git show "HEAD:$f" > "$h" 2>/dev/null || { rm -f "$h"; return 1; }
+  mkdir -p "$HEAL_DIR/$(dirname "$f")" && cp -p "$f" "$HEAL_DIR/$f" || { rm -f "$h"; return 1; }
+  awk 'FNR == 1 { k++ }
+    k == 1 { H[++nh] = $0; next }
+    { W[++nw] = $0 }
+    END {
+      p = 0; while (p < nw && p < nh && W[p + 1] == H[p + 1]) p++
+      nt = nw - p; found = (nt == 0)
+      for (s = 1; !found && s + nt - 1 <= nh; s++) {
+        if (H[s] != W[p + 1]) continue
+        for (j = 1; j <= nt && H[s + j - 1] == W[p + j]; j++); if (j > nt) found = 1
+      }
+      for (i = 1; i <= nh; i++) print H[i]
+      if (!found) for (i = p + 1; i <= nw; i++) print W[i]
+    }' "$h" "$f" > "$h.out" && cat "$h.out" > "$f"
+  r=$?; rm -f "$h" "$h.out"; return $r
+}
 
 # Another node's append-only file that lost lines here. Only that node writes it (and readers
 # here append acks), so a line gone is a tree older than HEAD: committed, it would remove those
@@ -364,6 +406,17 @@ for f in $CAND; do
 done
 [ -z "$GI" ] || rm -f "$GI"
 if [ -n "$LOST" ]; then
+  STILL=""
+  for f in $LOST; do
+    if heal_lines "$f"; then
+      echo "mesh-sync: healed - $f had lost lines here; HEAD's lines put back, this tree's own after them (its copy: $DIR/$HEAL_DIR/$f)" >&2
+      journal_alarm note "mesh-sync: $f had lost lines on $NODE (a tree older than HEAD); HEAD's lines put back and this node's own kept after them, nothing lost. The tree's copy: $HEAL_DIR/$f"
+    else STILL="$STILL $f"; fi
+  done
+  LOST="$STILL"
+fi
+if [ -n "$LOST" ]; then
+  SYNC_WHY="another node's log lost lines here and could not be healed:$LOST"
   echo "mesh-sync: REFUSED - another node's append-only file lost lines here:" >&2
   printf '    %s\n' $LOST >&2
   echo "  Only that node writes them, so this tree is older than HEAD there (a node back from a crash," >&2
@@ -403,6 +456,7 @@ if git remote | grep -qx origin; then
     if ! FETCH_OUT="$(g fetch -q origin "$BR" 2>&1)"; then
       [ -n "$FETCH_OUT" ] && printf '%s\n' "$FETCH_OUT" >&2
       echo "mesh-sync: fetch failed on $BR (output above) — nothing was merged." >&2
+      SYNC_WHY="fetch failed: $(printf '%s' "$FETCH_OUT" | tail -1 | cut -c1-120)"
       share_perms; exit 2
     fi
     # The trial merge, outside the working tree: exit 0 clean, 1 conflicted. Anything else is a git
@@ -411,6 +465,7 @@ if git remote | grep -qx origin; then
     if [ "$MT" -eq 1 ]; then
       printf '%s\n' "$MT_OUT" | sed 1d >&2   # line 1 is the tree; then the paths and git's messages
       echo "mesh-sync: real content conflict on $BR — nothing was merged, the hub was not touched; resolve by hand in $DIR" >&2
+      SYNC_WHY="a content conflict on $BR: $(printf '%s\n' "$MT_OUT" | sed -n '2,4p' | tr '\n' ' ')"
       share_perms; exit 2
     fi
     # identity injected on the merge too: the merge commit needs a committer, and a
@@ -430,11 +485,23 @@ if git remote | grep -qx origin; then
       # commits of everyone else's history, and the log said "resolve by hand" each time.
       case "$MERGE_OUT" in
         *"would be overwritten by merge"*)
+          # A role wrote between this run's commit and the merge: those writes are this node's,
+          # newer than the commit. Commit them too and merge again, once; only a refusal that
+          # survives that (two paths differing by case) is exit 5.
+          if [ -z "${RECOMMITTED:-}" ] && [ -n "$(git status --porcelain)" ]; then
+            RECOMMITTED=1
+            git add -A
+            git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE $STAMP (written during the sync)" || true
+            echo "mesh-sync: writes landed during the sync; committed them, merging again" >&2
+            continue
+          fi
+          SYNC_WHY="git refused the merge before merging (local changes or two paths differing only by case)"
           echo "mesh-sync: merge REFUSED on $BR before merging — nothing conflicted." >&2
           echo "  Cause is local changes to a tracked file, or two paths differing only by case" >&2
           echo "  (which a case-insensitive filesystem cannot both check out). Run: hub doctor" >&2
           exit 5 ;;
         *CONFLICT*)
+          SYNC_WHY="a content conflict on $BR"
           echo "mesh-sync: real content conflict on $BR — aborted; resolve by hand in $DIR" >&2
           exit 2 ;;
         *)
@@ -490,6 +557,7 @@ if [ -n "$LEFT_OUT" ]; then
   echo "mesh-sync: LEFT OUT - $(printf '%s\n' "$LEFT_OUT" | wc -l | tr -d ' ') changed file(s) stayed out of the commit, so they do not leave this node:" >&2
   printf '%s\n' "$LEFT_OUT" | head -10 | sed 's/^/    /' >&2
   echo "  Something takes them back out of the commit${HOOKS:+: hook(s) in $DIR/.git/hooks: $HOOKS}." >&2
+  SYNC_WHY="changed files stay out of the commit"
   exit 7
 fi
 echo "mesh-sync: ok ($NODE $STAMP, $BR)"

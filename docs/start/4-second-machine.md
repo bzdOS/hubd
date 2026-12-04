@@ -309,8 +309,9 @@ After its first heartbeat and the next sync, `hub doctor` on any other node list
 
 ## What hubd refuses here, and why
 
-**A deleted log.** Committing it would delete that history on every peer at the next
-push.
+**A deleted log is put back.** Committing a deletion would delete that history on every
+peer at the next push. It used to stop the node until someone restored the file by
+hand; now the sync takes HEAD's copy back itself, and says so:
 
 ```bash
 elm rm /tmp/hub-tour-elm/queues/worker.elm.queue.md
@@ -318,28 +319,29 @@ elm sh "$MS"
 ```
 
 ```text
-mesh-sync: REFUSED — an append-only log file was DELETED, not appended to:
-    queues/worker.elm.queue.md
-  Committing this would remove that history from every peer on the next push.
-  Restore it, then re-sync:
-    git -C "/tmp/hub-tour-elm" checkout -- queues/worker.elm.queue.md
-  (Retiring a queue on purpose? hub gc --apply --by <you> MOVES it to queues/archive/ instead.)
+mesh-sync: healed - queues/worker.elm.queue.md was deleted here; HEAD's copy put back (a deleted log would remove its history from every peer)
+mesh-sync: ok (elm <time>, main)
 ```
 
-It exits 4. The same refusal stops a task log that lost or changed a line: that is a
-history rewritten instead of appended to, and syncing it would spread the damage.
-Restore the file as it says, and the next run goes through.
+The node's journal gets a `note` that says the same. Retiring a queue on purpose is
+`hub gc --apply`, which moves it to `queues/archive/`, bytes intact.
 
-Exit 4 also stops a commit in which another node's journal, queue or acks file lost
-lines. Only that node writes them, so a shorter copy here is a tree older than the
-branch, and committing it would take those lines out on every peer. A line that moved
-into the file's archive (a journal's month, a block `hub queue dedupe` folded) is not
-lost. A node that writes under more than one name lists the others in `HUBD_SYNC_OWN`.
+A journal, queue or acks file that lost lines here (an old copy put back, a node back
+from a crash) is healed the same way: HEAD's lines, then whatever this tree added after
+the part the two share, so no line of either side is lost; the tree's copy is kept in
+`.git/hubd-heal/<time>/`. A line that moved into the file's archive (a journal's month,
+a block `hub queue dedupe` folded) is not counted as lost. A node that writes under
+more than one name lists the others in `HUBD_SYNC_OWN`, and its own files are not healed.
+
+Exit 4 is left for a task log that lost or changed a line: that is a history rewritten
+instead of appended to, not a lag, and syncing it would spread the damage. Restore the
+file as the message says, and the next run goes through.
 
 The other exit codes say what to do next: `2` a merge conflict (a card without the
 driver), `3` a failed push (retried on the next run; the commit is already local),
-`5` a merge git refused before starting, such as two paths that differ only by case on
-a case-insensitive disk; nothing conflicted, run `hub doctor`. `6` a git damaged by a
+`5` a merge git refused before starting even after committing what roles wrote during
+the sync, such as two paths that differ only by case on a case-insensitive disk;
+nothing conflicted, run `hub doctor`. `6` a git damaged by a
 crash (below) on a node with no origin to repair it from. A push that lost a race
 to another node's push is not a failure: the same run fetches, merges and pushes again,
 up to `HUBD_SYNC_PUSH_TRIES` times in all (3 by default).

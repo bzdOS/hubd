@@ -140,12 +140,15 @@ ok "$([ $rc -eq 4 ] && echo 1 || echo 0)" "append-only: a truncated event log st
 
 git -C "$TMP/a" checkout -q -- . 2>/dev/null
 
-# ── exit 4: a DELETED log file is the same damage by another route ────────────
+# ── a DELETED log file is put back from HEAD, not stood on ─────────────────────
+# A queue file removed on one node held it 2.5 hours on exit 4 until someone ran the checkout.
+# (This hub has a conflict waiting at the merge, so the run ends there, not on the guard.)
+seed_before="$(git -C "$TMP/a" rev-parse HEAD:journal.seed.jsonl)"
 rm -f "$TMP/a/journal.seed.jsonl"
 HUBD_DIR="$TMP/a" sh "$SCRIPT" >"$TMP/out6" 2>&1; rc=$?
-ok "$([ $rc -eq 4 ] && echo 1 || echo 0)" "deleted log: removing an append-only log refuses with 4 (got $rc)"
-ok "$(grep -q 'journal.seed.jsonl' "$TMP/out6" && echo 1 || echo 0)" "deleted log: the refusal names the file"
-ok "$(grep -q 'gc --apply' "$TMP/out6" && echo 1 || echo 0)" "deleted log: and points at the operation that retires a queue properly"
+ok "$([ $rc -ne 4 ] && [ "$(git -C "$TMP/a" hash-object "$TMP/a/journal.seed.jsonl")" = "$seed_before" ] && echo 1 || echo 0)" "deleted log: HEAD's copy is put back, no exit 4 (got $rc)"
+ok "$(grep -q 'healed - journal.seed.jsonl was deleted here' "$TMP/out6" && echo 1 || echo 0)" "deleted log: it says so"
+ok "$(cat "$TMP/a"/journal.*.jsonl | grep -q 'journal.seed.jsonl was deleted on' && cat "$TMP/a"/journal.*.jsonl | grep -q 'gc --apply' && echo 1 || echo 0)" "deleted log: the node's journal gets a line naming the proper way to retire a queue"
 git -C "$TMP/a" checkout -q -- . 2>/dev/null
 
 # ── the one accepted deletion: a move into an archive, bytes intact ───────────
@@ -162,7 +165,7 @@ printf '\n## 2026-01-01 00:00 · from x\nanother\n' > "$TMP/a/queues/dead2.n.que
 git -C "$TMP/a" add -A && git -C "$TMP/a" -c user.name=t -c user.email=t@t commit -q -m q2
 mv "$TMP/a/queues/dead2.n.queue.md" "$TMP/a/queues/archive/" && printf 'edited\n' >> "$TMP/a/queues/archive/dead2.n.queue.md"
 HUBD_DIR="$TMP/a" sh "$SCRIPT" >"$TMP/out10" 2>&1; rc=$?
-ok "$([ $rc -eq 4 ] && echo 1 || echo 0)" "archive: a moved copy whose bytes changed is still a deletion and refused (got $rc)"
+ok "$([ $rc -ne 4 ] && grep -q 'healed - queues/dead2.n.queue.md was deleted' "$TMP/out10" && [ -f "$TMP/a/queues/dead2.n.queue.md" ] && echo 1 || echo 0)" "archive: a moved copy whose bytes changed is no move: the original is put back (got $rc)"
 rm -f "$TMP/a/queues/archive/dead2.n.queue.md"; git -C "$TMP/a" checkout -q -- . 2>/dev/null
 
 # ── hub gc on two nodes: A archives its own shard while B appends to its own ──
@@ -529,10 +532,17 @@ HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >/dev/null 2>&1
 head -n 1 "$TMP/fir/journal.elm.jsonl" > "$TMP/elm-old" && cp "$TMP/elm-old" "$TMP/fir/journal.elm.jsonl"
 before="$(git -C "$TMP/fir" rev-parse HEAD)"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out32" 2>&1; rc=$?
-ok "$([ $rc -eq 4 ] && grep -q "another node's append-only file lost lines" "$TMP/out32" && grep -q 'checkout -- journal.elm.jsonl' "$TMP/out32" && echo 1 || echo 0)" \
-  "lost lines: another node's journal shorter here is refused with exit 4 and the command that restores it (got $rc)"
-ok "$([ "$(git -C "$TMP/fir" rev-parse HEAD)" = "$before" ] && echo 1 || echo 0)" "lost lines: and nothing is committed"
-git -C "$TMP/fir" checkout -q -- journal.elm.jsonl
+ok "$([ $rc -eq 0 ] && grep -q 'healed - journal.elm.jsonl had lost lines here' "$TMP/out32" && echo 1 || echo 0)" \
+  "lost lines: another node's journal shorter here is healed, and the run goes through (got $rc)"
+ok "$([ "$(git -C "$TMP/fir" show HEAD:journal.elm.jsonl)" = "$(git -C "$TMP/fir" show "$before":journal.elm.jsonl)" ] && echo 1 || echo 0)" "lost lines: no line of it left the mesh"
+ok "$(ls "$TMP/fir/.git/hubd-heal/"*/journal.elm.jsonl >/dev/null 2>&1 && grep -q 'journal.elm.jsonl had lost lines on fir' "$TMP/fir/journal.fir.jsonl" && echo 1 || echo 0)" "lost lines: the tree's copy is kept and the node's journal says so"
+full="$(cat "$TMP/fir/journal.elm.jsonl")"
+extra='{"ts":"2026-10-05 20:00","kind":"note","text":"written here after the old copy"}'
+{ head -n 1 "$TMP/fir/journal.elm.jsonl"; printf '%s\n' "$extra"; } > "$TMP/elm-old"
+cp "$TMP/elm-old" "$TMP/fir/journal.elm.jsonl"
+HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out32b" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && [ "$(git -C "$TMP/fir" show HEAD:journal.elm.jsonl)" = "$(printf '%s\n%s' "$full" "$extra")" ] && echo 1 || echo 0)" \
+  "lost lines: an old copy with a line added here becomes HEAD's lines followed by that line (got $rc)"
 # Acks this node's reader appends to another node's shard are additions, and go through.
 printf '{"id":3,"status":"acked"}\n' >> "$TMP/fir/queues/w.elm.acks"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out33" 2>&1; rc=$?
@@ -547,8 +557,10 @@ ok "$([ $rc -eq 0 ] && echo 1 || echo 0)" "lost lines: a block folded into the s
 printf '{"ts":"2026-10-05 18:00","kind":"note","text":"carried"}\n' > "$TMP/fir/journal.oak.jsonl"; cm "$TMP/fir"
 printf '{"ts":"2026-10-05 18:01","kind":"note","text":"rewritten"}\n' > "$TMP/fir/journal.oak.jsonl"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out35" 2>&1; rc1=$?
+ok "$([ $rc1 -eq 0 ] && [ "$(git -C "$TMP/fir" show HEAD:journal.oak.jsonl | wc -l | tr -d ' ')" = 2 ] && echo 1 || echo 0)" "lost lines: another node's line changed here keeps both lines (got $rc1)"
+printf '{"ts":"2026-10-05 18:02","kind":"note","text":"rewritten again"}\n' > "$TMP/fir/journal.oak.jsonl"
 HUBD_SYNC_OWN='Oak, ivy' HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out36" 2>&1; rc2=$?
-ok "$([ $rc1 -eq 4 ] && [ $rc2 -eq 0 ] && echo 1 || echo 0)" "lost lines: a node name in HUBD_SYNC_OWN is this node's own (got $rc1 without, $rc2 with)"
+ok "$([ $rc2 -eq 0 ] && [ "$(git -C "$TMP/fir" show HEAD:journal.oak.jsonl | wc -l | tr -d ' ')" = 1 ] && echo 1 || echo 0)" "lost lines: a node name in HUBD_SYNC_OWN is this node's own, its rewrite is not healed (got $rc2)"
 # Names written before node names were lowercased are the same node.
 printf 'a\nb\n' > "$TMP/fir/queues/r.Fir.queue.md"; cm "$TMP/fir"; printf 'b\n' > "$TMP/fir/queues/r.Fir.queue.md"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out37" 2>&1; rc=$?
@@ -578,19 +590,35 @@ HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out42" 2>&1
 ok "$(grep -q '"kind":"note","text":"node oak syncs again' "$TMP/fir/journal.fir.jsonl" && echo 1 || echo 0)" "beat: and once more when it beats again"
 ok "$(git -C "$TMP/fir" ls-files mesh | grep -q 'mesh/fir.beat' && echo 1 || echo 0)" "beat: this node's own beat travels with the sync"
 # A stuck node counts its failed runs and says STUCK; HUBD_SYNC_ALARM_CMD hears it.
-# another node's journal emptied here: every run refuses (exit 4)
-: > "$TMP/fir/journal.elm.jsonl"
+# a task event log rewritten here: every run refuses (exit 4), and STUCK names why
+printf '{"ts":"2026-10-05 09:00","ev":"add","id":"fir-1"}\n' > "$TMP/fir/tasks.fir.events.jsonl"; cm "$TMP/fir"
+: > "$TMP/fir/tasks.fir.events.jsonl"
 for i in 1 2; do HUBD_SYNC_ALARM_AFTER=2 HUBD_SYNC_ALARM_CMD="printf '%s' \"\$MESH_SYNC_ALARM\" > '$TMP/alarm.txt'" HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out43" 2>&1; done
 ok "$(grep -q 'mesh-sync: STUCK - 2 runs in a row failed on fir' "$TMP/out43" && grep -q 'STUCK - 2 runs' "$TMP/alarm.txt" && echo 1 || echo 0)" "stuck: the second failed run says STUCK and runs the alarm command"
-git -C "$TMP/fir" checkout -q -- journal.elm.jsonl
+ok "$(grep -q 'last exit 4: a task event log lost or changed lines' "$TMP/out43" && echo 1 || echo 0)" "stuck: and names the cause"
+git -C "$TMP/fir" checkout -q -- tasks.fir.events.jsonl
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out44" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && [ ! -f "$TMP/fir/.git/hubd-sync-fails" ] && echo 1 || echo 0)" "stuck: a run that goes through clears the count (got $rc)"
 # A card history every node appends to is append-only too: lines gone from it are refused.
 mkdir -p "$TMP/fir/projects/history"; printf 'one\ntwo\n' > "$TMP/fir/projects/history/app.md"; git -C "$TMP/fir" add -A; git -C "$TMP/fir" commit -qm hist
 printf 'one\n' > "$TMP/fir/projects/history/app.md"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out45" 2>&1; rc=$?
-ok "$([ $rc -eq 4 ] && grep -q 'projects/history/app.md' "$TMP/out45" && echo 1 || echo 0)" "history: a card history that lost lines is refused with exit 4 (got $rc)"
-git -C "$TMP/fir" checkout -q -- projects/history/app.md
+ok "$([ $rc -eq 0 ] && grep -q 'healed - projects/history/app.md' "$TMP/out45" && [ "$(git -C "$TMP/fir" show HEAD:projects/history/app.md)" = "$(printf 'one\ntwo')" ] && echo 1 || echo 0)" "history: a card history that lost lines is healed, both lines kept (got $rc)"
+
+# A role that writes between the sync's commit and its merge: git refuses the merge over that file
+# ("would be overwritten"). The run commits the late write and merges again, in the same run.
+git clone -q "$TMP/origin7" "$TMP/late"; git clone -q "$TMP/origin7" "$TMP/peer"
+HUBD_NODE=late HUBD_DIR="$TMP/late" sh "$SCRIPT" >/dev/null 2>&1; HUBD_NODE=peer HUBD_DIR="$TMP/peer" sh "$SCRIPT" >/dev/null 2>&1
+HUBD_NODE=late HUBD_DIR="$TMP/late" sh "$SCRIPT" >/dev/null 2>&1
+printf '{"ts":"2026-10-06 08:00","kind":"note","text":"from peer"}\n' >> "$TMP/peer/journal.shared.jsonl"
+HUBD_NODE=peer HUBD_DIR="$TMP/peer" sh "$SCRIPT" >/dev/null 2>&1
+printf '#!/bin/sh\n[ -e .git/late-done ] && exit 0\n: > .git/late-done\nprintf %%s\\\\n "{\\"ts\\":\\"2026-10-06 08:01\\",\\"kind\\":\\"note\\",\\"text\\":\\"written during the sync\\"}" >> journal.shared.jsonl\n' > "$TMP/late/.git/hooks/post-commit"
+chmod +x "$TMP/late/.git/hooks/post-commit"
+printf '{"ts":"2026-10-06 07:59","kind":"note","text":"local before"}\n' >> "$TMP/late/journal.late.jsonl"
+HUBD_NODE=late HUBD_DIR="$TMP/late" sh "$SCRIPT" >"$TMP/out46" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'writes landed during the sync; committed them, merging again' "$TMP/out46" && git -C "$TMP/late" show HEAD:journal.shared.jsonl | grep -q 'written during the sync' && git -C "$TMP/late" show HEAD:journal.shared.jsonl | grep -q 'from peer' && echo 1 || echo 0)" \
+  "late write: a write between the commit and the merge is committed and merged in the same run, both sides kept (got $rc)"
+rm -f "$TMP/late/.git/hooks/post-commit"
 
 echo ""
 echo "$pass pass, $fail fail"

@@ -212,13 +212,24 @@ and the journal of every peer that still syncs, as a `broken` entry "node X has 
 once its beat in `mesh/<node>.beat` is older than `HUBD_SYNC_PEER_QUIET_MIN` (30). Set
 `HUBD_SYNC_ALARM_CMD` to have both reach a person or a queue; the message is in `$MESH_SYNC_ALARM`.
 
+The STUCK line names the cause after the exit code. Some states the sync puts right itself, and says
+so with a `mesh-sync: healed` line and a `note` in the node's journal:
+
+- a journal, queue or acks file deleted here takes HEAD's copy back (a deleted file holds nothing to lose);
+- a log that lost lines here (an old copy put back, a node back from a crash) becomes HEAD's lines
+  followed by whatever this tree added after the part the two share; the tree's copy is kept in
+  `.git/hubd-heal/<time>/`;
+- a role that wrote between the sync's commit and its merge: the write is committed and the merge
+  tried again, in the same run.
+
 On the stuck node, read the exit code and the lines above it:
 
 | exit | what it means | what to do |
 |---|---|---|
 | 2 | a real content conflict | resolve the named files, commit, re-run |
 | 3 | the push failed | nothing; the next run retries. Many in a row: the peer is unreachable |
-| 4 | an append-only file lost lines or was deleted here | take HEAD's version back: the command is printed |
+| 4 | a task event log was rewritten here (or a lost log could not be healed) | take HEAD's version back: the command is printed |
+| 5 | git refused the merge before merging, even after committing late writes | two paths that differ only by case: `hub doctor` names them |
 | 6 | the branch is damaged and there is no origin | restore from a peer clone |
 | 7 | a write was left out of the commit | a commit hook in `.git/hooks` unstaged it: remove the hook |
 

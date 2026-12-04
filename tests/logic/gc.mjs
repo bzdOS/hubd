@@ -77,7 +77,7 @@ core.setHubBase(HG); core.ensureHubDirs();
   ok(rc === 0, `gc: mesh-sync accepts an archived queue even uncommitted — the bytes are in the archive (got ${rc})`);
   fs.rmSync(path.join(q, 'live-w.cedar.queue.md'));
   rc = 0; try { execSync(`sh ${REPO}/scripts/mesh-sync.sh`, { env: { ...process.env, HUBD_DIR: HG }, stdio: 'pipe' }); } catch (e) { rc = e.status; }
-  ok(rc === 4, `gc: while an rm of a queue is still refused (got ${rc})`);
+  ok(rc !== 4 && fs.existsSync(path.join(q, 'live-w.cedar.queue.md')), `gc: while an rm of a queue is undone: HEAD's copy is put back (got ${rc})`);
 }
 core.setHubBase(T0); core.ensureHubDirs();
 
