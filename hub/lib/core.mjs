@@ -69,8 +69,10 @@ export const TASK_ID_PREFIX = (() => {
 // synchronous: never add `await` inside a tool implementation, or a concurrent HTTP
 // request could swap the base mid-call.
 export let HUB, PROJ, HISTORY, JOURNAL, TASKS, CLAIMS, TASK_EVENTS, RESOURCES, PRESENCE;
+let journalLastMemo = null;   // lastJournalByProject's index in this process; a new hub starts it over
 export function setHubBase(dir) {
   HUB = dir;
+  journalLastMemo = null;
   PROJ = path.join(HUB, 'projects');
   HISTORY = path.join(PROJ, 'history');
   RESOURCES = path.join(HUB, 'resources');
@@ -599,8 +601,24 @@ export function taskEventFiles() {
  * the only place that distinction lives; two nodes that happen to write the same line keep both.
  * `hub doctor` reports the inflation via logDuplication(), because serving a corrected number
  * while the files quietly keep the duplicates would be the same lie one level down. */
-function* readLogEntries(files, nodeOf) {
-  const seen = new Map();                       // node family -> raw lines already yielded
+/* What the dedup keeps of a line: its length and two independent 32-bit hashes, not the line. The
+ * set held every line of every journal, 78 MB of strings on a fleet hub, for as long as a read
+ * lasted. Two different lines of one node agree on all three about once in 2^64. */
+function lineKey(line) {
+  let a = 0x811c9dc5, b = 5381;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = (Math.imul(b, 33) + c) | 0;
+  }
+  return line.length.toString(36) + '.' + (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36);
+}
+/* `beforeMs`: a line whose leading "ts" is older than this is passed over unparsed. A reader with a
+ * window filters by entry anyway, and parsing every line of a month only to drop it was most of the
+ * cost of a brief. A line whose ts cannot be read there is parsed, as before. */
+const LEAD_TS_RE = /^\{"ts":"([^"]{10,25})"/;
+function* readLogEntries(files, nodeOf, beforeMs = -Infinity) {
+  const seen = new Map();                       // node family -> keys of the lines already yielded
   for (const f of files) {
     const node = nodeOf(path.basename(f));
     let dup = seen.get(node);
@@ -610,8 +628,14 @@ function* readLogEntries(files, nodeOf) {
     let idx = 0;
     for (const l of raw.split('\n')) {
       const line = l.trim();
-      if (!line || dup.has(line)) continue;
-      dup.add(line);
+      if (!line) continue;
+      if (beforeMs > -Infinity) {
+        const m = LEAD_TS_RE.exec(line);
+        if (m) { const t = parseTs(m[1]).getTime(); if (t < beforeMs) continue; }
+      }
+      const key = lineKey(line);
+      if (dup.has(key)) continue;
+      dup.add(key);
       let e;
       try { e = JSON.parse(line); } catch { continue; }
       yield { e, node, idx: idx++ };
@@ -981,7 +1005,7 @@ export function journalFileEndMs(base) {
  *  caller still filters by entry, since the files that are read hold older lines too. */
 export function* journalEntries(sinceMs = -Infinity) {
   const files = journalFiles().filter(f => journalFileEndMs(path.basename(f)) > sinceMs);
-  for (const { e } of readLogEntries(files, journalNodeOf)) yield e;
+  for (const { e } of readLogEntries(files, journalNodeOf, sinceMs)) yield e;
 }
 
 /* A card's last touch: the `- synced:` line hub sync writes or the `- set:` line card-set writes,
@@ -1027,15 +1051,67 @@ export function journalTail(project, n = 12, { sinceMs = null, agent = null, to 
  * the write is the work, and its record moving the journal on would put the card behind itself. */
 const BOOKKEEPING_KINDS = new Set(['task', 'audit', 'card', 'reaction']);
 
-export function lastJournalByProject() {
-  const out = {};
-  for (const e of journalEntries()) {
-    if (!e.project || !e.ts || BOOKKEEPING_KINDS.has(e.kind)) continue;
-    const cur = out[e.project];
-    if (!cur || parseTs(cur).getTime() < parseTs(e.ts).getTime()) out[e.project] = e.ts;
+/* Each project's last journal entry. This read every journal line there is, 78 MB on a fleet hub,
+ * on every hub_report, hub_context and hub_brief, and more than once in a brief: one MCP server
+ * held 1.1 GB after its first calls. The answer is a maximum, so it is kept per FILE: the month
+ * archives never change, and a file is read again only when its size or mtime moved. Repeated lines
+ * (readLogEntries) cannot change a maximum, so no dedup is needed here. Kept in this process and in
+ * <hub>/.cache/journal-last.json (node-local, never synced), stamped with the version that wrote it. */
+const JOURNAL_LAST = () => path.join(HUB, '.cache', 'journal-last.json');
+const JOURNAL_LAST_FORMAT = 2;      // what a file's entry holds: bump it when that changes
+const later = (a, b) => !a || parseTs(a).getTime() < parseTs(b).getTime();
+function lastByProjectOf(f) {
+  const last = {}, decision = {};
+  let raw; try { raw = fs.readFileSync(f, 'utf8'); } catch { return { last, decision }; }
+  for (const l of raw.split('\n')) {
+    if (!l.includes('"project"')) continue;
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (!e || !e.project || !e.ts) continue;
+    if (e.kind === 'decision' && later(decision[e.project], e.ts)) decision[e.project] = e.ts;
+    if (!BOOKKEEPING_KINDS.has(e.kind) && later(last[e.project], e.ts)) last[e.project] = e.ts;
   }
+  return { last, decision };
+}
+/** Per journal file, { size, mtimeMs, last, decision }: kept up to date, read again only on change. */
+function journalLastIndex() {
+  if (!journalLastMemo) {
+    const disk = readJson(JOURNAL_LAST(), null);
+    journalLastMemo = { files: disk && disk.version === VERSION && disk.format === JOURNAL_LAST_FORMAT && disk.files && typeof disk.files === 'object' ? disk.files : {} };
+  }
+  const files = {}; let changed = false;
+  for (const f of journalFiles()) {
+    const base = path.basename(f);
+    let st; try { st = fs.statSync(f); } catch { continue; }
+    const had = journalLastMemo.files[base];
+    if (had && had.size === st.size && had.mtimeMs === st.mtimeMs) { files[base] = had; continue; }
+    files[base] = { size: st.size, mtimeMs: st.mtimeMs, ...lastByProjectOf(f) };
+    changed = true;
+  }
+  if (Object.keys(journalLastMemo.files).some(b => !files[b])) changed = true;
+  journalLastMemo.files = files;
+  if (changed && !READ_ONLY) {
+    try {
+      if (!ensureLocalIgnores()) ensureGitignored('.cache/');
+      const cdir = path.dirname(JOURNAL_LAST());
+      if (!fs.existsSync(cdir)) {
+        fs.mkdirSync(cdir, { recursive: true });
+        // a hub shared by a group (the fleet's) is written by several users: so is its cache
+        if (fs.statSync(HUB).mode & 0o020) fs.chmodSync(cdir, fs.statSync(cdir).mode | 0o070);
+      }
+      atomicWrite(JOURNAL_LAST(), JSON.stringify({ version: VERSION, format: JOURNAL_LAST_FORMAT, files }));
+    } catch {}
+  }
+  return files;
+}
+function mergeLast(field) {
+  const out = {};
+  for (const x of Object.values(journalLastIndex()))
+    for (const [p, ts] of Object.entries(x[field] || {})) if (later(out[p], ts)) out[p] = ts;
   return out;
 }
+export function lastJournalByProject() { return mergeLast('last'); }
+/** Each project's last `decision` entry, from the same index. */
+export function lastDecisionByProject() { return mergeLast('decision'); }
 
 /** How far a card's digest trails its project's own journal, or null if it doesn't. */
 export function digestLag(cardTouchedAt, lastJournalAt, staleDays) {
@@ -1579,12 +1655,10 @@ export function runAudit(a = {}) {
    * checks nothing is paid by every call that carries it. */
   const decisionsSince = {};
   if (money.length) {
-    for (const e of journalSince(365 * 24)) {
-      if (e.kind === 'decision' && e.project) {
-        const cur = decisionsSince[e.project];
-        if (!cur || parseTs(cur).getTime() < parseTs(e.ts).getTime()) decisionsSince[e.project] = e.ts;
-      }
-    }
+    // From the per-file index lastJournalByProject keeps: a year of journal read whole for this
+    // was most of a brief's time and memory once the hub held 78 MB of it.
+    const yearAgo = Date.now() - 365 * 86400000;
+    for (const [p, ts] of Object.entries(lastDecisionByProject())) if (parseTs(ts).getTime() >= yearAgo) decisionsSince[p] = ts;
   }
   for (const c of cards) {
     if (!money.includes(c.slug)) continue;
@@ -2442,7 +2516,7 @@ export function staleEnvSessions({ days = 7, apply = false } = {}) {
  * stops both syncs. Locks, tmp files and the task cache are here because `git add -A` would
  * otherwise commit a live lock with everything else. */
 export const HUB_GITIGNORE = ['.qstate/', 'HUBD.md', 'presence/', '.env-state.json', '.checkins.json', '.mesh-freeze', '.sense/', '.watch/', '.reactions/',
-  'journal.life.jsonl', 'tasks.json', 'claims.json', '*.lock', '*.tmp.*'];
+  'journal.life.jsonl', 'tasks.json', 'claims.json', '*.lock', '*.tmp.*', '.cache/'];
 
 /* `hub freeze`: the node-local marker scripts/mesh-sync.sh checks before every run. */
 export const freezeFile = () => path.join(HUB, '.mesh-freeze');

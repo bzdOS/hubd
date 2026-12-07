@@ -6,6 +6,15 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A long-lived MCP server stays small.** Each project's last journal entry was found by reading
+  every journal line there is, 78 MB on a fleet hub, on every `hub_report`, `hub_context` and
+  `hub_brief` (and twice in a brief); an MCP server held 1.1 GB after its first calls. It is now
+  kept per journal file in `<hub>/.cache/journal-last.json` (node-local, ignored by the mesh): a
+  month archive is read once, a file again only when it changes. The audit's last decision per
+  project comes from the same index instead of a year of journal. A windowed journal read passes
+  over older lines unparsed, and the dedup keeps a 64-bit key per line, not the line. Measured on a
+  copy of a fleet hub, peak memory of one call: `hub_report` 271 → 46 MB, `hub_context`
+  258 → 169 MB, `hub_brief` 740 → 417 MB.
 - **A slow node's commits reach the mesh.** Two fast nodes pushing every 20 seconds won every push
   race against a node whose fetch, merge and push took longer than that: it lost all its tries run
   after run and sent nothing for three hours. Each push now also puts the same commit on

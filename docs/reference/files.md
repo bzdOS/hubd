@@ -18,6 +18,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `journal.life.jsonl` | Private reports. Never leaves this node. | `hub report --private` | no |
 | `tasks.<node>.events.jsonl` | Task events: added, changed, closed, and the attempts on a task. Appended by this node only; the tasks are what all nodes' events add up to. | `hub task`, `hub report`, `hub attempt` | yes |
 | `tasks.json` | The tasks, folded from every node's events. A cache; rebuilt when missing. | any command that reads tasks | no |
+| `.cache/journal-last.json` | Each project's last journal entry and last decision, kept per journal file; a file is read again only when it changes. Node-local, never synced; rebuilt when missing. | `hub report`, `hub context`, `hub brief`, `hub audit` | no |
 | `claims.json` | Claims (soft locks) and their expiry. | `hub claim`, `hub release` | no |
 | `usage.<node>.jsonl` | What work cost: seconds, tokens, money, per agent and task. | `hub usage add` | yes |
 | `ledger.<node>.jsonl` | The session ledger: one line per session a client ran, with its role, the orders it received, its steps by model with five token counts and the price the client paid, and the tasks it closed. No text the session said. A session that changed is appended again; the newest version counts. | `hub sessions ingest` | yes |

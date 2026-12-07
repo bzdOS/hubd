@@ -624,6 +624,51 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok(cli(['card', 'show', 'shown', '--section'], { env }).code === 1 && cli(['card', 'show', 'shown', '--bogus'], { env }).code === 1,
     'card show: --section without a value and an unknown flag are refused');
 }
+// ── each project's last journal entry, from an index kept per journal file ──
+// It read every line of every journal on each hub_report, hub_context and hub_brief: 78 MB on a fleet
+// hub, and an MCP server at 1.1 GB after its first calls. Month archives never change.
+{
+  const J = mktmp();
+  core.setHubBase(J); core.ensureHubDirs();
+  const line = (o) => JSON.stringify(o) + '\n';
+  fs.writeFileSync(path.join(J, 'journal.elm-2026-10.jsonl'),
+    line({ ts: '2026-10-03 10:00', project: 'pa', agent: 'a', kind: 'note', text: 'old' }) +
+    line({ ts: '2026-10-04 10:00', project: 'pa', agent: 'a', kind: 'decision', text: 'chose x' }) +
+    line({ ts: '2026-10-05 10:00', project: 'pb', agent: 'a', kind: 'note', text: 'b' }));
+  const live = path.join(J, 'journal.elm.jsonl');
+  fs.writeFileSync(live, line({ ts: '2026-11-01 09:00', project: 'pa', agent: 'a', kind: 'note', text: 'newer' }) +
+    line({ ts: '2026-11-02 09:00', project: 'pa', agent: 'a', kind: 'task', text: 'bookkeeping does not count' }));
+  const l1 = core.lastJournalByProject();
+  ok(l1.pa === '2026-11-01 09:00' && l1.pb === '2026-10-05 10:00' && core.lastDecisionByProject().pa === '2026-10-04 10:00',
+    `journal index: each project's last entry across files, bookkeeping kinds left out, and its last decision (${JSON.stringify(l1)})`);
+  const cacheFile = path.join(J, '.cache', 'journal-last.json');
+  const c1 = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  ok(Object.keys(c1.files).length === 2 && c1.version === core.VERSION && /^\.cache\/$/m.test(fs.readFileSync(path.join(J, '.gitignore'), 'utf8')),
+    'journal index: kept in .cache/journal-last.json per file, stamped with the version, and .cache/ is ignored by the mesh');
+  fs.appendFileSync(live, line({ ts: '2026-12-01 08:00', project: 'pb', agent: 'a', kind: 'decision', text: 'later' }));
+  ok(core.lastJournalByProject().pb === '2026-12-01 08:00' && core.lastDecisionByProject().pb === '2026-12-01 08:00',
+    'journal index: a file that grew is read again');
+  // An archive the index already holds is not read again: its entry in the cache is what answers.
+  const c2 = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  c2.files['journal.elm-2026-10.jsonl'].last.pa = '2026-11-30 23:00';
+  fs.writeFileSync(cacheFile, JSON.stringify(c2));
+  const memoBefore = core.lastJournalByProject().pa;
+  // the process holds the index; a fresh read of the disk copy is what a new process sees
+  core.setHubBase(T0); core.setHubBase(J);
+  ok(memoBefore === '2026-11-01 09:00' && core.lastJournalByProject().pa === '2026-11-30 23:00',
+    'journal index: an unchanged archive is answered from the index, not read again');
+  fs.writeFileSync(cacheFile, JSON.stringify({ ...c2, format: 0 }));
+  core.setHubBase(T0); core.setHubBase(J);
+  ok(core.lastJournalByProject().pa === '2026-11-01 09:00', 'journal index: one written in another format is rebuilt');
+  fs.unlinkSync(path.join(J, 'journal.elm-2026-10.jsonl'));
+  ok(core.lastJournalByProject().pb === '2026-12-01 08:00' && !core.lastDecisionByProject().pa,
+    'journal index: a file that is gone leaves the index');
+  // readLogEntries: a repeated line of one node counts once; a window passes older lines over unread
+  fs.appendFileSync(live, line({ ts: '2026-12-01 08:00', project: 'pb', agent: 'a', kind: 'decision', text: 'later' }));
+  ok([...core.journalEntries()].filter(e => e.text === 'later').length === 1, 'journal read: a repeated line of one node is one entry');
+  ok([...core.journalEntries(Date.parse('2026-11-15T00:00:00Z'))].map(e => e.text).join() === 'later',
+    'journal read: with a window, lines older than it are not returned');
+}
 core.setHubBase(T0); core.ensureHubDirs();
 
 done();
