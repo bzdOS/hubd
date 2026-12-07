@@ -6,6 +6,7 @@ import { execSync, execFileSync } from 'node:child_process';
 import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingTurn, promoteCandidates, readReflect, reflectDigest,
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
+import { signTaskEvent } from './keys.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
 // materialised protocol matches the code actually running there).
@@ -70,9 +71,11 @@ export const TASK_ID_PREFIX = (() => {
 // request could swap the base mid-call.
 export let HUB, PROJ, HISTORY, JOURNAL, TASKS, CLAIMS, TASK_EVENTS, RESOURCES, PRESENCE;
 let journalLastMemo = null;   // lastJournalByProject's index in this process; a new hub starts it over
+let tasksMemo = null;         // { stamp, db }: loadTasks in this process; a new hub starts it over
 export function setHubBase(dir) {
   HUB = dir;
   journalLastMemo = null;
+  tasksMemo = null;
   PROJ = path.join(HUB, 'projects');
   HISTORY = path.join(PROJ, 'history');
   RESOURCES = path.join(HUB, 'resources');
@@ -901,18 +904,46 @@ export function rebuildTaskCache() {
  * invented 1080 phantom tasks, and on the hub it was found in `hub doctor` still reported "977
  * open" afterwards — the corrected fold said 154. Same class as HUBD.md and sections.json: a
  * generated artifact carries the version that generated it, and a mismatch means regenerate. */
-export function loadTasks() {
-  if (taskEventFiles().length) {
-    let cacheMtime = 0;
-    try { cacheMtime = fs.statSync(TASKS).mtimeMs; } catch {}
-    if (cacheMtime < newestEventMtime()) return rebuildTaskCache();
-    try {
-      const db = JSON.parse(fs.readFileSync(TASKS, 'utf8'));
-      if (db.foldVersion !== VERSION) return rebuildTaskCache();
-      return db;
-    } catch { return rebuildTaskCache(); }
+/* And once per change, not once per call. tasks.json is 12 MB on a fleet hub, and a brief asked for
+ * it three times: each a fresh JSON.parse of all of it, so an MCP server reached hundreds of MB on
+ * one call and kept them. The folded tasks are held in this process for as long as no event file
+ * changed (name, size, mtime), nor tasks.json, and handed out FROZEN: every caller shares one object, so one that
+ * changed it would change it for all the others, and a frozen object makes that write throw
+ * instead of passing unnoticed. A caller that needs to change a task copies it. */
+function deepFreeze(o) {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
   }
+  return o;
+}
+function taskEventsStamp(files) {
+  let s = HUB;
+  // tasks.json too: another process may rewrite it
+  for (const f of [TASKS, ...files]) { try { const st = fs.statSync(f); s += `\n${f} ${st.size} ${st.mtimeMs}`; } catch { s += `\n${f} -`; } }
+  return s;
+}
+export function loadTasks() {
+  const files = taskEventFiles();
+  if (files.length) {
+    const stamp = taskEventsStamp(files);
+    if (tasksMemo && tasksMemo.stamp === stamp) return tasksMemo.db;
+    const db = deepFreeze(loadTasksFromDisk());
+    tasksMemo = { stamp, db };
+    return db;
+  }
+  tasksMemo = null;
   return readJson(TASKS, { seq: 0, tasks: [] });
+}
+function loadTasksFromDisk() {
+  let cacheMtime = 0;
+  try { cacheMtime = fs.statSync(TASKS).mtimeMs; } catch {}
+  if (cacheMtime < newestEventMtime()) return rebuildTaskCache();
+  try {
+    const db = JSON.parse(fs.readFileSync(TASKS, 'utf8'));
+    if (db.foldVersion !== VERSION) return rebuildTaskCache();
+    return db;
+  } catch { return rebuildTaskCache(); }
 }
 
 /* ── Claims ── */
@@ -1058,19 +1089,24 @@ const BOOKKEEPING_KINDS = new Set(['task', 'audit', 'card', 'reaction']);
  * (readLogEntries) cannot change a maximum, so no dedup is needed here. Kept in this process and in
  * <hub>/.cache/journal-last.json (node-local, never synced), stamped with the version that wrote it. */
 const JOURNAL_LAST = () => path.join(HUB, '.cache', 'journal-last.json');
-const JOURNAL_LAST_FORMAT = 2;      // what a file's entry holds: bump it when that changes
+const JOURNAL_LAST_FORMAT = 3;      // what a file's entry holds: bump it when that changes
 const later = (a, b) => !a || parseTs(a).getTime() < parseTs(b).getTime();
 function lastByProjectOf(f) {
   const last = {}, decision = {};
-  let raw; try { raw = fs.readFileSync(f, 'utf8'); } catch { return { last, decision }; }
+  let write = null;                              // the file's newest entry of any kind
+  let raw; try { raw = fs.readFileSync(f, 'utf8'); } catch { return { last, decision, write }; }
   for (const l of raw.split('\n')) {
-    if (!l.includes('"project"')) continue;
+    const m = LEAD_TS_RE.exec(l);
+    if (m && later(write, m[1])) write = m[1];
+    if (m ? !l.includes('"project"') : !l.trim()) continue;   // a line without a leading ts is parsed for it
     let e; try { e = JSON.parse(l); } catch { continue; }
-    if (!e || !e.project || !e.ts) continue;
+    if (!e || !e.ts) continue;
+    if (!m && later(write, e.ts)) write = e.ts;
+    if (!e.project) continue;
     if (e.kind === 'decision' && later(decision[e.project], e.ts)) decision[e.project] = e.ts;
     if (!BOOKKEEPING_KINDS.has(e.kind) && later(last[e.project], e.ts)) last[e.project] = e.ts;
   }
-  return { last, decision };
+  return { last, decision, write };
 }
 /** Per journal file, { size, mtimeMs, last, decision }: kept up to date, read again only on change. */
 function journalLastIndex() {
@@ -1112,6 +1148,15 @@ function mergeLast(field) {
 export function lastJournalByProject() { return mergeLast('last'); }
 /** Each project's last `decision` entry, from the same index. */
 export function lastDecisionByProject() { return mergeLast('decision'); }
+/** Each node's newest journal entry of any kind, from the same index: { node: ts }. */
+export function lastWriteByNode() {
+  const out = {};
+  for (const [base, x] of Object.entries(journalLastIndex())) {
+    const node = journalNodeOf(base) || 'legacy';
+    if (x.write && later(out[node], x.write)) out[node] = x.write;
+  }
+  return out;
+}
 
 /** How far a card's digest trails its project's own journal, or null if it doesn't. */
 export function digestLag(cardTouchedAt, lastJournalAt, staleDays) {
@@ -1770,7 +1815,8 @@ export function runAudit(a = {}) {
     if (structured) t.structured.push(ms); else extraSignals++;
   };
   for (const e of windowAll) addPoint(e.agent, e.ts, ACT_KINDS.has(e.kind));
-  for (const ev of readTaskEvents()) if (ev.ev === 'add' && ev.t && ev.t.by) addPoint(ev.t.by, ev.ts, false);
+  // the folded tasks hold who created each and when; every event of every task was read for this
+  for (const t of tasks) if (t.by && t.created) addPoint(t.by, t.created, false);
   for (const c of (loadClaims().claims || [])) addPoint(c.agent, c.since, false);
   for (const p of loadPresence()) addPoint(p.agent, p.last_seen, false);
   for (const t of trace.values()) {
@@ -4504,7 +4550,7 @@ export function runTaskAdd(a) {
       resources: Array.isArray(a.resources) ? a.resources.map(slugify) : [],
       ...(accept ? { accept, acceptBy: author } : {}),
     };
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }) + '\n');
+    fs.appendFileSync(TASK_EVENTS, JSON.stringify(signTaskEvent({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }, author)) + '\n');
     shareMode(TASK_EVENTS);
     rebuildTaskCache();
     journalAppend({ ts: now(), project: t.project, agent: t.by, kind: 'task', text: '+ task #' + id + ': ' + t.text });
@@ -4959,7 +5005,9 @@ export function runTaskUpdate(a) {
     // remapped task emits exactly what "update the visible #169" used to emit). The reader
     // cannot guess, so new writes say which convention they use and old ones keep the
     // best-effort heuristic they were written under.
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }) + '\n');
+    // A privileged change names its author and is signed with the author's key when this machine
+    // holds it (docs/signatures.md, the sign-and-warn step).
+    fs.appendFileSync(TASK_EVENTS, JSON.stringify(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author)) + '\n');
     shareMode(TASK_EVENTS);
     rebuildTaskCache();
     /* Say WHAT changed, not just that something did. The line used to read "~ task #N → edited"
@@ -6233,10 +6281,12 @@ export function runPresence(a = {}) {
    * written within memberDays; a retired one drops off on its own. */
   const memberDays = a.memberDays ?? 30;
   const cutoff = nowMs - memberDays * 86400000;
-  const members = new Set(writerVersions()
-    .filter(g => g.node && g.node !== 'legacy' && g.node !== 'life')
-    .filter(g => { const ms = g.lastWrite ? parseTs(g.lastWrite).getTime() : NaN; return Number.isFinite(ms) && ms >= cutoff; })
-    .map(g => g.node));
+  // From the per-file journal index: writerVersions() read every journal line for this one fact,
+  // and it was nearly all of what a hub_context cost.
+  const members = new Set(Object.entries(lastWriteByNode())
+    .filter(([node]) => node && node !== 'legacy' && node !== 'life')
+    .filter(([, ts]) => { const ms = parseTs(ts).getTime(); return Number.isFinite(ms) && ms >= cutoff; })
+    .map(([node]) => node));
   members.add(JOURNAL_NODE);
   // A node whose snapshot we are reading is a member whatever its journal says: without this, a
   // row could name an observedOn that coverage never mentions, which is the same unattributable

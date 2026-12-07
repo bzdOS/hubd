@@ -1810,7 +1810,10 @@ export function queueLedger({ root, role } = {}) {
     let u = { total: 0, acked: 0 };
     try { u = getUnacked(x.role, { root: r }); } catch {}
     x.unhandled = u.total;
+    x.acked = u.acked;
     x.everAcked = u.acked > 0;
+    // the ids themselves, newest first: what to ack, or what was lost, without opening the files
+    x.unackedIds = (u.blocks || []).slice().sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)).map(b => b.id);
   }
   return { roles: [...byRole.values()].sort((a, b) => (a.role < b.role ? -1 : 1)) };
 }

@@ -668,6 +668,17 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok([...core.journalEntries()].filter(e => e.text === 'later').length === 1, 'journal read: a repeated line of one node is one entry');
   ok([...core.journalEntries(Date.parse('2026-11-15T00:00:00Z'))].map(e => e.text).join() === 'later',
     'journal read: with a window, lines older than it are not returned');
+  fs.writeFileSync(path.join(J, 'journal.oak-2026-09.jsonl'), line({ ts: '2026-09-02 07:00', agent: 'x', kind: 'note', text: 'no project' }));
+  const w = core.lastWriteByNode();
+  ok(w.elm === '2026-12-01 08:00' && w.oak === '2026-09-02 07:00', `journal index: each node's newest entry of any kind, with or without a project (${JSON.stringify(w)})`);
+  // loadTasks: one fold per change, shared and frozen
+  core.runTaskAdd({ project: 'pa', text: 'first task of the memo test', by: 'test' });
+  const t1 = core.loadTasks(), t2 = core.loadTasks();
+  ok(t1 === t2 && Object.isFrozen(t1) && Object.isFrozen(t1.tasks[0]), 'loadTasks: one object per change of the event logs, frozen');
+  let threw = false; try { t1.tasks[0].text = 'changed in place'; } catch { threw = true; }
+  ok(threw && core.loadTasks().tasks[0].text === 'first task of the memo test', 'loadTasks: a caller that writes to it throws, and nobody else sees the write');
+  core.runTaskAdd({ project: 'pa', text: 'second task of the memo test', by: 'test' });
+  ok(core.loadTasks() !== t1 && core.loadTasks().tasks.length === 2, 'loadTasks: a new event is folded in on the next call');
 }
 core.setHubBase(T0); core.ensureHubDirs();
 

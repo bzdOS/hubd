@@ -1324,8 +1324,10 @@ const AK = mktmp();
   const st = cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out;
   ok(/read but not handled: 1 — this role has never acked a block/.test(st), `status: a block read and never acked is counted apart (${st.split('\n')[1]})`);
   const ackId = (fs.readFileSync(path.join(NR, 'queues', fs.readdirSync(path.join(NR, 'queues')).find(f => /^reader-x\..*queue\.md$/.test(f))), 'utf8').match(/· id (\S+)/) || [])[1];
+  ok(new RegExp(`unacked: ${ackId}\\b`).test(st), `status: and names the unacked block by id (${st})`);
   cli(['queue', 'ack', 'reader-x', ackId], { env: e, cwd: NR });
-  ok(!/read but not handled/.test(cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out), `status: acked, it is handled (${ackId})`);
+  const st2 = cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out;
+  ok(!/read but not handled/.test(st2) && /all read blocks handled \(acked: 1\)/.test(st2), `status: acked, it is handled, and the acked count is shown (${ackId}: ${st2})`);
   // forward: the block goes whole, under one line that says who passed it on
   const long = 'point 1: gate-head needs the port list by noon\npoint 2: and the TLS cert path\n  indented, kept as is';
   const sent = queueLib.queueSendChecked('reader-x', long, { from: 'dispatch-a', root: NR, task: undefined });

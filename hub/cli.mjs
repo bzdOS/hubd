@@ -39,6 +39,7 @@ import { selfUpdate, selfUpdateTrunk } from './lib/selfupdate.mjs';
 import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
+import { createRoleKey, loadRoleKey } from './lib/keys.mjs';
 import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1154,6 +1155,29 @@ command('presence', () => {
  * mesh-wide freeze would have to travel by sync, and unfreezing would then need the sync it just
  * stopped. The marker records who, when and why, because a freeze somebody forgot is itself a
  * silent stall — `hub doctor` reports it, and after six hours calls it a warning. */
+/* A role's signing key on this machine (docs/signatures.md, the sign-and-warn step). `init` makes it,
+ * readable by this Unix user only; `show` prints its id and the two attributes its role card needs,
+ * so the owner can put them there and sign the card. With a key here, the role's privileged task
+ * writes are signed; nothing is refused yet. */
+command(['key'], () => {
+  const sub = args[1];
+  const usage = 'Usage: hub key init <role> [--force] | hub key show <role>';
+  const pos = positionals(2, { values: [], booleans: ['--force'] });
+  const role = pos[0];
+  if (!role || !['init', 'show'].includes(sub)) die(usage);
+  if (sub === 'init') {
+    let k; try { k = createRoleKey(role, { force: args.includes('--force') }); } catch (e) { die(e.message); }
+    console.log(`key for ${role}: ${k.keyid}${k.pub.pq ? ' (ed25519 + SLH-DSA)' : ' (ed25519 only: this Node has no SLH-DSA)'}`);
+    console.log(`  private: ${k.file} (mode 600, this user only)`);
+  }
+  const k = loadRoleKey(role);
+  if (!k) die(`no key for ${role} on this machine: hub key init ${role}`);
+  if (sub === 'show') console.log(`key for ${role}: ${k.keyid}`);
+  console.log('  its role card needs the public halves:');
+  console.log(`    hub resource set ${role} --attr key_ed=${k.pub.ed}${k.pub.pq ? ` --attr key_pq=${k.pub.pq}` : ''} -m "signing key ${k.keyid}"`);
+  done(0);
+});
+
 command(['freeze', 'unfreeze'], () => {
   if (cmd === 'unfreeze') {
     const info = readFreeze();
@@ -2342,9 +2366,13 @@ command('queue', () => {
       console.log(`${r.role}${tag}: ${r.total} message(s) — ` + (r.fanout
         ? 'delivered PER READER; a broadcast role has no shared position'
         : `${r.delivered} delivered, ${r.pending} pending`));
-      if (!r.fanout && r.unhandled) console.log(r.everAcked
-        ? `  read but not handled: ${r.unhandled} (delivered, no ack yet — the turn that took them has not said it is done)`
-        : `  read but not handled: ${r.unhandled} — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack ${r.role} <id>`);
+      if (!r.fanout && r.unhandled) {
+        console.log(r.everAcked
+          ? `  read but not handled: ${r.unhandled} (delivered, no ack yet — the turn that took them has not said it is done); acked: ${r.acked}`
+          : `  read but not handled: ${r.unhandled} — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack ${r.role} <id>`);
+        const ids = r.unackedIds || [];
+        if (ids.length) console.log(`    unacked: ${ids.slice(0, 12).join(', ')}${ids.length > 12 ? ` … and ${ids.length - 12} more` : ''}`);
+      } else if (!r.fanout && r.acked) console.log(`  all read blocks handled (acked: ${r.acked})`);
       // Read positions are mesh-wide: this node's cursor or any node's read mark, whichever is further.
       const readAt = (f) => f.readTo === null ? '   nobody has read this file — no cursor here, no read mark from any node'
         : `   read to ${f.readTo}/${f.bytes}B ` + (f.readBy ? `on ${f.readBy}${f.readAt ? ' at ' + f.readAt : ''}` : 'here') +
@@ -2629,6 +2657,7 @@ const HELP = [
   ['section add <project> <section> "<text>" --by <you> [--src <where>] [--set]', 'write one section of a card'],
   ['sections', 'card section keys → headings (localise via HUB/sections.json)'],
   ['absorb <dir> --as <label> [--apply --by <you>]', 'fold a hub base written in isolation into this one, as a new node (dry run without --apply)'],
+  ['key init|show <role> [--force]', 'a role\'s signing key on this machine; show prints what its role card needs'],
   ['freeze "<why>" --by <you>', 'stop mesh-sync on THIS node before operating on the hub dir'],
   ['unfreeze', 'let it sync again'],
   ['resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]', 'a resource card'],

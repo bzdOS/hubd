@@ -14,9 +14,10 @@ import {
   HUB, HUB_VIA, PROJ, RESOURCES, VERSION, now, parseTs, hubGit, projectAliases, loadTasks, loadClaims,
   activeClaims, journalFiles, taskEventFiles, journalNodeOf, taskEventNodeOf, writerVersions,
   cmpVersion, envChecks, runPresence, runGraph, unignoredNodeLocal, gitignoreMissing, trackedNodeLocal, readFreeze,
-  rulesFilePath, readJson,
+  rulesFilePath, readJson, roleRegistry,
 } from './core.mjs';
 import { conflictedFiles } from './conflicts.mjs';
+import { signatureCensus, loadRoleKey } from './keys.mjs';
 import { directCommons } from './commons.mjs';
 import { configuredAgents } from './setup.mjs';
 import { cardSectionIssues } from './cards.mjs';
@@ -870,6 +871,38 @@ export function runDoctor() {
         console.log(`  ${d.name} in ${d.where}: ${d.url}`);
         console.log(`    → claude mcp remove -s ${d.scope} ${d.name} && claude mcp add -s ${d.scope} ${d.name} -- npx -y @bzdos/hubd commons`);
       }
+    }
+  }
+
+  // Signatures, the sign-and-warn step (docs/signatures.md): which privileged task events of the
+  // last 30 days carry their author's signature. Said, not counted as a warning: nothing is
+  // refused yet, and a hub with no keys at all would otherwise warn about every event it has.
+  {
+    const sinceMs = Date.now() - 30 * 86400000;
+    const sinceTs = new Date(sinceMs).toISOString().slice(0, 10);
+    const evs = [];
+    for (const f of taskEventFiles()) {
+      let raw = ''; try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      for (const l of raw.split('\n')) {
+        const ts = /^\{"ts":"([^"]{10})/.exec(l);
+        if (ts && ts[1] < sinceTs) continue;
+        if (!/"(accept|status|text)"/.test(l)) continue;
+        try { evs.push(JSON.parse(l)); } catch {}
+      }
+    }
+    let roles = new Map(); try { roles = roleRegistry(); } catch {}
+    const c = signatureCensus(evs, roles, { sinceMs });
+    if (c.total) {
+      const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} ${n}`).join(', ');
+      const unsigned = Object.values(c.unsigned).reduce((a, b) => a + b, 0);
+      console.log('');
+      console.log(`signatures: ${c.total} privileged task event(s) in 30 days, ${c.signed} signed (${c.verified} checked against a role card` +
+        `${c.bad ? `, ${c.bad} DO NOT CHECK` : ''}), ${unsigned} unsigned`);
+      if (unsigned) console.log('  unsigned, by author: ' + top(c.unsigned));
+      if (Object.keys(c.keyless).length) console.log('  signed, but the role card holds no key to check: ' + top(c.keyless) + '  → hub key show <role>');
+      const mine = [...new Set(Object.keys(c.unsigned))].filter(r => loadRoleKey(r)).slice(0, 4);
+      if (mine.length) console.log('  a key for ' + mine.join(', ') + ' is on this machine: their next privileged writes are signed');
+      if (c.bad) warnings++;
     }
   }
 

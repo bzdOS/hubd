@@ -6,6 +6,26 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **Signatures: the design and the format.** `docs/signatures.md` says how a privileged write will
+  carry proof of who made it: ed25519 on every privileged event, chained per key, and SLH-DSA
+  (FIPS 205) on checkpoints of that chain, since an SLH-DSA signature takes about a second and 7.8 KB;
+  owner grants and approvals bound to the hash of what they approve. `hub/lib/sign.mjs` is the
+  format, with its tests. The first step is in: `hub key init <role>` makes a role's key on this
+  machine (a file only its user reads, under `HUBD_KEY_DIR`), and `hub key show <role>` prints the
+  attributes its role card needs; a privileged task write (an accept, a status, a text, an add with
+  an accept) names its author and is signed when the author's key is here; `hub doctor` counts the
+  last 30 days of them as signed, checked against the role card, not checking, or unsigned, by
+  author. Nothing is refused yet.
+- **One fold of the tasks per change, not per call.** `loadTasks()` parsed `tasks.json` (12 MB on a
+  fleet hub) on every call, three times in a brief. The folded tasks are now held in the process
+  until an event log or `tasks.json` changes, and handed out frozen: one shared object, so a caller
+  that wrote to it would write for everyone; now that write throws. The presence check behind
+  `hub_context` asks the journal index for each node's last write instead of reading every journal
+  line, and the audit takes task creations from the folded tasks instead of every task event.
+  Peak memory of one MCP call on a copy of a fleet hub: `hub_context` 169 → 46 MB, `hub_brief`
+  417 → 187 MB.
+- **`hub queue status` names the unacked blocks.** Next to the count of blocks read and not handled,
+  it prints their ids, newest first, and the count acked.
 - **A long-lived MCP server stays small.** Each project's last journal entry was found by reading
   every journal line there is, 78 MB on a fleet hub, on every `hub_report`, `hub_context` and
   `hub_brief` (and twice in a brief); an MCP server held 1.1 GB after its first calls. It is now

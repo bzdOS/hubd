@@ -66,6 +66,7 @@ hub queue status worker
 ```text
 worker: 1 message(s) — 1 delivered, 0 pending
   read but not handled: 1 — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack worker <id>
+    unacked: oak-1
     oak: 1 total, 1 delivered, 0 pending   read to 133/133B here
 ```
 
@@ -224,7 +225,7 @@ HUBD_QUEUE_MAX_MSGS=1 hub queue send reviewer "and the cart index too" --from de
 
 ```text
 → reviewer.oak.queue.md delivered
-Error [queue-full]: queue full: reviewer already holds 1 unread message(s), 82 bytes; the limit is 1 messages / 262144 bytes (HUBD_QUEUE_MAX_MSGS / HUBD_QUEUE_MAX_BYTES, or queue in <hub>/limits.json). Its reader is behind or stopped, and more messages only bury the first ones: check it (hub queue status reviewer) before sending again. An escalation goes to a role of rank fleet, which is never refused.
+Error [queue-full]: queue full: reviewer already holds 1 unread message(s), 82 bytes; the limit is 1 messages / 262144 bytes (HUBD_QUEUE_MAX_MSGS / HUBD_QUEUE_MAX_BYTES, or queue in <hub>/limits.json). They wait 1 in reviewer.oak.queue.md, unread since 2026-12-07 14:17: no reader there has read or acked past them. Its reader is behind or stopped, and more messages only bury the first ones: check it (hub queue status reviewer) before sending again. An escalation goes to a role of rank fleet, which is never refused.
 ```
 
 It exits 4 and leaves one `queue-full` line in the journal, so the refusal is

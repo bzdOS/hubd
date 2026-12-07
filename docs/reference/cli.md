@@ -35,6 +35,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`section`](#section) | write one section of a card |
 | [`sections`](#sections) | card section keys → headings (localise via HUB/sections.json) |
 | [`absorb`](#absorb) | fold a hub base written in isolation into this one, as a new node (dry run without --apply) |
+| [`key`](#key) | a role's signing key on this machine; show prints what its role card needs |
 | [`freeze`](#freeze) | stop mesh-sync on THIS node before operating on the hub dir |
 | [`unfreeze`](#unfreeze) | let it sync again |
 | [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, ...); one resource + its in/out relationships |
@@ -210,6 +211,10 @@ Also: `hub where`
 
 - `hub absorb <dir> --as <label> [--apply --by <you>]` — fold a hub base written in isolation into this one, as a new node (dry run without --apply)
 
+## key
+
+- `hub key init|show <role> [--force]` — a role's signing key on this machine; show prints what its role card needs
+
 ## freeze
 
 - `hub freeze "<why>" --by <you>` — stop mesh-sync on THIS node before operating on the hub dir
@@ -383,7 +388,7 @@ The commands each flag appears with, in their usage lines.
 | `--exec` | [watch](#watch) |
 | `--follow` | [watch](#watch) |
 | `--for` | [now](#now) |
-| `--force` | [sweep](#sweep) |
+| `--force` | [sweep](#sweep), [key](#key) |
 | `--from` | [price](#price), [queue](#queue) |
 | `--from-now` | [queue](#queue) |
 | `--group` | [stats](#stats) |
