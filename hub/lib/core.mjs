@@ -1721,7 +1721,14 @@ export function runAudit(a = {}) {
 
   // (2) Attention x declared MODE. Both directions are wrong in the same way: a card that says
   //     one thing while the journal says another.
-  const windowAll = journalSince(days * 24);
+  // Four fields of each entry in the window, in one pass: the whole entries, kept and sorted, were
+  // most of what a brief still held at its peak, and nothing here needs them whole or in order.
+  const windowAll = [];
+  {
+    const from = Date.now() - days * 86400000;
+    for (const e of journalEntries(from))
+      if (parseTs(e.ts).getTime() >= from) windowAll.push({ project: e.project, agent: e.agent, ts: e.ts, kind: e.kind });
+  }
   const windowEntries = windowAll.filter(e => e.project);
   const total = windowEntries.length;
   const share = {};

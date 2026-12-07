@@ -68,6 +68,8 @@ Every variable hubd reads, from the code the package ships. Set them in the envi
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `HUBD_SYNC_TIMEOUT` | `300` | Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`. |
+| `HUBD_INPROC` | unset | Set to `1`: hub_brief, hub_whatsnew and hub_audit run in the MCP server's own process instead of a child that ends with the call (the child keeps the server's memory at its baseline). |
+| `HUBD_HEAVY_CHILD` | unset | Internal: set by the MCP server on the child that runs one heavy call. |
 | `HUBD_KEY_DIR` | `~/.config/hubd/keys` | Where this user's role signing keys live (`hub key init`): one file per role, readable by this user only. |
 | `HUBD_SYNC_PUSH_TRIES` | `3` | Pushes a run makes in all when another node's push wins the race; each one fetches and merges first. Every push also updates `refs/nodes/<node>`, so commits of a run that lost all its tries reach the branch through the next node to sync. |
 | `HUBD_SYNC_BEAT_MIN` | `10` | Minutes between rewrites of this node's beat, `mesh/<node>.beat`, which the sync carries to its peers. |

@@ -892,12 +892,13 @@ export function runDoctor() {
     }
     let roles = new Map(); try { roles = roleRegistry(); } catch {}
     const c = signatureCensus(evs, roles, { sinceMs });
-    if (c.total) {
+    if (c.total || c.older) {
       const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} ${n}`).join(', ');
       const unsigned = Object.values(c.unsigned).reduce((a, b) => a + b, 0);
       console.log('');
       console.log(`signatures: ${c.total} privileged task event(s) in 30 days, ${c.signed} signed (${c.verified} checked against a role card` +
-        `${c.bad ? `, ${c.bad} DO NOT CHECK` : ''}), ${unsigned} unsigned`);
+        `${c.bad ? `, ${c.bad} DO NOT CHECK` : ''}), ${unsigned} unsigned` +
+        (c.older ? `; ${c.older} older one(s) name no author and cannot be signed now` : ''));
       if (unsigned) console.log('  unsigned, by author: ' + top(c.unsigned));
       if (Object.keys(c.keyless).length) console.log('  signed, but the role card holds no key to check: ' + top(c.keyless) + '  → hub key show <role>');
       const mine = [...new Set(Object.keys(c.unsigned))].filter(r => loadRoleKey(r)).slice(0, 4);

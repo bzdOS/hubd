@@ -65,15 +65,18 @@ export function cardKey(attrs) {
   return { ed: attrs.key_ed, ...(attrs.key_pq ? { pq: attrs.key_pq } : {}) };
 }
 
-/** Privileged task events since `sinceMs`, counted: { total, signed, verified, bad, unsigned: {by: n}, keyless: {by: n} }.
+/** Privileged task events since `sinceMs`, counted: { total, signed, verified, bad, unsigned: {by: n}, keyless: {by: n}, older }.
+ *  `older`: written before events named their author, not in `total`.
  *  `verified`: the signature checks against the key on the signer's role card; `keyless`: signed,
  *  but the role card holds no key to check it with; `bad`: it does not check. */
 export function signatureCensus(events, roles, { sinceMs = 0 } = {}) {
-  const out = { total: 0, signed: 0, verified: 0, bad: 0, unsigned: {}, keyless: {} };
+  const out = { total: 0, signed: 0, verified: 0, bad: 0, unsigned: {}, keyless: {}, older: 0 };
   for (const e of events) {
     if (!privilegedTaskEvent(e)) continue;
     const t = Date.parse(String(e.ts || '').replace(' ', 'T') + (/(Z|[+-]\d\d:?\d\d)$/.test(e.ts || '') ? '' : 'Z'));
     if (Number.isFinite(t) && t < sinceMs) continue;
+    // Written before events named their author: history that cannot be signed now, said apart.
+    if (!e.by && !e.sig) { out.older++; continue; }
     out.total++;
     const by = e.by || '(no author)';
     if (!e.sig) { out.unsigned[by] = (out.unsigned[by] || 0) + 1; continue; }

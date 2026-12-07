@@ -731,4 +731,27 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok(!fs.readdirSync(none).some(f => /^presence\..+\.json$/.test(f)), 'refreshPresenceSnapshot: a hub that never published one gets none');
 }
 
+/* ── the calls that read the whole hub run in a child that ends with the call ──
+ * A server that answered one hub_brief kept its 200 MB peak for the rest of its life. brief,
+ * whatsnew and audit now run in a child process; the answer is the same as in the server's own
+ * process (HUBD_INPROC=1), and the child reads the hub the server was pointed at. */
+{
+  const H = mktmp();
+  core.setHubBase(H); core.ensureHubDirs();
+  core.runTaskAdd({ project: 'heavy-demo', text: 'a task the brief must show from the child', by: 'dev-hubd' });
+  core.setHubBase(T0); core.ensureHubDirs();
+  const call = (name, args, extra = {}) => {
+    const out = execSync(`node ${REPO}/hub/index.mjs`, {
+      input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) + '\n',
+      encoding: 'utf8', env: { ...process.env, HUBD_DIR: H, HUBD_TEAM_DIR: H, ...extra }, timeout: 30000 });
+    return JSON.parse(out.trim().split('\n').pop()).result;
+  };
+  const child = call('hub_brief', { agent: 'dev-hubd' }), inproc = call('hub_brief', { agent: 'dev-hubd' }, { HUBD_INPROC: '1' });
+  ok(!child.isError && /heavy-demo/.test(child.content[0].text), `heavy: hub_brief answers from the child, from the server's hub (${child.content[0].text.slice(0, 120)})`);
+  const strip = (t) => t.replace(/\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?)?Z?/g, '');
+  ok(strip(child.content[0].text) === strip(inproc.content[0].text), 'heavy: the child answers what the server\'s own process answers');
+  const wn = call('hub_whatsnew', { agent: 'dev-hubd' }), au = call('hub_audit', { agent: 'dev-hubd' });
+  ok(!wn.isError && !au.isError, `heavy: hub_whatsnew and hub_audit answer from the child (${wn.isError ? wn.content[0].text : au.content[0].text.slice(0, 80)})`);
+}
+
 done();

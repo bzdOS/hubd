@@ -817,6 +817,15 @@ const AK = mktmp();
   queueLib.queueAck('ak2', 1, { root: AK });
   ok(!fs.existsSync(path.join(AK, 'queues', 'ak2.a.acks')) && fs.existsSync(path.join(AK, 'queues', 'ak2.b.acks')),
     'acks: id 1 is acked in the shard that holds id 1, not in one that holds id 12');
+  // two nodes' files each hold a bare id 1 (before 0.9.54 ids ran per file); one is acked
+  fs.writeFileSync(path.join(AK, 'queues', 'ak3.a.queue.md'), '## 2026-09-01 10:00 · from dev-t · id 1\nfrom a\n');
+  fs.writeFileSync(path.join(AK, 'queues', 'ak3.a.acks'), '{"id":1,"status":"delivered","ts":"2026-09-01 10:01"}\n{"id":1,"status":"acked","ts":"2026-09-01 10:02"}\n');
+  fs.writeFileSync(path.join(AK, 'queues', 'ak3.b.queue.md'), '## 2026-09-02 10:00 · from dev-t · id 1\nfrom b\n');
+  fs.writeFileSync(path.join(AK, 'queues', 'ak3.b.acks'), '{"id":1,"status":"delivered","ts":"2026-09-02 10:01"}\n');
+  ok(queueLib.getUnacked('ak3', { root: AK }).total === 1, 'acks: a bare id 1 acked in one file and delivered in another is one unacked block');
+  queueLib.queueAck('ak3', 1, { root: AK });
+  ok(queueLib.getUnacked('ak3', { root: AK }).total === 0,
+    'acks: acking it acks the file where it still waits, not the one where it is already acked');
   let bad = null; try { queueLib.queueAck('ak', 'x1', { root: AK }); } catch (e) { bad = e.message; }
   ok(/"· id" of the block's header/.test(bad || ''), 'acks: a block id that is no id is refused, not searched for');
 }

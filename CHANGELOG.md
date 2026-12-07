@@ -6,6 +6,21 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **An old block acked in one node's file no longer hides the same id waiting in another's.** Before
+  0.9.54 block ids ran per file, so two nodes' files of one role can each hold an `id 1`. `queue ack`
+  stopped at the first file where `1` was acked and never reached the file where it still waited:
+  the status said "unacked: 1" for good. It now acks the first file that holds the id and has not
+  acked it.
+- **The calls that read the whole hub give their memory back.** A process keeps its peak memory
+  after a call is done: an MCP server that answered one `hub_brief` held about 200 MB for the rest of
+  its life, where its everyday calls need 60. `hub_brief`, `hub_whatsnew` and `hub_audit` now run in a
+  child process that ends with the call (a worker thread was tried and did not help: the server kept
+  the peak). Measured on a copy of a fleet hub, the server's memory three seconds after the call:
+  `hub_brief` 155 → 65 MB, `hub_whatsnew` 152 → 44 MB, `hub_audit` 145 → 44 MB. `HUBD_INPROC=1` runs
+  them in the server's own process, as before. The audit reads the window of its trend from the
+  journal entries of that window only, and `hub doctor` says the privileged task events written
+  before events named their author apart, as older history that cannot be signed now, instead of
+  counting them as unsigned.
 - **Signatures: the design and the format.** `docs/signatures.md` says how a privileged write will
   carry proof of who made it: ed25519 on every privileged event, chained per key, and SLH-DSA
   (FIPS 205) on checkpoints of that chain, since an SLH-DSA signature takes about a second and 7.8 KB;

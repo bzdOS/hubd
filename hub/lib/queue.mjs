@@ -1378,25 +1378,21 @@ export function queueAck(role, id, { root } = {}) {
     if (hits.length > 1) throw new Error(`block id ${blockId} is ambiguous in ${role}'s queue: ${hits.join(', ')} end in it; ack by the whole id`);
     if (hits.length === 1) blockId = hits[0];
   }
-  // Find the block across all queue files for this role
-  let found = false;
-  for (const f of files) {
+  // A bare id from before 0.9.54 is per file: "1" can be acked in one node's file and still
+  // waiting in another's. Ack it in the first file that holds it and has not acked it; an id every
+  // such file has acked is already done.
+  const holders = [...texts].filter(([, text]) => idsIn(text).includes(blockId)).map(([f]) => f);
+  for (const f of holders) {
     const af = acksPath(path.join(qdir, f));
     const acks = readAcks(af);
-    if (acks.some(a => idOf(a.id) === blockId && a.status === 'acked')) return { ok: true, id: blockId, status: 'acked' };
-    if (acks.some(a => idOf(a.id) === blockId)) { found = true; break; }
+    if (acks.some(a => idOf(a.id) === blockId && a.status === 'acked')) continue;
+    if (!acks.some(a => idOf(a.id) === blockId)) writeAck(af, blockId, 'delivered');
+    writeAck(af, blockId, 'acked');
+    return { ok: true, id: blockId, status: 'acked' };
   }
-  // Write to the ack log of the file whose header holds it
-  for (const [f, text] of texts) {
-    if (idsIn(text).includes(blockId)) {
-      const af = acksPath(path.join(qdir, f));
-      const acks = readAcks(af);
-      if (!acks.some(a => idOf(a.id) === blockId)) writeAck(af, blockId, 'delivered');
-      writeAck(af, blockId, 'acked');
-      return { ok: true, id: blockId, status: 'acked' };
-    }
-  }
-  if (found) return { ok: true, id: blockId, status: 'acked' }; // already acked
+  if (holders.length) return { ok: true, id: blockId, status: 'acked' }; // acked in every file that holds it
+  // a block whose text is gone (gc) but whose ack log still names it
+  for (const f of files) if (readAcks(acksPath(path.join(qdir, f))).some(a => idOf(a.id) === blockId)) return { ok: true, id: blockId, status: 'acked' };
   throw new Error(`block id ${blockId} not found in any queue file for role ${role}`);
 }
 

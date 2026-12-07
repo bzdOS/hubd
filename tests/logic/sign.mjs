@@ -55,15 +55,15 @@ ok(/chain breaks/.test(thrown), 'checkpoint: a broken chain is not vouched for')
 // grants: the owner lets a role do one thing, in one project, until a date
 const nowMs = Date.parse('2026-12-07T12:00:00Z');
 if (PQ) {
-  const g = S.makeGrant({ role: 'dev-hubd', action: 'set-accept', project: 'barechat', until: '2026-12-31' }, owner);
-  const want = { role: 'dev-hubd', action: 'set-accept', project: 'barechat', nowMs };
+  const g = S.makeGrant({ role: 'dev-hubd', action: 'set-accept', project: 'shop', until: '2026-12-31' }, owner);
+  const want = { role: 'dev-hubd', action: 'set-accept', project: 'shop', nowMs };
   ok(S.checkGrant(g, want, owner.pub).ok, 'grant: a grant in force lets the role do what it names');
   ok(S.checkGrant(g, { ...want, nowMs: Date.parse('2027-01-02T00:00:00Z') }, owner.pub).reason === 'expired', 'grant: an expired grant is refused');
-  ok(S.checkGrant(g, { ...want, project: 'mrgd' }, owner.pub).reason === 'does-not-cover', 'grant: another project is not covered');
+  ok(S.checkGrant(g, { ...want, project: 'crm' }, owner.pub).reason === 'does-not-cover', 'grant: another project is not covered');
   ok(S.checkGrant(g, { ...want, role: 'gate-head' }, owner.pub).reason === 'does-not-cover', 'grant: another role is not covered');
   ok(S.checkGrant({ ...g, until: '2027-12-31' }, want, owner.pub).reason === 'bad-signature', 'grant: a grant whose date was moved does not verify');
   const notOwner = S.generateKey();
-  ok(S.checkGrant(S.makeGrant({ role: 'dev-hubd', action: 'set-accept', project: 'barechat', until: '2026-12-31' }, notOwner), want, owner.pub).reason === 'wrong-key',
+  ok(S.checkGrant(S.makeGrant({ role: 'dev-hubd', action: 'set-accept', project: 'shop', until: '2026-12-31' }, notOwner), want, owner.pub).reason === 'wrong-key',
     "grant: one signed by anyone but the owner is refused");
 
   // approvals: bound to the hash of what is approved

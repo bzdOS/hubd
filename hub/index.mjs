@@ -10,15 +10,16 @@ import {
   VERSION, tenantKey, runSync, runCardSet, runReport, runStatus, runGet, runSearch, runSectionAdd, runTaskAdd,
   runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
   setHubBase, ensureHubDirs, HUB, runResourceSet, runResourceList, runResourceGet, runGraph, ensureProtocol, harvestPrompt,
-  runOnboarding, runWhatsNew, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
-  envChecks, ackEnvNotices, capOutput, runAudit, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
+  runOnboarding, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
+  envChecks, ackEnvNotices, capOutput, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
   PRESET,
 } from './lib/core.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
 import { runStats, taskCost } from './lib/stats.mjs';
 import { runRecall } from './lib/recall.mjs';
-import { queueWait, queueWaitAll, queueSummaryForBrief, queueAck, briefWithQueues, queueSendChecked, queueForward } from './lib/queue.mjs';
+import { queueWait, queueWaitAll, queueAck, queueSendChecked, queueForward } from './lib/queue.mjs';
 import { sessionId, subscriberId } from './lib/session.mjs';
+import { runHeavy } from './lib/heavy.mjs';
 import { promptList, renderPrompt, templateNames } from './lib/prompts.mjs';
 import { LEVELS, OBSTACLES, RESULTS, VERDICTS } from './lib/reflect.mjs';
 
@@ -519,10 +520,12 @@ const DISPATCH = {
   // root: teamRoot() captured synchronously here, same reasoning as hub_queue_send/wait below —
   // a plain string value, not a live reference, so a concurrent HTTP request repointing
   // HUB can't retarget an in-flight call.
-  hub_brief: (a) => briefWithQueues({ ...a, root: teamRoot() }),
+  // brief, audit and whatsnew read the whole hub: each runs in a worker that ends with the call,
+  // so its peak heap is not kept by the server for the rest of its life (lib/heavy.mjs).
+  hub_brief: (a) => runHeavy('brief', { ...a, root: teamRoot() }, { hub: HUB, transport: SERVE_MODE }),
   // queues are read HERE and handed in: lib/queue.mjs imports core, so core cannot read them
   // itself without closing an import cycle (see runAudit).
-  hub_audit: (a) => runAudit({ ...a, queues: queueSummaryForBrief({ root: teamRoot() }) }),
+  hub_audit: (a) => runHeavy('audit', { ...a, root: teamRoot() }, { hub: HUB, transport: SERVE_MODE }),
   hub_lint: runLint,
   hub_next: runNext, hub_agenda: runAgenda, hub_recall: runRecall, hub_reflect: (a) => (a.promote ? runPromote(a) : runReflect(a)), hub_law: (a) => (a.verdict === 'retire' ? runLawRetire({ ...a, law: a.id ?? a.rule }) : runLaw(a)),
   hub_usage: runUsage, hub_usage_add: runUsageAdd,
@@ -537,8 +540,8 @@ const DISPATCH = {
   hub_onboarding: (a) => (a.public ? { ok: true, version: VERSION, mode: 'commons', protocol: commonsProtocol() } : runOnboarding(a)),
   // queues: same hand-off as hub_brief — the review block rides on this call and its stale-button
   // check needs rows core.mjs cannot read for itself.
-  hub_whatsnew: (a) => runWhatsNew({ ...a, queues: queueSummaryForBrief({ root: teamRoot() }),
-    session: SERVE_MODE === 'http' ? null : sessionId(), transport: SERVE_MODE }),
+  hub_whatsnew: (a) => runHeavy('whatsnew', { ...a, root: teamRoot(),
+    session: SERVE_MODE === 'http' ? null : sessionId(), transport: SERVE_MODE }, { hub: HUB, transport: SERVE_MODE }),
   hub_inbox: runInbox, hub_trajectory: runTrajectory,
   // root: teamRoot() is captured HERE, synchronously, at call time — a plain string value,
   // not a live reference — so it stays correct even if a later concurrent request
