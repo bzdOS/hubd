@@ -6,6 +6,29 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A slow node's commits reach the mesh.** Two fast nodes pushing every 20 seconds won every push
+  race against a node whose fetch, merge and push took longer than that: it lost all its tries run
+  after run and sent nothing for three hours. Each push now also puts the same commit on
+  `refs/nodes/<node>`, which only that node writes and so never loses a race; every node fetches
+  `refs/nodes/*` and merges what is not in the branch yet. A node that lost all its tries says
+  where its commits went and exits 0.
+- **A queue refused as full says where it waits.** A send to a broadcast role was refused with "50
+  unread" while `hub queue list --pending` showed none (pending is per reader there) and the reader
+  looked alive: one node's file had stood unread for a day. The refusal now names the file and the
+  time of its oldest unread block; `hub queue status` shows that count for a broadcast role, and
+  `queue list --pending` without `--as` says why it lists nothing and what lies past every reader.
+- **mesh-sync uses the node's own ssh.** It exported its own `GIT_SSH_COMMAND` on every run, over a
+  repo's `core.sshCommand` and the timer's environment; a node whose repo turned the multiplexer off
+  synced through the user's shared ControlMaster anyway and was cut off for an hour and a half when
+  that master wedged. A transport already set is now used as it is; without one, the default has no
+  multiplexer (`ControlMaster=no`, `ControlPath=none`) and `ServerAliveInterval`, so a dead channel
+  ends. On a system without `timeout` (macOS), git's network steps are bounded through perl.
+- **mesh-sync sees a branch that went back in time.** A crash repair moved a broken loose ref for
+  `main` aside; the branch then read what packed-refs said, a commit three months old, and the repair
+  kept it as "whole". The node refused every run on files long gone from the mesh until it was
+  repaired by hand. A branch that is an ancestor of origin's and lacks this node's own commits there
+  is now damage, and a repair that moved the branch's own ref never keeps what is left: the branch
+  goes to origin's, other nodes' files take origin's version, this node's own files stay.
 - **A block is leased to the session that took it.** The cursor moved when a block was read, so a
   turn that died before handling it took the block along, and the queue read healthy; one head lost
   four orders in a day. A block's "delivered" line now names the session that took it (the MCP

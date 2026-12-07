@@ -178,6 +178,8 @@ Violating these means it is not this product.
   `queue.exempt`: one whose reader reads the file itself. A role of rank `fleet` is
   never refused, so an escalation always goes, and a refused send exits 4 with
   `Error [queue-full]` and leaves a `queue-full` line in the sender's project journal.
+  The refusal names the file the unread messages wait in and the time of the oldest;
+  for a broadcast role, `hub queue status` shows the same count (0.9.92).
 - **An id names one message** (0.9.54). A queue block's id was a number counted per
   file, so one hub held "id 39" in twelve headers across four roles' queues, and an ack
   or an answer that named it named any of them. It is `<node>-<N>` (`pine-12`) now,

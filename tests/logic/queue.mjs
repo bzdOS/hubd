@@ -1016,6 +1016,12 @@ const AK = mktmp();
   const e51 = send('dq', 'order 51');
   ok(/^queue full: dq already holds 50 unread message\(s\)/.test(e51) && /HUBD_QUEUE_MAX_MSGS/.test(e51) && /hub queue status dq/.test(e51),
     'depth: the 51st unread message is refused, and the error names the limit and where to look');
+  {
+    const u = queueLib.unreadLoad('dq', { root: D });
+    ok(/They wait 50 in dq\.cedar\.queue\.md, unread since \d{4}-\d\d-\d\d \d\d:\d\d: no reader there/.test(e51) &&
+      u.files.length === 1 && u.files[0].file === 'dq.cedar.queue.md' && u.files[0].msgs === 50,
+      'depth: the refusal says which file the unread load waits in, and since when');
+  }
   ok(blocks('dq.cedar.queue.md') === 50, 'depth: and nothing was appended');
   await queueLib.queueWait('dq', { root: D, timeout: 0 });
   fs.rmSync(path.join(D, 'queues', 'dq.cedar.acks'));   // the read position alone has to say it
@@ -1269,6 +1275,16 @@ const AK = mktmp();
     'queue list: a broadcast block is pending per reader, --as names it, and without it nobody\'s');
   ok(queueLib.queueList(['lv', 'lb'], { root: L }).length === 6, 'queue list: several roles in one call');
   const env = { HUBD_QUEUE_DIR: L, HUBD_TEAM_DIR: L };
+  {
+    // Without --as nothing of a broadcast role is pending, which read as "nothing waits" while a
+    // send to it was refused as full: the CLI says so, with what lies past every reader.
+    const n = cli(['queue', 'list', 'lb', '--pending'], { env, cwd: L });
+    ok(n.code === 0 && /0 block\(s\)/.test(n.stdout) && /note: lb is a broadcast role.*--as <subscriber>.*Past every reader: 1 message\(s\) — 1 in lb\.\w[\w-]*\.queue\.md, unread since/s.test(n.stdout),
+      `queue list --pending: a broadcast role without --as says pending is per reader, and what lies past every reader (${n.stdout.slice(-200)})`);
+    const st = cli(['queue', 'status', 'lb'], { env, cwd: L });
+    ok(/unread past every reader \(what a send is refused on\): 1 message\(s\)/.test(st.stdout),
+      `queue status: a broadcast role shows the count a send is refused on (${st.stdout.slice(0, 300)})`);
+  }
   const c = cli(['queue', 'list', 'lb', '--as', 'r1', '--pending'], { env, cwd: L });
   ok(c.code === 0 && /^## \S+ \S+ · from head-l · id cedar-\d+   \[lb\.cedar, pending\]\nnews two\n/m.test(c.stdout) && !/news one/.test(c.stdout) &&
     /1 block\(s\), 1 pending; listed, not read/.test(c.stdout), `queue list: the CLI prints the header, where and whether pending (${c.stdout.slice(0, 120)})`);

@@ -219,6 +219,8 @@ so with a `mesh-sync: healed` line and a `note` in the node's journal:
 - a log that lost lines here (an old copy put back, a node back from a crash) becomes HEAD's lines
   followed by whatever this tree added after the part the two share; the tree's copy is kept in
   `.git/hubd-heal/<time>/`;
+- a branch that went back in time (its loose ref lost in a crash, so it reads an old packed-refs
+  entry) goes to origin's; other nodes' files take origin's version, this node's own stay;
 - a role that wrote between the sync's commit and its merge: the write is committed and the merge
   tried again, in the same run.
 

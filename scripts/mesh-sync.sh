@@ -56,6 +56,8 @@
 #     a conflict kept that from the push. So the broken objects and refs move to a quarantine in
 #     .git, the branch goes to origin's, every file not this node's takes origin's version, and
 #     this node's own files stay. Without an origin there is nothing to repair from: exit 6.
+#     A branch that WENT BACK is the same damage: its loose ref gone, it reads packed-refs, months
+#     old, and that commit is whole. Seen by this node's own commits on origin missing from it.
 #   * ANOTHER NODE'S LINES ARE NOT REMOVED HERE (exit 4). journal.<node>.jsonl, a queue shard and
 #     its acks grow and are written by their node; a line gone from one of another node's is a
 #     tree older than HEAD, whatever the cause. A line found in an archive of the same file is
@@ -93,6 +95,11 @@
 #     systemd's log. So that failure, and only that one, goes back to the fetch, up to
 #     HUBD_SYNC_PUSH_TRIES times in all (default 3). Any other push failure is not retried: an
 #     unreachable peer would only be waited on again.
+#   * A SLOW NODE STILL GETS ITS COMMITS OUT. With two fast nodes pushing every 20 seconds, a node
+#     whose fetch-merge-push takes longer than that lost every race: one sent nothing for three
+#     hours. So each push also puts the same commit on refs/nodes/<node>, which only that node
+#     writes and which therefore never loses a race; every node fetches refs/nodes/* and merges
+#     what is not in the branch yet. A node that lost all its tries says so and exits 0.
 #   * BOUND THE NETWORK STEPS. Unattended on a timer, a git that blocks forever leaves a
 #     process nothing will clean up and no line in the log to say so. BatchMode and
 #     ConnectTimeout cover ssh, not git. HUBD_SYNC_TIMEOUT (default 300s) caps fetch and
@@ -118,28 +125,40 @@
 # there (no agent). launchd/systemd user services inherit one; cron does not.
 set -u
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:$PATH"
-export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10"
 export LC_ALL=C   # the case below reads git's messages; a translated one fell through to "merge failed"
 # No gc inside the commit, fetch and merge (git 2.31+ reads this); step 3 packs, once.
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
 
 # Bound the network steps. This runs unattended on a timer, and a git that blocks forever -- a
 # wedged fetch, an unresponsive peer, a filesystem that stops answering -- leaves a process nothing
-# will ever clean up and no line in the log to say so. BatchMode and ConnectTimeout above cover
+# will ever clean up and no line in the log to say so. The ssh options below cover
 # ssh; they do not cover git itself. A run that hits the cap exits non-zero and the next one
 # retries, which is the same contract as a failed push.
 #
 # `timeout` is in FreeBSD base and GNU coreutils, but not everywhere: without it, no wrapper. That
 # is the old behaviour, so a host that lacks it is no worse off than before.
+# macOS has no `timeout`, and a push there hung on a dead channel for over 14 minutes, holding the
+# timer's next run: perl's alarm does the same, and perl is in macOS base.
+GIT_MAX="${HUBD_SYNC_TIMEOUT:-300}"
 if command -v timeout >/dev/null 2>&1; then
-  GIT_MAX="${HUBD_SYNC_TIMEOUT:-300}"
   g() { timeout "$GIT_MAX" git "$@"; }
+elif command -v perl >/dev/null 2>&1; then
+  g() { perl -e 'alarm shift; exec @ARGV or exit 127' "$GIT_MAX" git "$@"; }
 else
   g() { git "$@"; }
 fi
 
 DIR="${HUBD_DIR:-$HOME/.hubd}"
 cd "$DIR" 2>/dev/null || { echo "mesh-sync: missing $DIR" >&2; exit 1; }
+# THE NODE'S OWN SSH, IF IT HAS ONE. A transport set for this hub (GIT_SSH_COMMAND in the timer's
+# environment, core.sshCommand in the repo) is used as it is: this line used to overwrite both, and
+# a node whose repo said ControlPath=none to escape a wedged multiplexer synced through the user's
+# shared ControlMaster anyway, cut off for an hour and a half until the master was killed by hand.
+# Without one, a connection of its own: no multiplexer (a wedged master is renewed by every run and
+# never dies), and ServerAlive, so a dead channel ends instead of holding a push forever.
+if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "$(git config --get core.sshCommand 2>/dev/null)" ]; then
+  export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+fi
 # FROZEN before anything else, including the repo check: a freeze means "do nothing to this
 # directory", and that answer does not depend on how the directory is configured.
 if [ -f "$DIR/.mesh-freeze" ]; then
@@ -237,6 +256,22 @@ if has_branch && ! git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; th
   DAMAGE="${DAMAGE:+$DAMAGE, }$BR names no readable commit"
 fi
 git ls-files >/dev/null 2>&1 || DAMAGE="${DAMAGE:+$DAMAGE, }an index git cannot read"
+# A branch that went back in time. This node's own commits are made here first, so one that origin
+# holds and this branch does not is a branch that lost them: a loose ref gone (a crash, an fsck, a
+# repair that moved a broken one away) leaves the branch on what packed-refs says, months old, and
+# git reads that as a whole commit. Measured: a node fell back to September this way, refused every
+# run on files long gone from the mesh, and an earlier repair even kept that branch as "whole".
+# Only when the branch is an ancestor of origin's: two clones under one name diverge, they do not
+# fall behind.
+BACK=""
+if git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1 &&
+   git rev-parse -q --verify "refs/remotes/origin/$BR^{commit}" >/dev/null 2>&1 &&
+   [ "$(git rev-parse HEAD)" != "$(git rev-parse "refs/remotes/origin/$BR")" ] &&
+   git merge-base --is-ancestor HEAD "refs/remotes/origin/$BR" 2>/dev/null &&
+   [ -n "$(git rev-list -1 --author="<hubd-mesh@$NODE>" "refs/remotes/origin/$BR" --not HEAD 2>/dev/null)" ]; then
+  BACK=1
+  DAMAGE="${DAMAGE:+$DAMAGE, }$BR went back to $(git log -1 --format='%h of %cs' HEAD), behind this node's own commits on origin"
+fi
 
 # The tree after a crash is the tree from before it: syncing it over a fresh branch rolls back every
 # line the other nodes wrote meanwhile. So each file of another node, and each file of no node,
@@ -269,7 +304,12 @@ if [ -n "$DAMAGE" ]; then
     git rev-parse -q --verify "$r^{commit}" >/dev/null 2>&1 && continue
     echo "$r $(cat ".git/$r" 2>/dev/null || git rev-parse -q "$r" 2>/dev/null)" >> "$Q/bad-refs.txt"
     git update-ref --no-deref -d "$r" 2>/dev/null || { mkdir -p "$Q/.git/${r%/*}"; mv ".git/$r" "$Q/.git/$r"; }
+    # the branch's own ref gone: what it reads now (packed-refs) is older than what it was
+    [ "$r" != "refs/heads/$BR" ] || BACK=1
   done
+  # remembered across a repair that stops halfway
+  [ -z "$BACK" ] || : > "$Q/branch-back"
+  [ ! -e "$Q/branch-back" ] || BACK=1
   # Reflogs name the lost commits too, and git gc stops on them.
   [ ! -d .git/logs ] || mv .git/logs "$Q/logs"
   git ls-files >/dev/null 2>&1 || mv .git/index "$Q/index-unreadable"
@@ -279,7 +319,7 @@ if [ -n "$DAMAGE" ]; then
       echo "mesh-sync: fetch failed on $BR (output above), so the repair stops halfway; the next run goes on" >&2
       share_perms; exit 2
     fi
-    if head_whole FETCH_HEAD; then
+    if [ -z "$BACK" ] && head_whole FETCH_HEAD; then
       [ -e .git/index ] || git reset -q
       echo "mesh-sync: repaired: $BR was whole, and stays" >&2
     else
@@ -451,14 +491,22 @@ fi
 # 2. exchange with upstream, if one is configured (the always-on hub has none)
 if git remote | grep -qx origin; then
   TRIES="${HUBD_SYNC_PUSH_TRIES:-3}"; TRY=1
+  NODE_REF="refs/nodes/$NODE"; git check-ref-format "$NODE_REF" 2>/dev/null || NODE_REF=""
   while :; do
     HEAD_BEFORE="$(git rev-parse HEAD 2>/dev/null)"
-    if ! FETCH_OUT="$(g fetch -q origin "$BR" 2>&1)"; then
+    # The branch first, so FETCH_HEAD's first line, the one merged below, is it; then every node's
+    # own ref (see the push), into refs/hubd-nodes/, to carry the commits of a node that lost the race.
+    if ! FETCH_OUT="$(g fetch -q origin "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)"; then
       [ -n "$FETCH_OUT" ] && printf '%s\n' "$FETCH_OUT" >&2
       echo "mesh-sync: fetch failed on $BR (output above) — nothing was merged." >&2
       SYNC_WHY="fetch failed: $(printf '%s' "$FETCH_OUT" | tail -1 | cut -c1-120)"
       share_perms; exit 2
     fi
+    # git writes every fetched ref with a destination into FETCH_HEAD as one to merge, and a merge
+    # of FETCH_HEAD would then be an octopus of the branch and every node's ref. Only the branch is
+    # merged here, so only its line stays; the node refs are merged one by one below.
+    FH="$(git rev-parse --git-path FETCH_HEAD)"
+    { head -1 "$FH" > "$FH.hubd" && mv -f "$FH.hubd" "$FH"; } 2>/dev/null
     # The trial merge, outside the working tree: exit 0 clean, 1 conflicted. Anything else is a git
     # without --write-tree (before 2.38), which merges in place below as it always did.
     MT_OUT="$(git merge-tree --write-tree --name-only HEAD FETCH_HEAD 2>&1)"; MT=$?
@@ -509,8 +557,25 @@ if git remote | grep -qx origin; then
           exit 2 ;;
       esac
     fi
+    # Another node's commits that never made it into the branch: it lost every push race (a slow
+    # link loses each one while the fast nodes push every few seconds) and left them on its own ref.
+    # Merged here, they go out with this node's push. A conflict is left to that node, whose own
+    # merge stops on it and says so.
+    for n in $(git for-each-ref --format='%(refname)' refs/hubd-nodes/ 2>/dev/null); do
+      [ "$n" != "refs/hubd-nodes/$NODE" ] || continue
+      git merge-base --is-ancestor "$n" HEAD 2>/dev/null && continue
+      git merge-tree --write-tree --name-only HEAD "$n" >/dev/null 2>&1
+      [ $? -ne 1 ] || { echo "mesh-sync: ${n#refs/hubd-nodes/} left commits that conflict with $BR here; not carried" >&2; continue; }
+      git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" merge --no-edit -q \
+        -m "mesh-sync: $NODE carries ${n#refs/hubd-nodes/}" "$n" >/dev/null 2>&1 && continue
+      git merge --abort 2>/dev/null
+      echo "mesh-sync: could not merge the commits ${n#refs/hubd-nodes/} left; not carried" >&2
+    done
     [ "$HEAD_BEFORE" = "$(git rev-parse HEAD 2>/dev/null)" ] || share_perms
-    PUSH_OUT="$(g push -q origin "$BR" 2>&1)" && break
+    # The branch, and the same commit onto this node's own ref, which only this node writes: that
+    # one cannot lose a race, so a node that loses the branch every time still gets its commits out,
+    # and the next peer to sync merges them (above).
+    PUSH_OUT="$(g push -q --porcelain origin "refs/heads/$BR:refs/heads/$BR" ${NODE_REF:+"+refs/heads/$BR:$NODE_REF"} 2>&1)" && break
     # Another node's push landed after our fetch: fetch it and try again, a bounded number of times.
     case "$PUSH_OUT" in
       *"fetch first"*|*"non-fast-forward"*|*"cannot lock ref"*|*"failed to update ref"*)
@@ -518,6 +583,11 @@ if git remote | grep -qx origin; then
           TRY=$((TRY + 1))
           echo "mesh-sync: another node pushed first — fetching again (try $TRY of $TRIES)"
           continue
+        fi
+        if [ -n "$NODE_REF" ] && ! printf '%s\n' "$PUSH_OUT" | grep -q "^!	[^	]*:$NODE_REF	"; then
+          printf '%s\n' "$PUSH_OUT" | grep '^!' >&2   # git's word for the last refusal
+          echo "mesh-sync: other nodes pushed first on every try ($TRIES); this node's commits went out on $NODE_REF, and the next peer to sync carries them into $BR"
+          break
         fi ;;
     esac
     [ -n "$PUSH_OUT" ] && printf '%s\n' "$PUSH_OUT" >&2

@@ -39,7 +39,7 @@ import { selfUpdate, selfUpdateTrunk } from './lib/selfupdate.mjs';
 import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
-import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward } from './lib/queue.mjs';
+import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -2353,6 +2353,12 @@ command('queue', () => {
         console.log(`    ${f.node || '(legacy, no node)'}: ${f.total} total` +
           (r.fanout ? '' : `, ${f.delivered} delivered, ${f.pending} pending` + readAt(f)));
       }
+      // A broadcast role has no shared position, but a send to it is still refused on one count:
+      // what lies past every reader. Said here, so the refusal and this view tell one story.
+      if (r.fanout) {
+        let u = null; try { u = unreadLoad(r.role, { root: resolveQueueRoot() }); } catch {}
+        if (u && u.msgs) console.log(`  unread past every reader (what a send is refused on): ${u.msgs} message(s), ${u.bytes} bytes — ${unreadWhere(u, 4)}`);
+      }
       for (const rd of r.readers)
         console.log(`    reader ${rd.subscriber}${rd.on.length ? ' (on ' + rd.on.join(', ') + ')' : ''}: ${rd.delivered} delivered` +
           (rd.behind ? `, ${rd.behind} behind` : ''));
@@ -2380,6 +2386,16 @@ command('queue', () => {
     }
     const pend = blocks.filter(b => b.pending === true).length;
     console.log(`${blocks.length} block(s)${blocks.some(b => b.pending !== null) ? `, ${pend} pending` : ''}; listed, not read: no cursor or mark moved.`);
+    // "--pending: 0 blocks" for a broadcast role read as "nothing waits" while a send to it was
+    // refused as full: pending is per reader there, and without --as no block is anybody's.
+    if (args.includes('--pending') && !as) {
+      let fan = []; try { fan = roles.filter(rl => subscriberRoles(resolveQueueRoot()).includes(rl)); } catch {}
+      for (const rl of fan) {
+        let u = null; try { u = unreadLoad(rl, { root: resolveQueueRoot() }); } catch {}
+        console.log(`note: ${rl} is a broadcast role, so a block is pending only for a reader: name one with --as <subscriber>. ` +
+          (u && u.msgs ? `Past every reader: ${u.msgs} message(s) — ${unreadWhere(u, 4)}.` : 'Past every reader: none.'));
+      }
+    }
     done(0);
   } else if (sub === 'resolve') {
     /* Queue files are append-only by contract but have no union merge, so two sides that both

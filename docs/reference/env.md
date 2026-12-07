@@ -68,7 +68,7 @@ Every variable hubd reads, from the code the package ships. Set them in the envi
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `HUBD_SYNC_TIMEOUT` | `300` | Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`. |
-| `HUBD_SYNC_PUSH_TRIES` | `3` | Pushes a run makes in all when another node's push wins the race; each one fetches and merges first. |
+| `HUBD_SYNC_PUSH_TRIES` | `3` | Pushes a run makes in all when another node's push wins the race; each one fetches and merges first. Every push also updates `refs/nodes/<node>`, so commits of a run that lost all its tries reach the branch through the next node to sync. |
 | `HUBD_SYNC_BEAT_MIN` | `10` | Minutes between rewrites of this node's beat, `mesh/<node>.beat`, which the sync carries to its peers. |
 | `HUBD_SYNC_PEER_QUIET_MIN` | `30` | Minutes a peer's beat may age before this node writes "node X has not synced" to its own journal, once, as broken. |
 | `HUBD_SYNC_ALARM_AFTER` | `5` | Failed runs in a row after which a run says STUCK and runs `HUBD_SYNC_ALARM_CMD`; again every 60th. |

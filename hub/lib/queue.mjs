@@ -762,6 +762,7 @@ export function unreadLoad(role, { root } = {}) {
   }
   const cursor = (p) => (fs.existsSync(p) ? readCursor(p).off : null);
   let msgs = 0, bytes = 0;
+  const where = [];
   for (const f of files) {
     const full = path.join(qdir, f);
     let size = 0; try { size = fs.statSync(full).size; } catch { continue; }
@@ -773,13 +774,23 @@ export function unreadLoad(role, { root } = {}) {
     const heads = [...tail.matchAll(BLOCK_RE)];
     let last = -1;
     heads.forEach((m, i) => { if (m[3] && handed.has(idOf(m[3]))) last = i; });
+    const w = { file: f, msgs: 0, bytes: 0, since: heads[last + 1]?.[1] ?? null };
     heads.forEach((m, i) => {
       if (i <= last) return;
-      msgs++;
-      bytes += Buffer.byteLength(tail.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : tail.length), 'utf8');
+      const b = Buffer.byteLength(tail.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : tail.length), 'utf8');
+      msgs++; bytes += b; w.msgs++; w.bytes += b;
     });
+    if (w.msgs) where.push(w);
   }
-  return { msgs, bytes };
+  // `files`: where it waits, fullest first, each with the time of its oldest unread block. A refusal
+  // that only gave the total sent the sender to a reader that looked alive, and to a list that
+  // showed nothing pending, while one node's file had stood unread for a day.
+  return { msgs, bytes, files: where.sort((a, b) => b.msgs - a.msgs) };
+}
+
+/** "53 in r.cedar.queue.md, unread since 2026-12-04 16:19; 2 in ..." — where an unread load waits. */
+export function unreadWhere(u, n = 2) {
+  return (u.files || []).slice(0, n).map(w => `${w.msgs} in ${w.file}${w.since ? `, unread since ${w.since}` : ''}`).join('; ');
 }
 
 /* The roles whose unread load has reached `ratio` of either limit, counted the way a send counts
@@ -830,8 +841,9 @@ function assertRoom(role, root, add, sender) {
   const u = unreadLoad(role, { root });
   if ((lim.msgs && u.msgs + 1 > lim.msgs) || (lim.bytes && u.bytes + add > lim.bytes)) {
     const e = new Error(`queue full: ${role} already holds ${u.msgs} unread message(s), ${u.bytes} bytes; the limit is ` +
-      `${lim.msgs || 'no'} messages / ${lim.bytes || 'no'} bytes (HUBD_QUEUE_MAX_MSGS / HUBD_QUEUE_MAX_BYTES, or queue in <hub>/limits.json). Its reader is ` +
-      `behind or stopped, and more messages only bury the first ones: check it (hub queue status ${role}) before sending again. ` +
+      `${lim.msgs || 'no'} messages / ${lim.bytes || 'no'} bytes (HUBD_QUEUE_MAX_MSGS / HUBD_QUEUE_MAX_BYTES, or queue in <hub>/limits.json). ` +
+      (u.files?.length ? `They wait ${unreadWhere(u)}: no reader there has read or acked past them. ` : '') +
+      `Its reader is behind or stopped, and more messages only bury the first ones: check it (hub queue status ${role}) before sending again. ` +
       'An escalation goes to a role of rank fleet, which is never refused.');
     e.code = 'queue-full';
     e.unread = u;

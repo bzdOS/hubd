@@ -401,9 +401,11 @@ for hook in pre-push post-merge; do
     *) why='fetch first'; what='the branch moved after the fetch';; esac
   # One push a run, as before: the hook does make the race it is meant to, in git's words.
   racer "o$hook" $hook
-  HUBD_SYNC_PUSH_TRIES=1 HUBD_DIR="$TMP/o$hook" sh "$SCRIPT" >"$TMP/out-o$hook" 2>&1; rc=$?
-  ok "$([ $rc -eq 3 ] && grep -qE "$why" "$TMP/out-o$hook" && ! grep -q 'fetching again' "$TMP/out-o$hook" && echo 1 || echo 0)" \
-    "push race ($hook): HUBD_SYNC_PUSH_TRIES=1 is the old run - git says '$why', exit 3 (got $rc)"
+  HUBD_SYNC_PUSH_TRIES=1 HUBD_NODE="o$hook" HUBD_DIR="$TMP/o$hook" sh "$SCRIPT" >"$TMP/out-o$hook" 2>&1; rc=$?
+  ok "$([ $rc -eq 0 ] && grep -qE "$why" "$TMP/out-o$hook" && ! grep -q 'fetching again' "$TMP/out-o$hook" &&
+        grep -q "went out on refs/nodes/o$hook" "$TMP/out-o$hook" &&
+        git -C "$TMP/origin6" show "refs/nodes/o$hook:journal.o$hook.jsonl" 2>/dev/null | grep -q "from o$hook" && echo 1 || echo 0)" \
+    "push race ($hook): HUBD_SYNC_PUSH_TRIES=1 - git says '$why', and the commit went out on the node's own ref (got $rc)"
   racer "n$hook" $hook
   HUBD_DIR="$TMP/n$hook" sh "$SCRIPT" >"$TMP/out-n$hook" 2>&1; rc=$?
   ok "$([ $rc -eq 0 ] && [ "$(landed "n$hook")" = 1 ] && grep -q 'another node pushed first' "$TMP/out-n$hook" && echo 1 || echo 0)" \
@@ -412,10 +414,44 @@ for hook in pre-push post-merge; do
 done
 # A race lost every time: three tries in all, then the failed push it always was, git's words kept.
 racer ra pre-push
-RACES=99 HUBD_DIR="$TMP/ra" sh "$SCRIPT" >"$TMP/out13" 2>&1; rc=$?
+RACES=99 HUBD_NODE=ra HUBD_DIR="$TMP/ra" sh "$SCRIPT" >"$TMP/out13" 2>&1; rc=$?
 tries=$(grep -c 'fetching again' "$TMP/out13")
-ok "$([ $rc -eq 3 ] && [ "$tries" = 2 ] && grep -q 'push failed' "$TMP/out13" && grep -q 'rejected' "$TMP/out13" && echo 1 || echo 0)" \
-  "push race: lost every time, it stops after 3 tries and exits 3 with git's reason (got $rc, $tries retries)"
+ok "$([ $rc -eq 0 ] && [ "$tries" = 2 ] && grep -q 'pushed first on every try (3)' "$TMP/out13" && grep -q 'rejected' "$TMP/out13" &&
+      git -C "$TMP/origin6" show refs/nodes/ra:journal.ra.jsonl 2>/dev/null | grep -q 'from ra' && echo 1 || echo 0)" \
+  "push race: lost every time, it stops after 3 tries, keeps git's reason, and its commit is on refs/nodes/ra (got $rc, $tries retries)"
+# The next node to sync carries it into the branch.
+git clone -q "$TMP/origin6" "$TMP/carrier"
+HUBD_NODE=carrier HUBD_DIR="$TMP/carrier" sh "$SCRIPT" >"$TMP/out13c" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && git -C "$TMP/origin6" show main:journal.ra.jsonl 2>/dev/null | grep -q 'from ra' &&
+      git -C "$TMP/origin6" log -1 --format=%s main | grep -q 'carries ra' && echo 1 || echo 0)" \
+  "push race: the next node to sync merges what the loser left on its ref and pushes it into the branch (got $rc)"
+
+# ── a slow node among fast ones ───────────────────────────────────────────────
+# Two fast nodes push every 2 s; every connection the third makes to the mirror waits 3 s first, so
+# the mirror always moves between its fetch and its push and it loses every race: before refs/nodes
+# it sent nothing at all. Ten of its runs: every one of its lines in the branch.
+mkhub "$TMP/origin9"; git -C "$TMP/origin9" config receive.denyCurrentBranch ignore
+for n in fa fb slow; do git clone -q "$TMP/origin9" "$TMP/$n"; done
+printf '#!/bin/sh\nsleep 3\nfor a; do last=$a; done\nexec sh -c "$last"\n' > "$TMP/slowssh"; chmod +x "$TMP/slowssh"
+git -C "$TMP/slow" remote set-url origin "ssh://slowhost$TMP/origin9"
+git -C "$TMP/slow" config core.sshCommand "$TMP/slowssh"
+# A fast node's push, as git does it: a full run of the script here takes longer than a real one on
+# a fast link, and would leave the mirror still for longer than the slow node's window.
+fast() { i=0; while [ ! -e "$TMP/stop9" ]; do i=$((i + 1))
+    printf '{"ts":"2026-12-06 10:00","kind":"note","text":"%s %s"}\n' "$1" "$i" >> "$TMP/$1/journal.$1.jsonl"
+    git -C "$TMP/$1" add -A && git -C "$TMP/$1" -c user.name=$1 -c user.email=$1@t commit -q -m "$1 $i" >/dev/null 2>&1
+    git -C "$TMP/$1" -c user.name=$1 -c user.email=$1@t pull -q --no-rebase --no-edit origin main >/dev/null 2>&1
+    git -C "$TMP/$1" push -q origin main >/dev/null 2>&1; sleep 2; done; }
+rm -f "$TMP/stop9"; fast fa & FA=$!; fast fb & FB=$!
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  printf '{"ts":"2026-12-06 10:00","kind":"note","text":"slow %s"}\n' "$i" >> "$TMP/slow/journal.slow.jsonl"
+  HUBD_SYNC_PUSH_TRIES=1 HUBD_NODE=slow HUBD_DIR="$TMP/slow" sh "$SCRIPT" >>"$TMP/out9" 2>&1
+done
+: > "$TMP/stop9"; wait $FA $FB
+HUBD_NODE=fa HUBD_DIR="$TMP/fa" sh "$SCRIPT" >/dev/null 2>&1   # one last run of a fast node, as the timer would
+got=$(git -C "$TMP/origin9" show main:journal.slow.jsonl 2>/dev/null | grep -c '"slow [0-9]*"')
+lost=$(grep -c 'pushed first' "$TMP/out9")
+ok "$([ "$got" = 10 ] && echo 1 || echo 0)" "slow node: all 10 of its runs reach the branch among two fast nodes (got $got, races lost: $lost)"
 
 # ── a node that died mid-commit ───────────────────────────────────────────────
 # One node's kernel panicked inside a commit: empty object files, the branch naming an empty one,
@@ -604,6 +640,50 @@ mkdir -p "$TMP/fir/projects/history"; printf 'one\ntwo\n' > "$TMP/fir/projects/h
 printf 'one\n' > "$TMP/fir/projects/history/app.md"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out45" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && grep -q 'healed - projects/history/app.md' "$TMP/out45" && [ "$(git -C "$TMP/fir" show HEAD:projects/history/app.md)" = "$(printf 'one\ntwo')" ] && echo 1 || echo 0)" "history: a card history that lost lines is healed, both lines kept (got $rc)"
+
+# A branch that went back in time: its loose ref gone, packed-refs names a months-old commit, the
+# tree is today's. The run must not keep that branch: it goes to origin's, other nodes' files take
+# origin's version, this node's own new lines stay.
+back_case() {   # back_case <node> <how: gone|broken>
+  git clone -q "$TMP/origin7" "$TMP/$1"
+  HUBD_NODE=$1 HUBD_DIR="$TMP/$1" sh "$SCRIPT" >/dev/null 2>&1
+  git -C "$TMP/$1" pack-refs --all                       # packed-refs: main at this early commit
+  for i in 1 2 3; do printf '{"ts":"2026-10-07 0%s:00","kind":"note","text":"own %s"}\n' "$i" "$i" >> "$TMP/$1/journal.$1.jsonl"; HUBD_NODE=$1 HUBD_DIR="$TMP/$1" sh "$SCRIPT" >/dev/null 2>&1; done
+  git -C "$TMP/$1" fetch -q origin main                  # what the last run saw of origin
+  printf '{"ts":"2026-10-07 05:00","kind":"note","text":"own, not yet synced"}\n' >> "$TMP/$1/journal.$1.jsonl"
+  if [ "$2" = gone ]; then rm -f "$TMP/$1/.git/refs/heads/main"; else printf '%040d\n' 7 > "$TMP/$1/.git/refs/heads/main"; fi
+}
+for how in gone broken; do
+  n="back$how"; back_case "$n" "$how"
+  old="$(git -C "$TMP/$n" rev-parse -q HEAD 2>/dev/null)"
+  HUBD_NODE=$n HUBD_DIR="$TMP/$n" sh "$SCRIPT" >"$TMP/out47$how" 2>&1; rc=$?
+  ok "$([ $rc -eq 0 ] && grep -q "repaired: main set to origin's" "$TMP/out47$how" && ! grep -q 'was whole, and stays' "$TMP/out47$how" && echo 1 || echo 0)" \
+    "branch back ($how ref): the run does not keep the old branch, it goes to origin's (got $rc)"
+  ok "$(git -C "$TMP/$n" show HEAD:journal.$n.jsonl | grep -q 'own 3' && git -C "$TMP/$n" show HEAD:journal.$n.jsonl | grep -q 'own, not yet synced' && echo 1 || echo 0)" \
+    "branch back ($how ref): this node's pushed lines and its new one are all there"
+  ok "$([ "$(git -C "$TMP/origin7" show main:journal.elm.jsonl | wc -l)" -le "$(git -C "$TMP/$n" show HEAD:journal.elm.jsonl | wc -l)" ] && echo 1 || echo 0)" \
+    "branch back ($how ref): another node's journal lost no line"
+done
+[ -n "$(grep -l 'went back to' "$TMP"/out47gone)" ] && ok 1 "branch back: the gone ref is named as such" || ok 0 "branch back: the gone ref is named as such"
+
+# The node's own ssh transport is used as it is; without one, a connection with no multiplexer.
+mkhub "$TMP/sshorigin"; git -C "$TMP/sshorigin" config receive.denyCurrentBranch ignore
+git clone -q "$TMP/sshorigin" "$TMP/sshnode"
+git -C "$TMP/sshnode" remote set-url origin "ssh://fakehost$TMP/sshorigin"
+# a fake ssh: writes its argv, then runs the remote git command here
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/ssh-argv"\nfor a; do last=$a; done\nexec sh -c "$last"\n' "$TMP" > "$TMP/fakessh"; chmod +x "$TMP/fakessh"
+git -C "$TMP/sshnode" config core.sshCommand "$TMP/fakessh -o FromRepo=yes"
+printf '{"ts":"2026-10-08 10:00","kind":"note","text":"over ssh"}\n' >> "$TMP/sshnode/journal.sshnode.jsonl"
+HUBD_NODE=sshnode HUBD_DIR="$TMP/sshnode" sh "$SCRIPT" >"$TMP/out48" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'FromRepo=yes' "$TMP/ssh-argv" && git -C "$TMP/sshorigin" show main:journal.sshnode.jsonl | grep -q 'over ssh' && echo 1 || echo 0)" \
+  "ssh: the repo's core.sshCommand is the one called, and the sync goes through it (got $rc)"
+git -C "$TMP/sshnode" config --unset core.sshCommand
+: > "$TMP/ssh-argv"
+GIT_TRACE="$TMP/trace48" HUBD_SYNC_TIMEOUT=20 HUBD_NODE=sshnode HUBD_DIR="$TMP/sshnode" sh "$SCRIPT" >/dev/null 2>&1
+ok "$(grep 'fakehost' "$TMP/trace48" | grep -q 'ControlPath=none' && grep 'fakehost' "$TMP/trace48" | grep -q 'ServerAliveInterval' && echo 1 || echo 0)" \
+  "ssh: without one, the default has no multiplexer and keeps the channel alive"
+GIT_SSH_COMMAND="$TMP/fakessh -o FromEnv=yes" HUBD_NODE=sshnode HUBD_DIR="$TMP/sshnode" sh "$SCRIPT" >/dev/null 2>&1
+ok "$(grep -q 'FromEnv=yes' "$TMP/ssh-argv" && echo 1 || echo 0)" "ssh: a GIT_SSH_COMMAND from the timer's environment is kept"
 
 # A role that writes between the sync's commit and its merge: git refuses the merge over that file
 # ("would be overwritten"). The run commits the late write and merges again, in the same run.

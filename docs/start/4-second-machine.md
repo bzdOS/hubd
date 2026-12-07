@@ -344,7 +344,10 @@ the sync, such as two paths that differ only by case on a case-insensitive disk;
 nothing conflicted, run `hub doctor`. `6` a git damaged by a
 crash (below) on a node with no origin to repair it from. A push that lost a race
 to another node's push is not a failure: the same run fetches, merges and pushes again,
-up to `HUBD_SYNC_PUSH_TRIES` times in all (3 by default).
+up to `HUBD_SYNC_PUSH_TRIES` times in all (3 by default). Each push also puts the
+same commit on `refs/nodes/<node>` in the shared repo, which only that node writes, so
+a slow node that loses every race still gets its commits out: the next node to sync
+merges them into the branch.
 
 **A merge in place.** mesh-sync tries each merge outside the hub first, so a
 conflicted one never reaches the folder your agents read: no conflict markers, no files
