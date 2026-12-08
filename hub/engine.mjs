@@ -170,7 +170,7 @@ const TOOLS = [
       importance: { type: 'string', enum: ['high', 'med', 'normal'] },
       text: { type: 'string', description: 'the whole new text. To add, send the old text whole with the addition after it; a text that does not continue the old one is refused unless replace is true' },
       replace: { type: 'boolean', description: 'true: the text replaces the old one, which stays on the task as previousText' },
-      force: { type: 'boolean', description: 'with status=done: close a task assigned to someone else (not its author, not its project\'s head); the ground then says so' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
+      force: { type: 'boolean', description: 'with status=done: close a task assigned to someone else (not its author, not its project\'s head), or a defect (tag defect, bug, regression, <word>-defect) whose why lacks the lines class:, sites:, refactor: <commit or branch>, guard: <test or check>; the ground then says so, and a defect bypass is journaled and listed by hub_audit' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
       cat: { type: 'string', description: 'technical | communicative | decision | chore — anything else is kept as a tag instead' },
       tags: { type: 'array', items: { type: 'string' }, description: 'free-form labels; replaces the task\'s tag list' },
       assignee: { type: 'string' }, by: { type: 'string' },

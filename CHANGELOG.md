@@ -6,6 +6,14 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A defect closes with its class fixed.** Closing a task tagged `defect`, `bug`, `regression` or
+  `<word>-defect` asks for four lines in its ground: `class:`, `sites:`, `refactor:` (a commit or
+  branch) and `guard:` (the test or check). Every close path is held to it: `hub task done`,
+  `hub_task_update`, a report's `DONE:` (`doneDefectBare`), a sweep. `force: true` / `--force`
+  goes past it with a journal line of its own; `hub audit` lists a bypass (low) and a defect closed
+  without the fields since the guard (high), and counts them in `numbers.defects`. Which task is a
+  defect is its tag: a text that reads like a bug report and has none is warned at `hub task add`
+  and listed by `hub lint` (`defect-untagged`) until tagged `defect` or `not-defect`.
 - **A running session picks up an update without a restart.** A self-update replaced the files,
   not the MCP server a session had started: a head's server ran a build from before the close guard
   for five days and closed another project's task through it. The stdio server is now a thin shell

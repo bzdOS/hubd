@@ -852,6 +852,7 @@ command('report', () => {
   }
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
   if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
+  if (r.doneDefectNote) console.error('  warning: ' + r.doneDefectNote);
   if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}`);
   if (r.undeliveredNote) console.error('  warning: ' + r.undeliveredNote);
   const onlyNote = r.note && !r.reflect && !r.decisions && !r.facts && !r.hypos && !r.comms && !r.next && !r.handoff && !r.done.length && !r.tasks.length;
@@ -925,6 +926,7 @@ command('task', () => {
     console.log(r.noop === 'already-done'
       ? `Task #${id} was already closed${r.closedAt ? ' ' + r.closedAt : ''} — nothing changed`
       : `Task #${id} closed`);
+    if (r.defectBypass) console.error(`  note: a defect closed without ${r.defectBypass.join(', ')}: journaled as a bypass, and hub audit lists it`);
     if (r.released) console.log(`  released ${r.released} claim${r.released > 1 ? 's' : ''} on it`);
     if (r.resourceHint) console.error('  note: ' + r.resourceHint);
   } else if (sub === 'list') {

@@ -38,7 +38,7 @@ REQS=$(cat <<EOF
 {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"hub_card_set","arguments":{"project":"smoke","appendLine":"a patched line","by":"smoke-suite","verbose":true}}}
 $RPT{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"hub_get","arguments":{"project":"smoke"}}}
 {"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"hub_get","arguments":{"project":"smoke","full":true}}}
-{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"hub_whatsnew","arguments":{"agent":"smoke-reader"}}}
+{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"hub_whatsnew","arguments":{"agent":"smoke-reader","since":"2020-01-01T00:00:00Z"}}}
 {"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"hub_whatsnew","arguments":{"agent":"smoke-reader-full","since":"2020-01-01T00:00:00Z","full":true}}}
 {"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"hub_task_list","arguments":{"project":"smoke"}}}
 {"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"hub_task_list","arguments":{"project":"smoke","full":true}}}

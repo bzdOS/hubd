@@ -7,6 +7,7 @@ import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingT
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
 import { signTaskEvent } from './keys.mjs';
+import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect } from './defect.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
 // materialised protocol matches the code actually running there).
@@ -1579,6 +1580,15 @@ export function runLint(a = {}) {
     }
   }
 
+  /* A task that reads like a bug report and carries no defect tag: the class guard does not hold it
+   * (task 396). A guess at its words, so a candidate, with how to say it is none. */
+  {
+    const cands = loadTasks().tasks.filter(t => t.status === 'open' && (!restrict || restrict.includes(t.project)) && looksLikeDefect(t));
+    for (const t of cands) findings.push({ id: 'defect-untagged', severity: 'low', project: t.project, task: t.id,
+      what: `#${t.id} [${t.project}] reads like a defect and has no defect tag: ${String(t.text || '').split('\n')[0].slice(0, 100)}`,
+      fix: `tag it defect if it is one (hub_task_update tags), so it closes only with its class fixed; tag it not-defect if it is not` });
+  }
+
   /* (3) A card the engine cannot check.
    *
    * The freshness checks — hub_status's digestStale, hub_brief's staleDigests, the audit's
@@ -1684,6 +1694,7 @@ export function runLint(a = {}) {
     'duplicate-project': 'Two slugs for the same project split its history and tasks between two cards — a worker was seen entering an empty loop.',
     'assignee-outside-roster': 'The role registry is the only source of role names; work assigned to any other name is nobody\'s.',
     'private-check-undeclared': 'What counts as private is data the owner declares; a check that has none passes nothing.',
+    'defect-untagged': 'A bug is fixed by fixing its class; a defect the tag does not name is one the guard cannot hold to it.',
   };
   for (const f of findings) {
     const law = lawFor(f.id, LINT_DEFAULTS[f.id] || f.id);
@@ -1713,7 +1724,10 @@ export function runLint(a = {}) {
  * A WEEKLY RUN MUST NOT PILE UP. Every finding has a stable key, stamped into the incident text
  * as [audit:<key>]; applying skips a key that is already open. Otherwise the fifth run has filed
  * the same five incidents five times and the backlog is the noise it was meant to remove. */
+const DEFECT_GUARD_SINCE = '2026-12-08T08:00:00Z';   // when the class guard reached the fleet (task 396)
 const AUDIT_DEFAULTS = {
+  'defect-closed-bare': 'A bug is fixed by generalising its class of error and refactoring: a defect closes with its class, its sites, the refactor and the guard named.',
+  'defect-bypass': 'A defect closed past the class guard is allowed and seen.',
   'gate-expired': 'A money bet whose gate date has passed without a verdict goes to background; coming back needs a DECIDE with a new date.',
   'attention-vs-mode': 'A card declares what a project IS; where the journal goes declares what it is really getting. When they disagree, one of the two is a lie.',
   'button-stale': 'A package waiting on the owner is either decided or withdrawn — an unanswered button is a decision made by default.',
@@ -1920,6 +1934,25 @@ export function runAudit(a = {}) {
     findings.push({ id: 'two-readers-one-queue', key: `two-readers-one-queue:${c.role}:${c.how}`, severity: 'high', role: c.role, ...readerConflictText(c) });
   }
 
+  /* (10) A defect closed without its class fixed (task 396). The guard refuses it from 0.9.92 on;
+   * what reaches the audit is a close by a server older than the guard, or one forced past it — the
+   * second is listed apart, low, as the visible bypass it is meant to be. Closes before the guard
+   * existed are not findings. */
+  const defectsClosed = tasks.filter(t => t.status === 'done' && t.done && isDefectTask(t) &&
+    parseTs(t.done).getTime() >= Math.max(nowMs - days * 86400000, Date.parse(a.defectSince || DEFECT_GUARD_SINCE)));
+  const defectNumbers = { closed: defectsClosed.length, bare: 0, bypassed: 0 };
+  for (const t of defectsClosed) {
+    const { missing } = defectFields(t.why);
+    if (!missing.length) continue;
+    const bypass = isDefectBypass(t.why);
+    defectNumbers[bypass ? 'bypassed' : 'bare']++;
+    findings.push({ id: bypass ? 'defect-bypass' : 'defect-closed-bare', key: `${bypass ? 'defect-bypass' : 'defect-closed-bare'}:${t.id}`,
+      severity: bypass ? 'low' : 'high', project: t.project, task: t.id,
+      what: `#${t.id} [${t.project}], a defect, closed ${t.done} without ${missing.join(', ')}${bypass ? ', by force' : ''}`,
+      fix: bypass ? 'a forced close is allowed and seen: if the class was not fixed, reopen it or file the class as its own task'
+        : 'reopen it, or file the class fix as its own task; it was closed by a hubd older than the guard: if that session still runs, it needs one restart' });
+  }
+
   // The thermometer: reported, never filed. A rate is not a violation, and dressing one up as an
   // incident is how an audit loses the reader it needs.
   const closedInWindow = tasks.filter(t => t.status === 'done' && t.done && parseTs(t.done).getTime() >= nowMs - days * 86400000);
@@ -1941,6 +1974,7 @@ export function runAudit(a = {}) {
       const k = t.assignee || 'unassigned'; acc[k] = (acc[k] || 0) + 1; return acc;
     }, {})).sort((x, y) => y[1] - x[1]).slice(0, 10),
     openTasks: open.length,
+    defects: defectNumbers,
   };
 
   for (const f of findings) {
@@ -3448,6 +3482,7 @@ export function runReport(a) {
         if (r.released) summary.released = (summary.released || 0) + r.released;
       } catch (e) {
         if (e.notYours) (summary.doneNotYours ||= []).push({ id, assignee: e.notYours });
+        else if (e.code === 'defect-ground') (summary.doneDefectBare ||= []).push({ id, missing: e.defectMissing });
         else if (/needs a ground/.test(e.message)) (summary.doneNoGround ||= []).push(id);
         else summary.doneMissed.push(id);
       }
@@ -3455,6 +3490,7 @@ export function runReport(a) {
   }
   if (summary.doneMissed.length) summary.doneForm = DONE_FORM;
   if (summary.doneNotYours) summary.doneNotYoursNote = `not closed: ${summary.doneNotYours.map(x => `#${x.id} is ${x.assignee}'s`).join(', ')} — a task assigned to another role is closed by that role; naming it in your report is enough.`;
+  if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add lines "class: ...", "sites: ...", "refactor: <commit or branch>", "guard: <test or check>" to the report, or close it with hub task done <id> --force.`;
   if (summary.doneNoGround) summary.doneGround = `not closed: ${summary.doneNoGround.join(', ')} — a DONE: line closes on the ground the report gives; add a FACT: line with what was checked and what it showed.`;
   for (const t of b.task) { try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {} }
   /* A verdict is its own entry, filed under the task's project: the stats read the outcome of an
@@ -4652,6 +4688,9 @@ export function runTaskAdd(a) {
     journalAppend({ ts: now(), project: t.project, agent: t.by, kind: 'task', text: '+ task #' + id + ': ' + t.text });
     const out = { ok: true, task: t };
     const warns = [...((guard && guard.warnings) || []), ...hints];
+    // reads like a bug report and carries no defect tag: the class guard will not hold it (task 396)
+    if (looksLikeDefect(t)) warns.push(`#${id} reads like a defect and has no defect tag: a defect closes only with its class fixed (class, sites, refactor, guard in the ground). ` +
+      `If it is one, tag it defect (tags: ["defect"], CLI --tag defect); if not, tag it not-defect and hub lint stops listing it.`);
     if (warns.length) out.warnings = warns;
     return out;
   });
@@ -5097,8 +5136,21 @@ export function runTaskUpdate(a) {
      * saw two closes and the task's own lifespan silently grew by the gap. The attempt is
      * still worth a line in the journal: it says two sessions believed they owned it. */
     const reclose = a.status === 'done' && t.status === 'done';
+    let defectBypass = null;
     if (reclose) delete patch.status;
-    else if (a.status === 'done') { const foreign = checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id); if (foreign) patch.why = foreign + patch.why; }
+    else if (a.status === 'done') {
+      const foreign = checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id);
+      // a defect closes on its class fixed, not its symptom (task 396; see defect.mjs)
+      if (isDefectTask(t)) {
+        const { missing } = defectFields(a.why);
+        if (missing.length && a.force !== true) throw Object.assign(new Error(defectRefusal(t.id, missing)), { code: 'defect-ground', defectMissing: missing });
+        if (missing.length) {
+          patch.why = DEFECT_BYPASS + missing.join(', ') + ': ' + patch.why;
+          defectBypass = missing;
+        }
+      }
+      if (foreign) patch.why = foreign + patch.why;
+    }
     else if (a.status != null && t.status === 'done') patch.why = null;   // reopened: the old ground no longer holds
     if (reclose && !Object.keys(patch).length) {
       journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',
@@ -5168,11 +5220,14 @@ export function runTaskUpdate(a) {
           text: '~ task #' + t.id + ' → ' + bits.join(', ') });
       }
     }
+    // a defect closed past its guard is a line of its own, whatever else this write says or keeps quiet
+    if (defectBypass) journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', task: t.id, bypass: 'defect-ground',
+      text: `! defect #${t.id} closed with force, without ${defectBypass.join(', ')} in its ground` });
     const resourceHint = a.status === 'done' ? staleResourceHint(t) : null;
     const task = { ...t, ...patch };
     if (patch.status && patch.status !== 'done') delete task.done;   // as the fold does
     if (ownerWarning) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), ownerWarning] };
-    return { ok: true, task, ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
+    return { ok: true, task, ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });
   /* A closed task holds nothing. `hub claim --task` marks a task started, and closing it used to
    * leave that mark live until its TTL ran out: the role's work queue still showed the task as
