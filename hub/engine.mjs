@@ -252,7 +252,7 @@ const TOOLS = [
     } } },
 
   { name: 'hub_stats',
-    description: 'What the sessions cost and what came of it, per task, model, role or day. Tokens are READ from the clients\' own databases (hub sessions ingest), bound to the task each role was ordered to work on (the queue header\'s "task #"); attempts and accept/reject are MEASURED from the journal (VERDICT: lines); `notional` is the tokens at the OpenRouter list price of their day (hub price pull), the one way to compare a free tier with a paid key. The same files give the same numbers, byte for byte. A task\'s attempts: task:<id>.',
+    description: 'What the sessions cost and what came of it, per task, model, role or day. Tokens are READ from the clients\' own records (hub sessions ingest: opencode, omp, Claude Code), bound to the task each role was ordered to work on (the queue header\'s "task #"); attempts and their outcomes are MEASURED from the journal: a VERDICT: line, a decision naming the task or the branch or commit the attempt worked on, else a close by someone other than the role; by model, each row says what an accepted task took (tokens, hours, attempts, notional) and what went into attempts whose outcome is unknown; `notional` is the tokens at the OpenRouter list price of their day (hub price pull), the one way to compare a free tier with a paid key. The same files give the same numbers, byte for byte. A task\'s attempts: task:<id>.',
     inputSchema: { type: 'object', properties: {
       group: { type: 'string', enum: ['task', 'model', 'role', 'day'], description: 'rows per; default task' },
       since: { type: 'string', description: '"7d", "12h" or a date; default everything' },

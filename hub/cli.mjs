@@ -127,7 +127,7 @@ declareFlags(
   '--attr', '--state', '--turn', '--turn-started', '--empty', '--silent', '--exit-reason', '--tasks',
   '--vars', '--out', '--check', '--remove', '--reflect', '--since', '--level', '--promote', '--laws', '--law', '--follow', '--interval', '--exec',
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
-  '--opencode', '--rows', '--node', '--db', '--dry', '--group', '--pending',
+  '--opencode', '--rows', '--omp', '--claude', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment',
   '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk',
 );
@@ -1901,9 +1901,13 @@ function costLine(x) {
 }
 
 command('sessions', () => args[1] === 'ingest', () => {
-  const opencode = getFlag('--opencode'), rows = getFlag('--rows'), node = getFlag('--node'), db = getFlag('--db');
-  for (const [k, v] of [['--opencode', opencode], ['--rows', rows], ['--node', node], ['--db', db]]) if (v === true) die(`${k} needs a value`);
-  runSessionsIngest({ opencode: opencode || undefined, rows: rows || undefined, node: node || undefined, db: db || undefined, dry: args.includes('--dry') })
+  const v = {};
+  for (const k of ['opencode', 'rows', 'omp', 'claude', 'node', 'db', 'role']) {
+    const x = getFlag('--' + k);
+    if (x === true) die(`--${k} needs a value`);
+    v[k] = x || undefined;
+  }
+  runSessionsIngest({ ...v, dry: args.includes('--dry') })
     .then(r => {
       if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
       console.log(`${r.sessions} session(s) read as ${r.node}/${r.db}: ${r.added} new, ${r.updated} changed, ${r.unchanged} unchanged` +
@@ -1971,8 +1975,10 @@ command('stats', () => {
   console.log(`  unbound   ${costLine(S.unbound)}`);
   console.log(`  probes    ${costLine(S.probes)}`);
   const A = S.attempts;
-  console.log(`MEASURED  ${A.total} attempt(s): ${A.accepted} accepted, ${A.rejected} rejected, ${A.open} open, ${A.abandoned} abandoned · ` +
-    `verdicts ${S.verdicts.journal} + ${S.verdicts.parsed} parsed from decisions (${S.verdicts.unreadable} unreadable, ${S.verdicts.noAttempt} without an attempt)`);
+  const V = S.verdicts, F = A.outcomeFrom || {};
+  console.log(`MEASURED  ${A.total} attempt(s): ${A.accepted} accepted, ${A.rejected} rejected, ${A.open} open, ${A.unknown} outcome unknown (${A.abandoned} abandoned)`);
+  console.log(`  outcomes from: ${F.verdict || 0} VERDICT, ${F.decision || 0} decision naming the task, ${(F.branch || 0) + (F.commit || 0)} decision naming its branch or commit, ${F.close || 0} close by another` +
+    ` \u00b7 ${V.unreadable} decision(s) naming no work, ${V.byWorkLost} naming work no attempt touched, ${V.noAttempt} without an attempt`);
   if (S.waste.attempts) console.log(`  rejected work: ${costLine(S.waste)}`);
   const E = S.empty;
   if (E.repeats || E.invalid || E.errors) console.log(`  ${E.repeats} repeated call(s), ${E.invalid} invalid call(s), ${E.errors} errored message(s)`);
@@ -1994,6 +2000,11 @@ command('stats', () => {
       console.log(`    ${costLine(x)}` + (key === 'task'
         ? (x.outcome ? ` · ${x.outcome}ed` : '') + (x.hours !== null ? ` · ${x.hours}h` : '')
         : ` · ${x.accepted} accepted, ${x.rejected} rejected` + (x.notionalPerAccepted ? ` · ${fmtUsd(x.notionalPerAccepted)} per accepted` : '')));
+      if (x.perAcceptedTask) {
+        const P = x.perAcceptedTask;
+        console.log(`    per accepted task (${P.tasks}): ${fmtTok(P.tokens)} tok \u00b7 ${P.hours}h \u00b7 ${P.attempts} attempt(s) \u00b7 notional ${fmtUsd(P.notional)}` + (P.paid ? ` \u00b7 paid $${P.paid}` : ''));
+      }
+      if (x.outcomeUnknown && x.outcomeUnknown.attempts) console.log(`    outcome unknown: ${x.outcomeUnknown.attempts} attempt(s), ${fmtTok(x.outcomeUnknown.tokens)} tok`);
     }
     if (r.rows.length > n) console.log(`  … ${r.rows.length - n} more (-n ${r.rows.length})`);
   }
@@ -2692,7 +2703,7 @@ const HELP = [
   ['presence [--role r] [--alive] [--json]', 'fleet roster (who has heartbeated, alive/stale)'],
   ['usage [--days 7] [-p <proj>] [--json]', 'what the work cost, measured and supplied'],
   ['usage add --agent <you> [--seconds N] [--tokens-in N] [--tokens-out N] [--cost <usd>] [--model m] [-p proj] [--task id]', 'record what a piece of work cost'],
-  ['sessions ingest --opencode <db> | --rows <file|-> [--node <n>] [--db <label>] [--dry] [--json]', "a client's sessions into the ledger: tokens, model and orders per session",
+  ['sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]', "a client's sessions into the ledger: tokens, model and orders per session",
     'opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite'],
   ['price pull [--from <file>] [--dry] | map <model> <OpenRouter id | -> --by <you> | list [--json]', 'list prices, to put a notional price on the ledger'],
   ['noise [--since 24h|7d|<time>] [--json]', 'the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions'],

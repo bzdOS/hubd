@@ -167,7 +167,8 @@ ok(core.loadTasks().tasks.find(t => t.id === 'cedar-2').status !== 'done', 'VERD
 const S1 = stats.runStats({ task: 'cedar-2', check: true });
 ok(rowOf(S1, 'cedar-1').outcome === 'accept' && rowOf(S1, 'cedar-2').outcome === 'reject' && rowOf(S1, 'cedar-3').outcome === 'accept',
   'verdicts: accept, reject, and a decision read by the strict rule');
-ok(S1.summary.verdicts.journal === 2 && S1.summary.verdicts.parsed === 1 && S1.summary.verdicts.unreadable === 1, 'verdicts: counted by where they came from');
+ok(S1.summary.verdicts.journal === 2 && S1.summary.verdicts.parsed === 1 && S1.summary.verdicts.unreadable === 0 && S1.summary.verdicts.byWorkLost === 1,
+  'verdicts: counted by where they came from; a decision naming a commit no attempt made is counted as lost');
 ok(S1.summary.waste.attempts === 1 && S1.summary.waste.tokens === 65, 'waste: the rejected attempt\'s tokens');
 ok(S1.task.attemptList.length === 1 && S1.task.attemptList[0].role === 'worker-a' && S1.task.attemptList[0].from === 'head-a', 'task: its attempts, by role, from the sender');
 ok(S1.summary.attempts.total === 3 && S1.summary.attempts.accepted === 2 && S1.summary.attempts.rejected === 1, 'attempts: three, two accepted');

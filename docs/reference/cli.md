@@ -269,7 +269,7 @@ Also: `hub res`
 
 ## sessions
 
-- `hub sessions ingest --opencode <db> | --rows <file|-> [--node <n>] [--db <label>] [--dry] [--json]` — a client's sessions into the ledger: tokens, model and orders per session
+- `hub sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]` — a client's sessions into the ledger: tokens, model and orders per session
 
   opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite
 
@@ -380,6 +380,7 @@ The commands each flag appears with, in their usage lines.
 | `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
+| `--claude` | [sessions](#sessions) |
 | `--clear` | [goal](#goal) |
 | `--commitment` | [attempt](#attempt) |
 | `--cost` | [usage](#usage) |
@@ -422,6 +423,7 @@ The commands each flag appears with, in their usage lines.
 | `--note` | [claim](#claim), [queue](#queue) |
 | `-o` | [attempt](#attempt) |
 | `--of` | [attempt](#attempt) |
+| `--omp` | [sessions](#sessions) |
 | `--once` | [queue](#queue) |
 | `--only-tags` | [now](#now) |
 | `--opencode` | [sessions](#sessions) |
@@ -442,7 +444,7 @@ The commands each flag appears with, in their usage lines.
 | `--resource` | [task](#task) |
 | `--result` | [attempt](#attempt) |
 | `--retire` | [reflect](#reflect) |
-| `--role` | [heartbeat](#heartbeat), [presence](#presence) |
+| `--role` | [heartbeat](#heartbeat), [presence](#presence), [sessions](#sessions) |
 | `--rows` | [sessions](#sessions) |
 | `--scope` | [setup](#setup) |
 | `--seconds` | [usage](#usage) |

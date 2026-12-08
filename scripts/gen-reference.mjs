@@ -321,7 +321,7 @@ const FILES = [
     ['.cache/journal-last.json', 'Each project\'s last journal entry and last decision, kept per journal file; a file is read again only when it changes. Node-local, never synced; rebuilt when missing.', '`hub report`, `hub context`, `hub brief`, `hub audit`'],
     ['claims.json', 'Claims (soft locks) and their expiry.', '`hub claim`, `hub release`'],
     ['usage.<node>.jsonl', 'What work cost: seconds, tokens, money, per agent and task.', '`hub usage add`'],
-    ['ledger.<node>.jsonl', 'The session ledger: one line per session a client ran, with its role, the orders it received, its steps by model with five token counts and the price the client paid, and the tasks it closed. No text the session said. A session that changed is appended again; the newest version counts.', '`hub sessions ingest`'],
+    ['ledger.<node>.jsonl', 'The session ledger: one line per session a client ran (opencode, omp, Claude Code), with its role, the orders it received, its steps by model with five token counts, the price the client paid and the task branches and commits each step touched, and the tasks it closed. No text the session said. A session that changed, or was read by an older reader (`rd`), is appended again; the newest version counts.', '`hub sessions ingest`'],
     ['prices.<node>.jsonl', 'List prices: an OpenRouter rate a line when it is new or changed, and which listing prices which of our models.', '`hub price pull`, `hub price map`'],
     ['presence/<agent>.json', 'An agent\'s last heartbeat.', '`hub heartbeat`'],
     ['presence/_archive/', 'Heartbeats of agents gone quiet.', '`hub gc --apply`'],

@@ -6,6 +6,19 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **Stats by model see every client and read outcomes the way heads write them.** `hub stats` knew
+  opencode only, and an attempt's outcome only from a decision naming exactly one task id: of 2233
+  ACCEPT/REJECT decisions since 01.11, 346 named one; most name the task branch or the commit. Now
+  `hub sessions ingest` also reads omp (`--omp <dir>`, the role from the directory above
+  `sessions/`) and Claude Code (`--claude <dir>`, orders read from `hub_queue_wait` answers), and in
+  a database several roles share, a session's role comes from the loop's `[role: <name>]` marker,
+  the name it writes to the hub under, or its directory, before a client's built-in agent
+  (`--role` overrides). Each step keeps the task branches and commits it touched, names only. An
+  outcome is read from a VERDICT: line, a decision naming the task, a decision naming the branch
+  or commit an attempt worked on, or else a close by someone other than the role (a role closing
+  its own task is no acceptance). `hub stats --group model` gives per accepted task its tokens,
+  hours from the order, attempts and notional cost, and apart the attempts whose outcome is
+  unknown. Sessions read before (`rd` < 2) are read again on the next ingest.
 - **A sync carries what changed, not what the files have grown to.** A node fell out of the mesh: its
   fetch took a pack of 194988 objects where 646 were new, and stalled on its link. Measured: the
   hub repository had `fetch.negotiationAlgorithm=skipping`, under which the fetch skipped from its

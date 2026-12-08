@@ -36,6 +36,7 @@ import { ledgerFiles, readLedger } from './sessions.mjs';
 export const STATS_RULE = 'v1';
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const cmpRank = (x, y) => { for (let i = 0; i < x.length; i++) { const c = cmp(x[i], y[i]); if (c) return c; } return 0; };
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 const isoOf = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
 const r6 = (x) => (x === null ? null : Math.round(x * 1e6) / 1e6);
@@ -195,9 +196,25 @@ function legacyTask(text, project, tasks, ids) {
   return found.size === 1 ? [...found][0] : null;
 }
 
+/* A decision that names no single task still names the work it judged: a task branch, a commit.
+ * The attempt whose steps touched that branch or made that commit is the one it judged (bindAll). */
+const DEC_BRANCH_RE = /(?:^|[^\w/.-])(task\/[A-Za-z0-9._-]*[A-Za-z0-9])/g;
+const DEC_SHA_RE = /(?:^|[^\w])([0-9a-f]{7,40})(?![\w])/g;
+function workNamed(text) {
+  const br = [...new Set([...String(text).matchAll(DEC_BRANCH_RE)].map(m => m[1]))];
+  // a commit has a letter in it: a run of digits is a date, a count or a pid far more often
+  const sha = [...new Set([...String(text).matchAll(DEC_SHA_RE)].map(m => m[1]).filter(h => /[a-f]/.test(h) && /\d/.test(h)).map(h => h.slice(0, 7)))];
+  return { br, sha };
+}
+function candidatesIn(text, project, tasks, ids) {
+  const found = new Set();
+  for (const x of String(text).matchAll(/(?:^|[^\w-])#?([a-z][a-z0-9_]*(?:-[a-z0-9_]+)*-\d+)(?![\w-])/gi)) if (ids.has(x[1])) found.add(x[1]);
+  return [...found];
+}
+
 function readJournalFacts(sinceMs, tasks) {
   const ids = new Set(tasks.map(t => String(t.id)));
-  const verdicts = [], closes = [];
+  const verdicts = [], closes = [], byWork = [];
   let legacyUnbound = 0;
   const all = [...journalEntries(sinceMs)].filter(e => e && e.ts);
   all.sort((a, b) => cmp(a.ts, b.ts));   // stable: one minute keeps the files' order
@@ -210,14 +227,18 @@ function readJournalFacts(sinceMs, tasks) {
       if (!m) continue;
       const task = legacyTask(e.text, e.project, tasks, ids);
       if (task) verdicts.push({ ms, task, verdict: m[1].toLowerCase(), of: null, by: e.agent || null, parsed: true });
-      else legacyUnbound++;
+      else {
+        const w = workNamed(e.text);
+        if (w.br.length || w.sha.length) byWork.push({ ms, verdict: m[1].toLowerCase(), by: e.agent || null, ...w, among: candidatesIn(e.text, e.project, tasks, ids) });
+        else legacyUnbound++;
+      }
     } else if (e.kind === 'done') {
       const m = /^#(\S+)\s/.exec(String(e.text || '') + ' ');
       // the journal's minute: the close is put at its end, after every step of that minute
       if (m && ids.has(m[1])) closes.push({ ms: ms + 59999, task: m[1], by: e.agent || null });
     }
   }
-  return { verdicts, closes, legacyUnbound };
+  return { verdicts, closes, byWork, legacyUnbound };
 }
 
 /* ── The timeline ── */
@@ -270,7 +291,7 @@ function bindAll() {
     if (!steps) empty.sessionsWithoutSteps++;
     if (r.tot && total(r.tot) && r.tot.some((x, i) => x !== segTok[i])) sessions.totalsDiffer++;
   }
-  for (const c of J.closes) events.push({ at: c.ms, k: 2, role: '', sid: '', i: 0, close: [c.task], global: true });
+  for (const c of J.closes) events.push({ at: c.ms, k: 2, role: '', sid: '', i: 0, close: [c.task], global: true, by: c.by });
   events.sort((a, b) => a.at - b.at || a.k - b.k || cmp(a.role, b.role) || cmp(a.sid, b.sid) || a.i - b.i);
 
   const state = new Map();     // role -> { set, origin }
@@ -278,11 +299,12 @@ function bindAll() {
   const unresolved = new Map();
   const key = (task, role) => task + '\0' + role;
   const begin = (task, role, at, from) => {
-    const a = { task, role, start: at, end: null, from: from || null, last: at, tok: [0, 0, 0, 0, 0], steps: 0, paid: 0, models: new Set(), verdicts: [] };
+    const a = { task, role, start: at, end: null, from: from || null, last: at, tok: [0, 0, 0, 0, 0], steps: 0, paid: 0, models: new Set(), verdicts: [],
+      br: new Set(), sha: new Set(), closedBy: null };
     attempts.push(a); open.set(key(task, role), a);
     return a;
   };
-  const end = (task, role, at) => { const a = open.get(key(task, role)); if (a) { a.end = at; open.delete(key(task, role)); } };
+  const end = (task, role, at, by) => { const a = open.get(key(task, role)); if (a) { a.end = at; a.closedBy = by || null; open.delete(key(task, role)); } };
   for (const ev of events) {
     if (ev.order) {
       const set = [];
@@ -310,6 +332,8 @@ function bindAll() {
         const tok = g.tok.map(x => Math.floor(x / n) + (idx < x % n ? 1 : 0));
         const a = open.get(key(task, ev.role)) || begin(task, ev.role, ev.at, null);
         sum5(a.tok, tok); a.steps += g.steps; a.paid += g.paid / n; a.models.add(g.model); a.last = Math.max(a.last, g.t1 || ev.at);
+        for (const b of g.br || []) a.br.add(b);
+        for (const h of g.sha || []) a.sha.add(h);
         const t = taskById.get(task);
         share({ kind: 'task', at: ev.at, role: ev.role, project: (t && t.project) || ev.project, model: g.model, task, attempt: a,
           strength: st.origin === ev.root ? 'order' : 'carried', tok, paid: g.paid / n, steps: idx ? 0 : g.steps, stepsIn: g.steps, sid: ev.sid });
@@ -321,11 +345,29 @@ function bindAll() {
         if (st) st.set = st.set.filter(x => !ev.close.includes(x));
       }
       for (const task of ev.close) {
-        if (ev.global) { for (const a of [...open.values()]) if (a.task === task) end(task, a.role, ev.at); }
+        if (ev.global) { for (const a of [...open.values()]) if (a.task === task) end(task, a.role, ev.at, ev.by); }
         else end(task, ev.role, ev.at);
       }
     }
   }
+
+  // a decision naming a branch or a commit: the attempt that touched it, of a role other than
+  // the one deciding; a commit it made before a branch it named, then the latest to work on it
+  let byWork = 0, byWorkLost = 0;
+  for (const d of J.byWork) {
+    let pick = null, pickRank = null;
+    for (const a of attempts) {
+      if (a.start > d.ms || a.role === d.by || (d.among.length && !d.among.includes(a.task))) continue;
+      const viaSha = d.sha.some(h => a.sha.has(h)), viaBr = d.br.some(b => a.br.has(b));
+      if (!viaSha && !viaBr) continue;
+      const rank = [viaSha ? 1 : 0, Math.min(a.last, d.ms), a.start, a.role];
+      if (!pick || cmpRank(rank, pickRank) > 0) { pick = a; pickRank = rank; }
+    }
+    if (!pick) { byWorkLost++; continue; }
+    byWork++;
+    J.verdicts.push({ ms: d.ms, task: pick.task, verdict: d.verdict, of: pick.role, by: d.by, parsed: true, via: pickRank[0] ? 'commit' : 'branch' });
+  }
+  J.verdicts.sort((x, y) => x.ms - y.ms);   // stable: the journal's own order within a minute
 
   // verdicts onto attempts
   let noAttempt = 0;
@@ -342,13 +384,20 @@ function bindAll() {
   }
   let asOf = rows.reduce((m, r) => Math.max(m, r.t1 || 0), 0);
   for (const v of J.verdicts) asOf = Math.max(asOf, v.ms);
+  // With no verdict, a close by someone else is the outcome: a head closes what it accepted. A
+  // role closing its own task says nothing of whether it was taken.
+  let byClose = 0;
   for (const a of attempts) {
-    a.outcome = a.verdicts.length ? a.verdicts[a.verdicts.length - 1].verdict : null;
-    a.abandoned = a.end === null && !a.verdicts.length && a.last < asOf - 86400000;
+    const v = a.verdicts.length ? a.verdicts[a.verdicts.length - 1] : null;
+    if (v) { a.outcome = v.verdict; a.outcomeAt = v.ms; a.outcomeFrom = v.via || (v.parsed ? 'decision' : 'verdict'); }
+    else if (a.end !== null && a.closedBy && a.closedBy !== a.role) { a.outcome = 'accept'; a.outcomeAt = a.end; a.outcomeFrom = 'close'; byClose++; }
+    else { a.outcome = null; a.outcomeAt = null; a.outcomeFrom = null; }
+    a.abandoned = a.end === null && !a.outcome && a.last < asOf - 86400000;
   }
   return {
     rows, tasks, taskById, shares, attempts, sessions, empty, vByTask, asOf,
-    unresolved, verdicts: { journal: J.verdicts.filter(v => !v.parsed).length, parsed: J.verdicts.filter(v => v.parsed).length, unreadable: J.legacyUnbound, noAttempt },
+    unresolved, verdicts: { journal: J.verdicts.filter(v => !v.parsed).length, parsed: J.verdicts.filter(v => v.parsed && !v.via).length,
+      byWork, byWorkLost, byClose, unreadable: J.legacyUnbound, noAttempt },
   };
 }
 
@@ -409,7 +458,9 @@ function statsOf(a, withRows) {
     const att = attemptsIn.filter(x => x.task === id);
     const vs = B.vByTask.get(id) || [];
     const first = att.length ? Math.min(...att.map(x => x.start)) : null;
-    const lastV = vs.length ? vs[vs.length - 1] : null;
+    // the task's outcome: its last verdict, or a close by another when no verdict came
+    let lastV = vs.length ? { ms: vs[vs.length - 1].ms, verdict: vs[vs.length - 1].verdict, from: vs[vs.length - 1].via || (vs[vs.length - 1].parsed ? 'decision' : 'verdict') } : null;
+    for (const x of att) if (x.outcomeFrom === 'close' && (!lastV || x.outcomeAt > lastV.ms)) lastV = { ms: x.outcomeAt, verdict: 'accept', from: 'close' };
     const acc = taskAcc.get(id) || { ...blank(), order: 0, carried: 0 };
     return {
       task: id, project: t.project || null, title: taskTitle(t.text || '', 60), status: t.status || null,
@@ -420,6 +471,7 @@ function statsOf(a, withRows) {
       ...(lastV ? { verdictAt: isoOf(lastV.ms) } : {}),
       hours: first !== null && lastV && lastV.ms >= first ? Math.round((lastV.ms - first) / 360000) / 10 : null,
       outcome: lastV ? lastV.verdict : null,
+      ...(lastV ? { outcomeFrom: lastV.from } : {}),
     };
   };
 
@@ -447,6 +499,8 @@ function statsOf(a, withRows) {
     verdicts: B.verdicts,
     attempts: { total: attemptsIn.length, accepted: attemptsIn.filter(x => x.outcome === 'accept').length,
       rejected: attemptsIn.filter(x => x.outcome === 'reject').length, open: attemptsIn.filter(x => x.end === null && !x.outcome).length,
+      unknown: attemptsIn.filter(x => !x.outcome && (x.end !== null || x.abandoned)).length,
+      outcomeFrom: Object.fromEntries(['verdict', 'decision', 'branch', 'commit', 'close'].map(f => [f, attemptsIn.filter(x => x.outcomeFrom === f).length])),
       abandoned: attemptsIn.filter(x => x.abandoned).length },
   };
 
@@ -457,7 +511,8 @@ function statsOf(a, withRows) {
     out.task.attemptList = attemptsIn.filter(x => x.task === r.id).map(x => ({
       role: x.role, from: x.from, start: isoOf(x.start), end: x.end === null ? null : isoOf(x.end),
       models: [...x.models].sort(), steps: x.steps, tok: x.tok, tokens: total(x.tok), paid: r6(x.paid),
-      outcome: x.outcome, verdicts: x.verdicts.map(v => ({ at: isoOf(v.ms), verdict: v.verdict, by: v.by, ...(v.parsed ? { parsed: true } : {}) })),
+      outcome: x.outcome, ...(x.outcomeFrom ? { outcomeFrom: x.outcomeFrom } : {}),
+      verdicts: x.verdicts.map(v => ({ at: isoOf(v.ms), verdict: v.verdict, by: v.by, ...(v.parsed ? { parsed: true } : {}), ...(v.via ? { via: v.via } : {}) })),
       ...(x.abandoned ? { abandoned: true } : {}),
     }));
   }
@@ -477,6 +532,30 @@ function statsOf(a, withRows) {
     }
     // an attempt counts under every model it used, and under its role and the day it began
     if (by !== 'model') for (const x of attemptsIn) get(by === 'role' ? x.role : dayOf(x.start)).attempts.add(x);
+    // per accepted task: what this model (or role) spent on a task until it was accepted, over
+    // all its attempts on it, rejected ones included; and what went into attempts whose outcome
+    // the hub cannot read
+    const perTask = new Map(), unknownTok = new Map();
+    const pt = (k, task) => { const K = k + '\0' + task; if (!perTask.has(K)) perTask.set(K, { k, task, acc: blank(), attempts: new Set() }); return perTask.get(K); };
+    if (by !== 'day') for (const s of shares) {
+      if (s.kind !== 'task') continue;
+      const k = keyOf(s);
+      const e = pt(k, s.task); addShare(e.acc, s); e.attempts.add(s.attempt);
+      if (!s.attempt.outcome && (s.attempt.end !== null || s.attempt.abandoned)) unknownTok.set(k, (unknownTok.get(k) || 0) + total(s.tok));
+    }
+    const perAccepted = new Map();
+    for (const e of perTask.values()) {
+      const att = [...e.attempts];
+      const acc = att.filter(x => x.outcome === 'accept');
+      if (!acc.length) continue;
+      const at = Math.min(...acc.map(x => x.outcomeAt)), from = Math.min(...att.map(x => x.start));
+      if (!perAccepted.has(e.k)) perAccepted.set(e.k, { n: 0, tokens: 0, hours: 0, attempts: 0, notional: 0, unpriced: false, paid: 0 });
+      const P = perAccepted.get(e.k);
+      const m = money(e.acc);
+      P.n++; P.tokens += m.tokens; P.hours += Math.max(0, at - from) / 3600000; P.attempts += att.filter(x => x.start <= at).length;
+      if (m.notional === null) P.unpriced = true; else P.notional += m.notional;
+      P.paid += m.paid;
+    }
     out.rows = [...acc.entries()].map(([k, g]) => {
       const att = [...g.attempts];
       const accepted = att.filter(x => x.outcome === 'accept').length, rejected = att.filter(x => x.outcome === 'reject').length;
@@ -489,6 +568,15 @@ function statsOf(a, withRows) {
           notionalPerAccepted: accepted && m.notional !== null ? r6(m.notional / accepted) : null,
           attemptsPerAccepted: accepted ? Math.round(att.length / accepted * 100) / 100 : null,
         } : {}),
+        ...(by !== 'day' ? (() => {
+          const P = perAccepted.get(k);
+          const unknown = att.filter(x => !x.outcome && (x.end !== null || x.abandoned));
+          return {
+            perAcceptedTask: P ? { tasks: P.n, tokens: Math.round(P.tokens / P.n), hours: Math.round(P.hours / P.n * 10) / 10,
+              attempts: Math.round(P.attempts / P.n * 100) / 100, notional: P.unpriced ? null : r6(P.notional / P.n), paid: r6(P.paid / P.n) } : null,
+            outcomeUnknown: { attempts: unknown.length, tokens: unknownTok.get(k) || 0 },
+          };
+        })() : {}),
       };
     }).sort(by === 'day' ? (x, y) => cmp(x.day, y.day) : (x, y) => y.tokens - x.tokens || cmp(x[by], y[by]));
   }

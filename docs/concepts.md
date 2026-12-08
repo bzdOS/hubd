@@ -64,7 +64,7 @@ without conflict; a project or resource card, which any node may edit, merges by
 | **presence** | Who is alive: a heartbeat per agent on its node, and one published list per node. | `presence/`, `presence.<node>.json` |
 | **node snapshot** | What a node's own monitor says about it: sessions, disks, relays. hubd only reads it. | `snapshot.<node>.json` |
 | **mail** | A file delivered from one role to another, reported as a journal line with its size and sha256. | journal kind `delivery` |
-| **ledger** | What each session of a client spent, read from the client's own database: its role, models, tokens, the orders it read, the tasks it closed. `hub stats` binds it to tasks. | `ledger.<node>.jsonl`, `hub sessions ingest` |
+| **ledger** | What each session of a client spent, read from the client's own records (opencode's database, omp's and Claude Code's session files): its role, models, tokens, the orders it read, the branches and commits it touched, the tasks it closed. `hub stats` binds it to tasks. | `ledger.<node>.jsonl`, `hub sessions ingest` |
 | **reflection** | The end of a turn's report, as fields: goal, result, obstacle (a class from a fixed list), what to do instead, a proposed rule. | the report's `reflect` field |
 | **candidate** | A rule said by 2 roles within 7 days. | `hub reflect --promote` |
 | **law** | A candidate the head accepted: a line of the card's Laws section, given to every role of the project. | the card's `## Laws` |

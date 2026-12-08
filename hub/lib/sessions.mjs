@@ -25,6 +25,10 @@ import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock } from '.
  * cost of a fleet is a question for the whole fleet. A session that changed since it was taken in
  * is appended again, whole; the reader keeps the version with the newest `v`. */
 export const LEDGER_RE = /^ledger\..+\.jsonl$/;
+/* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
+ * branches and commits a step touched, the role from the loop's marker, orders read from a queue
+ * call), and its session is read again when its database is next taken in. */
+export const READER = 2;
 export function ledgerFile() { return path.join(HUB, `ledger.${JOURNAL_NODE}.jsonl`); }
 export function ledgerFiles() {
   try { return fs.readdirSync(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f)); }
@@ -74,6 +78,23 @@ export function ordersIn(text) {
  * hub_report arrives as "hubd_hub_report", or as whatever the server was called there. */
 const hubTool = (name) => { const m = /(?:^|_)hub_([a-z_]+)$/.exec(String(name || '')); return m ? m[1] : null; };
 
+/* The work a call touched, as names only: the task branches it named (`task/<slug>`, the fleet's
+ * branch for a task) and the commits git said it made or pushed. A head's decision names a branch
+ * or a commit far more often than a task id, and this is how the stats find the attempt it judged. */
+const BRANCH_RE = /(?:^|[^\w/.-])(task\/[A-Za-z0-9._-]*[A-Za-z0-9])/g;
+const COMMIT_RE = /^\[([^\]\s]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\]/gm;     // git commit
+const PUSH_RE = /\b[0-9a-f]{7,40}\.\.\.?([0-9a-f]{7,40})\s+(\S+)\s+->/g;          // git push
+const CAP = 8;
+export function workOf(input, output) {
+  const br = new Set(), sha = new Set();
+  const inp = typeof input === 'string' ? input : JSON.stringify(input ?? null);
+  for (const m of inp.matchAll(BRANCH_RE)) if (br.size < CAP) br.add(m[1]);
+  const out = String(output || '');
+  for (const m of out.matchAll(COMMIT_RE)) { if (sha.size < CAP) sha.add(m[2].slice(0, 7)); if (/^task\//.test(m[1]) && br.size < CAP) br.add(m[1]); }
+  for (const m of out.matchAll(PUSH_RE)) { if (sha.size < CAP) sha.add(m[1].slice(0, 7)); if (/^task\//.test(m[2]) && br.size < CAP) br.add(m[2]); }
+  return { ...(br.size ? { br: [...br] } : {}), ...(sha.size ? { sha: [...sha] } : {}) };
+}
+
 /** One part, down to what the ledger needs. */
 export function thinPart(row) {
   const d = json(row.data);
@@ -84,25 +105,48 @@ export function thinPart(row) {
     p.cost = num(d.cost);
   } else if (d.type === 'tool') {
     const st = d.state || {};
-    p.tool = String(d.tool || '');
-    const out = typeof st.output === 'string' ? st.output : JSON.stringify(st.output ?? null);
-    p.h = hash(p.tool + '\0' + JSON.stringify(st.input ?? null) + '\0' + out);
-    const ht = hubTool(p.tool);
-    if (ht && st.status === 'completed') {
-      const inp = st.input || {}, o = json(out);
-      p.hub = ht;
-      if (inp.project || o.project) p.project = String(inp.project || o.project);
-      // what the hub closed: hub_report says it in `done`; hub_task_update in the task it returns
-      if (ht === 'report' && Array.isArray(o.done)) p.closed = o.done.map(String);
-      if (ht === 'task_update' && inp.status === 'done' && o.ok) p.closed = [String((o.task && o.task.id) || inp.id)];
-      if (st.time && st.time.end) p.at = num(st.time.end);
-    }
-  } else if (d.type === 'text') {
-    const o = ordersIn(d.text);
-    if (o.length) p.orders = o;
+    thinTool(p, { tool: d.tool, input: st.input, output: st.output, ok: st.status === 'completed', end: st.time && st.time.end });
+  } else if (d.type === 'text') thinText(p, d.text);
+  return p;
+}
+
+/* What every client's tool call and text come down to; each client's reader fills these in. */
+export function thinTool(p, { tool, input, output, ok, end }) {
+  p.type = 'tool';
+  p.tool = String(tool || '');
+  const out = typeof output === 'string' ? output : JSON.stringify(output ?? null);
+  p.h = hash(p.tool + '\0' + JSON.stringify(input ?? null) + '\0' + out);
+  const ht = hubTool(p.tool);
+  Object.assign(p, workOf(input, out));
+  if (ht && input && typeof input === 'object') { const w = input.agent || input.by; if (typeof w === 'string' && w) p.who = w; }
+  if (ht && ok) {
+    const inp = (input && typeof input === 'object') ? input : {}, o = json(out);
+    p.hub = ht;
+    if (inp.project || o.project) p.project = String(inp.project || o.project);
+    // what the hub closed: hub_report says it in `done`; hub_task_update in the task it returns
+    if (ht === 'report' && Array.isArray(o.done)) p.closed = o.done.map(String);
+    if (ht === 'task_update' && inp.status === 'done' && o.ok) p.closed = [String((o.task && o.task.id) || inp.id)];
+    if (end) p.at = num(end);
+    // a role that reads its own queue is handed its orders in the call's answer
+    if (ht === 'queue_wait' || ht === 'queue_wait_all') { const q = ordersIn(out); if (q.length) p.orders = q; }
   }
   return p;
 }
+export function thinText(p, text) {
+  p.type = 'text';
+  const o = ordersIn(text);
+  if (o.length) p.orders = o;
+  const r = roleMarker(text);
+  if (r) p.role = r;
+  return p;
+}
+
+/* The role a fleet loop names at the head of a session's first message: "[role: <name>" (or the
+ * Russian word the fleet's loops write). A database several roles share is told apart by it. */
+const ROLE_RE = /^\s*\[(?:role|\u0440\u043e\u043b\u044c):\s*([A-Za-z0-9][\w.-]*)/iu;
+export const roleMarker = (text) => { const m = ROLE_RE.exec(String(text || '')); return m ? m[1] : null; };
+// the agents a client runs when no role named its own: they say nothing about whose work it is
+const GENERIC_AGENTS = new Set(['build', 'plan', 'general', 'explore', 'default', 'main']);
 
 /** One message, down to what the ledger needs. */
 export function thinMessage(row) {
@@ -117,7 +161,7 @@ export function thinMessage(row) {
 const byAt = (a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** A session's ledger line, from its session row and its thinned messages and parts. */
-export function summarizeSession(s, msgs, parts, { node, db }) {
+export function summarizeSession(s, msgs, parts, { node, db, role: given = null }) {
   msgs = msgs.slice().sort(byAt);
   const partsOf = new Map();
   for (const p of parts) { if (!partsOf.has(p.msg)) partsOf.set(p.msg, []); partsOf.get(p.msg).push(p); }
@@ -125,12 +169,21 @@ export function summarizeSession(s, msgs, parts, { node, db }) {
 
   const log = [];
   let seg = null, project = null, run = { h: null, n: 0 }, pending = { ids: [], at: 0 };
-  const flush = () => { if (seg && (seg.steps || seg.tools || seg.errors)) log.push({ seg }); seg = null; };
+  const flush = () => {
+    if (seg && (seg.steps || seg.tools || seg.errors)) {
+      const { work, ...g } = seg;
+      if (work && work.br.size) g.br = [...work.br].sort().slice(0, 2 * CAP);
+      if (work && work.sha.size) g.sha = [...work.sha].sort().slice(0, 2 * CAP);
+      log.push({ seg: g });
+    }
+    seg = null;
+  };
   const segOf = (model, at) => {
     if (!seg || seg.model !== model) {
       flush();
       seg = { model, t0: at, t1: at, steps: 0, tools: 0, invalid: 0, repeats: 0, errors: 0, tok: [0, 0, 0, 0, 0], paid: 0 };
     }
+    if (!seg.work) seg.work = { br: new Set(), sha: new Set() };
     if (at > seg.t1) seg.t1 = at;
     return seg;
   };
@@ -139,7 +192,18 @@ export function summarizeSession(s, msgs, parts, { node, db }) {
   let toolCalls = 0, orders = 0;
   // the role: the session's own agent, else the agent its first assistant message, or failing
   // that its first message, ran under
-  const agent = s.agent || (msgs.find(m => m.role === 'assistant' && m.agent) || msgs.find(m => m.agent) || {}).agent || null;
+  // The role, most explicit first: what the caller said; the loop's "[role: ...]" in the first
+  // message; the client's own agent unless it is one of its built-in ones; the name the session
+  // wrote to the hub under; the built-in agent; the directory the session ran in.
+  const clientAgent = s.agent || (msgs.find(m => m.role === 'assistant' && m.agent) || msgs.find(m => m.agent) || {}).agent || null;
+  const firstUser = msgs.find(m => m.role === 'user');
+  const marker = firstUser ? ((partsOf.get(firstUser.id) || []).find(p => p.role) || {}).role || null : null;
+  const authors = new Map();
+  for (const p of parts) if (p.who) authors.set(p.who, (authors.get(p.who) || 0) + 1);
+  const author = [...authors.entries()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(x => x[0])[0] || null;
+  const dir = s.directory ? path.basename(String(s.directory)) : null;
+  const agent = given || marker || (clientAgent && !GENERIC_AGENTS.has(clientAgent) ? clientAgent : null) || author || clientAgent ||
+    (dir && !/^tmp[._]/i.test(dir) ? dir : null);
   for (const m of msgs) {
     const ps = partsOf.get(m.id) || [];
     if (m.role === 'user') {
@@ -157,10 +221,13 @@ export function summarizeSession(s, msgs, parts, { node, db }) {
         g.steps++;
         for (let i = 0; i < 5; i++) g.tok[i] += p.tok[i];
         g.paid += p.cost;
+        for (const b of p.br || []) g.work.br.add(b);
         closeNow();
       } else if (p.type === 'tool') {
         const g = segOf(model, p.at);
         g.tools++; toolCalls++;
+        for (const b of p.br || []) g.work.br.add(b);
+        for (const h of p.sha || []) g.work.sha.add(h);
         if (p.tool === 'invalid') g.invalid++;
         // a run of the same call with the same result: from the third on, each one is waste,
         // and the second with it
@@ -168,6 +235,11 @@ export function summarizeSession(s, msgs, parts, { node, db }) {
         else run = { h: p.h, n: 1 };
         if (p.project && !project) project = p.project;
         if (p.closed && p.closed.length) { pending.ids.push(...p.closed); pending.at = p.at; }
+        if (p.orders && p.orders.length) { closeNow(); flush(); log.push({ order: p.orders, at: p.at }); orders++; }
+      } else if (p.br || p.sha) {
+        const g = segOf(model, p.at);
+        for (const b of p.br || []) g.work.br.add(b);
+        for (const h of p.sha || []) g.work.sha.add(h);
       }
     }
     closeNow();
@@ -176,7 +248,7 @@ export function summarizeSession(s, msgs, parts, { node, db }) {
   for (const e of log) if (e.seg) e.seg.paid = Math.round(e.seg.paid * 1e9) / 1e9;
   const probe = !toolCalls && !orders && msgs.length <= 2;
   return {
-    id: String(s.id), v: num(s.time_updated), node, db, agent: agent || null,
+    id: String(s.id), v: num(s.v ?? s.time_updated), rd: READER, ...(s.client ? { client: s.client } : {}), node, db, agent: agent || null,
     parent: s.parent_id || null, project: project ? canonProject(project) : null,
     t0: num(s.time_created), t1: num(s.time_updated), kind: probe ? 'probe' : 'work', msgs: msgs.length,
     tot: [num(s.tokens_input), num(s.tokens_output), num(s.tokens_reasoning), num(s.tokens_cache_read), num(s.tokens_cache_write)],
@@ -230,23 +302,161 @@ function* fromRows(text, wanted) {
   }
 }
 
+/* ── Clients that keep a session as a JSONL file: omp and Claude Code ──
+ * A file is one session; its modification time is the version the ledger keeps, so a file not
+ * touched since it was taken in is not even opened. Each reader turns the client's lines into the
+ * thinned messages and parts above, and summarizeSession does the rest, the same for every client:
+ * that is the one place a rule about sessions lives. */
+function jsonlFiles(root) {
+  const st = fs.statSync(root);
+  if (st.isFile()) return [root];
+  const out = [];
+  const walk = (d, depth) => {
+    let ents = [];
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of ents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory() && depth < 6) walk(f, depth + 1);
+      else if (e.isFile() && e.name.endsWith('.jsonl')) out.push(f);
+    }
+  };
+  walk(root, 0);
+  return out;
+}
+const linesOf = (f) => {
+  const out = [];
+  for (const l of fs.readFileSync(f, 'utf8').split('\n')) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch {} }
+  return out;
+};
+const ms = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
+const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x && x.type === 'text').map(x => x.text).join('\n') : '');
+const argsOf = (v) => { if (typeof v !== 'string') return v ?? null; try { return JSON.parse(v); } catch { return v; } };
+
+/** omp: <role dir>/sessions/<cwd>/<time>_<id>.jsonl. The role is the directory above sessions/. */
+export function ompSession(file, lines, mtime) {
+  const head = lines.find(o => o.type === 'session') || {};
+  const id = 'omp:' + (head.id || path.basename(file, '.jsonl').replace(/^.*_/, ''));
+  const m = /[\\/]([^\\/]+)[\\/]sessions[\\/]/.exec(file);
+  const msgs = [], parts = [];
+  const results = new Map();
+  for (const o of lines) if (o.type === 'message' && o.message && o.message.role === 'toolResult') results.set(o.message.toolCallId, o);
+  let n = 0, last = ms(head.timestamp);
+  for (const o of lines) {
+    if (o.type !== 'message' || !o.message) continue;
+    const M = o.message, at = ms(o.timestamp);
+    if (at > last) last = at;
+    if (M.role !== 'user' && M.role !== 'assistant') continue;
+    const mid = `${id}:${String(++n).padStart(6, '0')}`;
+    msgs.push({ id: mid, at, role: M.role, agent: null, model: M.role === 'assistant' && M.model ? (M.provider ? M.provider + '/' : '') + M.model : null,
+      error: M.stopReason === 'error' || !!M.errorMessage });
+    let k = 0;
+    const pid = () => `${mid}:${String(++k).padStart(3, '0')}`;
+    if (M.role === 'user') { const t = textOf(M.content); if (t) parts.push(thinText({ id: pid(), msg: mid, at }, t)); continue; }
+    const u = M.usage;
+    if (u) parts.push({ id: pid(), msg: mid, at, type: 'step-finish', tok: [num(u.input), num(u.output), 0, num(u.cacheRead), num(u.cacheWrite)],
+      cost: num(u.cost && u.cost.total) });
+    for (const c of Array.isArray(M.content) ? M.content : []) {
+      if (!c || c.type !== 'toolCall') continue;
+      const r = results.get(c.id), rm = r ? r.message : null;
+      thinTool(parts[parts.push({ id: pid(), msg: mid, at: r ? ms(r.timestamp) : at }) - 1],
+        { tool: c.name, input: argsOf(c.arguments ?? c.partialArgs), output: rm ? textOf(rm.content) : '', ok: !!rm && !rm.isError });
+    }
+  }
+  return { s: { id, client: 'omp', agent: m ? m[1] : null, directory: head.cwd || null, parent_id: null, time_created: ms(head.timestamp) || last,
+    time_updated: last, v: mtime, tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 }, msgs, parts };
+}
+
+/** Claude Code: <projects>/<cwd>/<session>.jsonl, and its subagents' files under <session>/subagents/. */
+export function claudeSession(file, lines, mtime) {
+  const sub = /[\\/]([^\\/]+)[\\/]subagents[\\/]([^\\/]+)\.jsonl$/.exec(file);
+  const first = lines.find(o => o.sessionId) || {};
+  const base = 'claude:' + (first.sessionId || (sub ? sub[1] : path.basename(file, '.jsonl')));
+  const id = sub ? `${base}:${sub[2]}` : base;
+  const results = new Map();
+  for (const o of lines) if (o.type === 'user' && o.message && Array.isArray(o.message.content))
+    for (const c of o.message.content) if (c && c.type === 'tool_result') results.set(c.tool_use_id, { at: ms(o.timestamp), out: textOf(c.content), err: !!c.is_error });
+  // an answer is written as several lines, one per block, under one message id; its usage grows
+  const answers = new Map(), order = [];
+  let t0 = 0, last = 0, cwd = null;
+  for (const o of lines) {
+    const at = ms(o.timestamp);
+    if (at && (!t0 || at < t0)) t0 = at;
+    if (at > last) last = at;
+    if (o.cwd && !cwd) cwd = o.cwd;
+    if (o.type === 'assistant' && o.message && o.message.id) {
+      const M = o.message;
+      let a = answers.get(M.id);
+      if (!a) { a = { at, model: M.model, blocks: [], tok: [0, 0, 0, 0, 0], br: o.gitBranch, error: !!o.isApiErrorMessage }; answers.set(M.id, a); order.push({ k: 'a', id: M.id, at }); }
+      for (const c of Array.isArray(M.content) ? M.content : []) a.blocks.push(c);
+      const u = M.usage || {};
+      const t = [num(u.input_tokens), num(u.output_tokens), 0, num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens)];
+      for (let i = 0; i < 5; i++) if (t[i] > a.tok[i]) a.tok[i] = t[i];
+    } else if (o.type === 'user' && o.message && !o.isMeta) {
+      const t = textOf(o.message.content);
+      if (t) order.push({ k: 'u', at, text: t });
+    }
+  }
+  const msgs = [], parts = [];
+  let n = 0;
+  for (const e of order) {
+    const mid = `${id}:${String(++n).padStart(6, '0')}`;
+    let k = 0;
+    const pid = () => `${mid}:${String(++k).padStart(3, '0')}`;
+    if (e.k === 'u') { msgs.push({ id: mid, at: e.at, role: 'user', agent: null, model: null, error: false }); parts.push(thinText({ id: pid(), msg: mid, at: e.at }, e.text)); continue; }
+    const a = answers.get(e.id);
+    if (a.model === '<synthetic>') continue;
+    msgs.push({ id: mid, at: a.at, role: 'assistant', agent: null, model: a.model ? 'anthropic/' + a.model : null, error: a.error });
+    const step = { id: pid(), msg: mid, at: a.at, type: 'step-finish', tok: a.tok, cost: 0 };
+    if (/^task\//.test(String(a.br || ''))) step.br = [a.br];
+    parts.push(step);
+    for (const c of a.blocks) {
+      if (!c || c.type !== 'tool_use') continue;
+      const r = results.get(c.id);
+      parts.push(thinTool({ id: pid(), msg: mid, at: r ? r.at : a.at }, { tool: c.name, input: c.input, output: r ? r.out : '', ok: !!r && !r.err }));
+    }
+  }
+  return { s: { id, client: 'claude', agent: null, directory: cwd, parent_id: sub ? base : null, time_created: t0 || last, time_updated: last, v: mtime,
+    tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 }, msgs, parts };
+}
+
+function* fromFiles(root, read, idOf, wanted) {
+  for (const f of jsonlFiles(root)) {
+    const mtime = Math.floor(fs.statSync(f).mtimeMs);
+    const id = idOf(f);
+    if (id && !wanted({ id, v: mtime })) { yield { s: { id }, skip: true }; continue; }
+    const r = read(f, linesOf(f), mtime);
+    if (!r.msgs.length) continue;
+    yield wanted(r.s) ? r : { s: r.s, skip: true };
+  }
+}
+// the id a file will have, known from its name, so an unchanged file is not read at all
+const ompIdOf = (f) => { const m = /_([0-9a-f-]{8,})\.jsonl$/i.exec(f); return m ? 'omp:' + m[1] : null; };
+const claudeIdOf = (f) => {
+  const sub = /[\\/]([^\\/]+)[\\/]subagents[\\/]([^\\/]+)\.jsonl$/.exec(f);
+  return sub ? `claude:${sub[1]}:${sub[2]}` : 'claude:' + path.basename(f, '.jsonl');
+};
+
 /** hub sessions ingest: read a client's sessions, append the new and the changed to the ledger. */
 export async function runSessionsIngest(a = {}) {
-  if (!a.opencode === !a.rows) throw new Error('say where the sessions are: --opencode <opencode.db> or --rows <file|->');
+  const given = ['opencode', 'rows', 'omp', 'claude'].filter(k => a[k]);
+  if (given.length !== 1) throw new Error('say where the sessions are, one of: --opencode <opencode.db>, --omp <sessions dir|file>, --claude <projects dir|file>, --rows <file|->');
+  for (const k of ['omp', 'claude']) if (a[k] && !fs.existsSync(a[k])) throw new Error(`--${k} ${a[k]}: no such file or directory`);
   const node = nodeKey(a.node || JOURNAL_NODE);
   const db = String(a.db || os.userInfo().username || 'default');
   const have = new Map();
-  for (const r of readLedger()) have.set(r.id, r.v);
-  const wanted = (s) => !(have.has(String(s.id)) && have.get(String(s.id)) >= num(s.time_updated));
+  for (const r of readLedger()) have.set(r.id, (r.rd || 1) >= READER ? r.v : -1);
+  const wanted = (s) => !(have.has(String(s.id)) && have.get(String(s.id)) >= num(s.v ?? s.time_updated));
   let src, handle = null;
   if (a.opencode) { handle = await openSqlite(a.opencode); src = fromSqlite(handle, wanted); }
+  else if (a.omp) src = fromFiles(a.omp, ompSession, ompIdOf, wanted);
+  else if (a.claude) src = fromFiles(a.claude, claudeSession, claudeIdOf, wanted);
   else src = fromRows(a.rows === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(a.rows, 'utf8'), wanted);
   const out = [], counts = { sessions: 0, unchanged: 0, added: 0, updated: 0, probes: 0 };
   try {
     for (const { s, skip, msgs, parts } of src) {
       counts.sessions++;
       if (skip) { counts.unchanged++; continue; }
-      const row = summarizeSession(s, msgs, parts, { node, db });
+      const row = summarizeSession(s, msgs, parts, { node, db, role: a.role || null });
       out.push(row);
       have.has(row.id) ? counts.updated++ : counts.added++;
       if (row.kind === 'probe') counts.probes++;
