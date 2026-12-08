@@ -6,6 +6,18 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A sync carries what changed, not what the files have grown to.** A node fell out of the mesh: its
+  fetch took a pack of 194988 objects where 646 were new, and stalled on its link. Measured: the
+  hub repository had `fetch.negotiationAlgorithm=skipping`, under which the fetch skipped from its
+  own unpushed commit past every commit it shared with the peer, to ones from June. mesh-sync now
+  runs git with `consecutive` whatever the repository says (8 haves, 4 s on the same link), and
+  removes temporary packs of cut-off fetches after two hours (that node had 64, 472 MB). And git
+  keeps a whole new blob of a file each commit: one node's day was 10.6 GB of new blobs for 21 MB on
+  the wire, most of it card history files of up to 20 MB and task event logs of up to 9.5 MB. A
+  node's own logs (journal, task events) now move aside as month segments at `HUBD_SEGMENT_BYTES`
+  (512 KB), read as before; a card's history, which every node appends to, goes to
+  `projects/history/<slug>/<YYYY-MM-DD>.md`, a file a day, union-merged; the single file it had is
+  kept and read first.
 - **A defect closes with its class fixed.** Closing a task tagged `defect`, `bug`, `regression` or
   `<word>-defect` asks for four lines in its ground: `class:`, `sites:`, `refactor:` (a commit or
   branch) and `guard:` (the test or check). Every close path is held to it: `hub task done`,

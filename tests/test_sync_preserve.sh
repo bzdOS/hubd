@@ -42,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 
 CARD="$TMP/hub/projects/widget.md"
-HIST="$TMP/hub/projects/history/widget.md"
+HIST="$TMP/hub/projects/history/widget"   # a file a day (task 397)
 
 cat > "$CARD" <<'EOF'
 ---
@@ -85,7 +85,7 @@ check "digest: updated" $?
 grep -qF -- '## Facts (auto)' "$CARD"
 check "auto facts: block written" $?
 
-[ -f "$HIST" ] && grep -qF -- 'Old digest line.' "$HIST"
+[ -d "$HIST" ] && grep -rqF -- 'Old digest line.' "$HIST"
 check "history: old digest archived" $?
 
 # Section order: hand Facts must stay between Digest and Facts (auto)

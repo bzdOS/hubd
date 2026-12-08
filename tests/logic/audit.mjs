@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { REPO, ok, mktmp, T0, core, cardsLib, done } from './_h.mjs';
+const histText = (root, slug) => { const d = path.join(root, 'projects', 'history', slug); let t = ''; try { for (const f of fs.readdirSync(d).sort()) t += fs.readFileSync(path.join(d, f), 'utf8'); } catch {} return t; };   // a file a day (task 397)
 
 // ── rules: a check, or an admitted wish ──
 const RL = mktmp();
@@ -155,7 +156,7 @@ core.setHubBase(AUP); core.ensureHubDirs();
   const gates = core.sectionBody(core.readCard('sec'), 'Gates');
   ok(Buffer.byteLength(gates, 'utf8') <= 520 && /gate line 19/.test(gates) && /older entries moved to/.test(gates),
     `section add: an over-cap section rotates on write, newest kept (${Buffer.byteLength(gates, 'utf8')}B)`);
-  ok(/gate line 0 /.test(fs.readFileSync(path.join(AUP, 'projects', 'history', 'sec.md'), 'utf8')) && Array.isArray(last.rotated),
+  ok(/gate line 0 /.test(histText(AUP, 'sec')) && Array.isArray(last.rotated),
     'section add: the oldest lines are in history, and the reply says what moved');
   fs.rmSync(path.join(AUP, 'limits.json'));
 
@@ -164,7 +165,8 @@ core.setHubBase(AUP); core.ensureHubDirs();
     fs.chmodSync(path.join(AUP, 'projects', 'history'), 0o2775);
     core.runCardSet({ project: 'shared', digest: 'one', by: 'dev-t' });
     core.runCardSet({ project: 'shared', digest: 'two', by: 'dev-t' });
-    const mode = fs.statSync(path.join(AUP, 'projects', 'history', 'shared.md')).mode;
+    const day = path.join(AUP, 'projects', 'history', 'shared', fs.readdirSync(path.join(AUP, 'projects', 'history', 'shared'))[0]);
+    const mode = fs.statSync(day).mode & fs.statSync(path.dirname(day)).mode;
     ok((mode & 0o060) === 0o060, `history: a digest archived in a shared hub is group rw (mode ${(mode & 0o777).toString(8)})`);
   }
 

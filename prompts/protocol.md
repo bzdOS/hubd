@@ -156,7 +156,7 @@ not in the digest is an error, never a silent no-op.
 and so is an `appendLine` that starts with a date — a dated line is an event, and events go to
 `hub_report`, which writes the right card section *and* the journal. When an accumulating section
 (Facts & hypotheses, Decisions, Communication) outgrows its limit, its OLDEST entries move to
-`projects/history/<slug>.md` and the card keeps the recent ones with a line saying where the rest
+`projects/history/<slug>/<YYYY-MM-DD>.md` and the card keeps the recent ones with a line saying where the rest
 went. Nothing is deleted: `FACT:`/`HYPO:`/`COMM:` live only in the card, so the overflow is moved,
 never trimmed. Limits are the hub's, in `limits.json` (`card.digestBytes`, `card.sectionBytes`).
 This matters because a card that cannot be read does not answer the one question it exists for:

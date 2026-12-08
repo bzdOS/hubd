@@ -250,6 +250,7 @@ const ENV = [
     ['HUBD_SYNC_TIMEOUT', '`300`', 'Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`.'],
     ['HUBD_INPROC', 'unset', 'Set to `1`: hub_brief, hub_whatsnew and hub_audit run in the MCP server\'s own process instead of a child that ends with the call (the child keeps the server\'s memory at its baseline).'],
     ['HUBD_HEAVY_CHILD', 'unset', 'Internal: set by the MCP server on the child that runs one heavy call.'],
+    ['HUBD_SEGMENT_BYTES', '524288', 'Size at which a node\'s own append-only log (its journal, its task events) is moved aside as a month segment and started again; a commit then adds at most this much of the log, not its whole history.'],
     ['HUBD_NO_SHELL', 'unset', 'Set to `1`: the stdio MCP server runs its engine in its own process, as before 0.9.92, instead of a child that the server replaces when the installed hubd changes.'],
     ['HUBD_ENGINE', 'unset', 'Internal: set by the MCP server shell on its engine child.'],
     ['HUBD_ENGINE_RESTARTED', 'unset', 'Internal: set on an engine that took over from an older one in the same session; it does not repeat the session\'s one-time tips.'],
@@ -307,14 +308,15 @@ function envPage(problems) {
 const FILES = [
   ['The hub folder', 'hub', [
     ['projects/<slug>.md', 'A project\'s card: the digest, then a section per kind of fact (Decisions, Next step, Facts & hypotheses, Owner decisions, Laws…). Markdown with YAML front matter. Two nodes\' edits merge by section once `hub card merge-driver` is in place.', '`hub card`, `hub section add`, `hub report`, `hub decide`, `hub next`, `hub sync`'],
-    ['projects/history/<slug>.md', 'What a card no longer holds: a section\'s oldest entries over the size limit, a card merged into another. Moved here, never deleted.', 'any write that grows a section past its limit, `hub cards compact`, `hub cards merge`'],
+    ['projects/history/<slug>/<YYYY-MM-DD>.md', 'What a card no longer holds: a section\'s oldest entries over the size limit, one file a day (before 0.9.92 one file, projects/history/<slug>.md, kept as it was); a card merged into another goes to projects/history/<slug>.md. Moved here, never deleted.', 'any write that grows a section past its limit, `hub cards compact`, `hub cards merge`'],
     ['resources/<slug>.md', 'A resource card: a host, a service, a role. Typed links to other cards.', '`hub resource set`'],
     ['journal.<node>.jsonl', 'The journal: one JSON entry a line, appended by this node only.', 'every report, decision, closed task and card write'],
-    ['journal.<node>-<YYYY-MM>.jsonl', 'A month of the journal, moved aside when the live file passed 2 MB (`.<n>` before `.jsonl` for a second one). Still read.', 'the journal\'s own rotation'],
+    ['journal.<node>-<YYYY-MM>.jsonl', 'A segment of the journal, moved aside under its month when the live file passed `HUBD_SEGMENT_BYTES` (512 KB; 2 MB before 0.9.92), `.<n>` before `.jsonl` for the next ones. Still read.', 'the journal\'s own rotation'],
     ['journal.life.jsonl', 'Private reports. Never leaves this node.', '`hub report --private`'],
     ['reflect.local.jsonl', 'Reflections, lessons and proposed rules written on this node. Never leaves it; read by hub reflect, the law candidates, recall and the head sensor here.', '`hub report` with a REFLECT block or `reflect`'],
     ['cards.<node>.jsonl', 'What each write did to a card (section, size, change): the card log, mesh-synced, not part of the journal; `hub log` shows it.', '`hub card`, `hub section`, `hub report`'],
     ['tasks.<node>.events.jsonl', 'Task events: added, changed, closed, and the attempts on a task. Appended by this node only; the tasks are what all nodes\' events add up to.', '`hub task`, `hub report`, `hub attempt`'],
+    ['tasks.<node>-<YYYY-MM>.events.jsonl', 'A segment of the task events, moved aside under its month when the live file passed `HUBD_SEGMENT_BYTES` (`.<n>` for the next ones). Still read; a commit then carries a segment, not the whole log.', 'the task log\'s own rotation'],
     ['tasks.json', 'The tasks, folded from every node\'s events. A cache; rebuilt when missing.', 'any command that reads tasks'],
     ['.cache/journal-last.json', 'Each project\'s last journal entry and last decision, kept per journal file; a file is read again only when it changes. Node-local, never synced; rebuilt when missing.', '`hub report`, `hub context`, `hub brief`, `hub audit`'],
     ['claims.json', 'Claims (soft locks) and their expiry.', '`hub claim`, `hub release`'],
@@ -509,7 +511,7 @@ function reportPage(tmp, mcp, problems) {
       '- **The reply** says how old the card\'s digest is (`digestAgeDays`) and, once it trails the project\'s ' +
         'journal by `staleDays` (7 by default), says so (`digestStale`) with the command that fixes it.',
       '- **A section over its size limit** (`limits.json`, `card.sectionBytes`) moves its oldest entries to ' +
-        '`projects/history/<slug>.md` on the write that grew it.',
+        '`projects/history/<slug>/<YYYY-MM-DD>.md` on the write that grew it.',
       '- **The card write** is recorded on a journal entry the report files anyway: its last decision, else its note. ' +
         'A report with neither files an entry of kind `card` for it (`card reported: FACT ×2 · NEXT — <the first line>`). ' +
         'The entry\'s `card` field names the sections written, the size of the card file after the write in bytes, ' +

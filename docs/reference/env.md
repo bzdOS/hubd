@@ -70,6 +70,7 @@ Every variable hubd reads, from the code the package ships. Set them in the envi
 | `HUBD_SYNC_TIMEOUT` | `300` | Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`. |
 | `HUBD_INPROC` | unset | Set to `1`: hub_brief, hub_whatsnew and hub_audit run in the MCP server's own process instead of a child that ends with the call (the child keeps the server's memory at its baseline). |
 | `HUBD_HEAVY_CHILD` | unset | Internal: set by the MCP server on the child that runs one heavy call. |
+| `HUBD_SEGMENT_BYTES` | 524288 | Size at which a node's own append-only log (its journal, its task events) is moved aside as a month segment and started again; a commit then adds at most this much of the log, not its whole history. |
 | `HUBD_NO_SHELL` | unset | Set to `1`: the stdio MCP server runs its engine in its own process, as before 0.9.92, instead of a child that the server replaces when the installed hubd changes. |
 | `HUBD_ENGINE` | unset | Internal: set by the MCP server shell on its engine child. |
 | `HUBD_ENGINE_RESTARTED` | unset | Internal: set on an engine that took over from an older one in the same session; it does not repeat the session's one-time tips. |

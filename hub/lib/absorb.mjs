@@ -67,7 +67,7 @@ export function runAbsorb(a = {}) {
   for (const f of [`tasks.${label}.events.jsonl`, `journal.${label}.jsonl`, `cards.${label}.jsonl`, `usage.${label}.jsonl`, path.join('absorbed', label)]) {
     if (fs.existsSync(path.join(HUB, f))) taken.push(f);
   }
-  try { for (const f of fs.readdirSync(HUB)) if (new RegExp('^journal\\.' + escRe(label) + '-\\d{4}-\\d{2}').test(f)) taken.push(f); } catch {}
+  try { for (const f of fs.readdirSync(HUB)) if (new RegExp('^(journal|tasks)\\.' + escRe(label) + '-\\d{4}-\\d{2}').test(f)) taken.push(f); } catch {}
   if (taken.length) refusals.push('label already used here: ' + taken.join(', ') + ' - pick another, an absorb happens once');
   const hardRefusals = refusals.filter(r => !a.force || r.startsWith('label already used'));
   if (hardRefusals.length) throw new Error('refused: ' + hardRefusals.join('; '));

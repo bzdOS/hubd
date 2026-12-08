@@ -818,7 +818,15 @@ export function runDoctor() {
   // append-only guard: task event logs only grow. A destructive "migration" that
   // strips fields rewrites them — catch it on git-tracked hubs (every user's doctor).
   if (fs.existsSync(path.join(HUB, '.git'))) {
-    const removed = hubGit("git diff --numstat HEAD -- '*.events.jsonl'").split('\n').reduce((s, l) => s + (parseInt(l.split('\t')[1], 10) || 0), 0);
+    // a log moved aside whole as a segment (rotateSegment) is no removal: HEAD's copy is that segment
+    const rotated = (f) => {
+      const want = hubGit(`git rev-parse -q --verify "HEAD:${f}"`);
+      const n = f.replace(/^tasks\./, '').replace(/\.events\.jsonl$/, '');
+      let segs = []; try { segs = fs.readdirSync(HUB).filter(x => x.startsWith(`tasks.${n}-`) && /-\d{4}-\d{2}(\.\d+)?\.events\.jsonl$/.test(x)); } catch {}
+      return !!want && segs.some(x => hubGit(`git hash-object "${x}"`) === want);
+    };
+    const removed = hubGit("git diff --numstat HEAD -- '*.events.jsonl'").split('\n').map(l => l.split('\t'))
+      .filter(c => (parseInt(c[1], 10) || 0) && !rotated(c[2])).reduce((s, c) => s + parseInt(c[1], 10), 0);
     if (removed) {
       warnings++;
       console.log('');

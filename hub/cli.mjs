@@ -1270,12 +1270,12 @@ command('cards', () => args[1] === 'compact', () => {
     console.log('  ' + c.slug + ': ' + c.before + 'B' + (c.after != null ? ' -> ' + c.after + 'B' : ''));
     for (const s of (c.moved || c.sections)) {
       console.log('      ' + (s.section || '') + ': ' + (s.entries != null
-        ? s.entries + ' oldest entr(y/ies), ' + s.bytes + 'B moved to projects/history/' + c.slug + '.md'
-        : s.bytes + 'B, ' + s.over + 'B over — oldest entries would move to projects/history/' + c.slug + '.md'));
+        ? s.entries + ' oldest entr(y/ies), ' + s.bytes + 'B moved to projects/history/' + c.slug + '/'
+        : s.bytes + 'B, ' + s.over + 'B over — oldest entries would move to projects/history/' + c.slug + '/'));
     }
   }
   console.log(apply
-    ? 'Nothing was deleted: every moved entry is in projects/history/<slug>.md, which syncs with the mesh.'
+    ? 'Nothing was deleted: every moved entry is in projects/history/<slug>/, which syncs with the mesh.'
     : 'Nothing written. The overflow would be MOVED to history, never dropped — FACT:/HYPO:/COMM: live only in the card.');
   done(0);
 });
@@ -1294,7 +1294,7 @@ command('cards', () => args[1] === 'merge-sections', () => {
     for (const m of (c.merged || [])) console.log('      → ## ' + m.section + ' (' + m.mode + ')');
   }
   console.log(apply
-    ? 'Merged. Lists were concatenated in file order; a second next step went to projects/history/<slug>.md, never dropped.'
+    ? 'Merged. Lists were concatenated in file order; a second next step went to projects/history/<slug>/, never dropped.'
     : 'Nothing written (dry run — add --apply --by <you>). Lists would be concatenated into the section writers reach; a second next step would move to history.');
   done(0);
 });

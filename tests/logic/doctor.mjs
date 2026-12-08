@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { REPO, ok, mktmp, run, cli, core, doc, queueLib, done } from './_h.mjs';
+const histText = (root, slug) => { const d = path.join(root, 'projects', 'history', slug); let t = ''; try { for (const f of fs.readdirSync(d).sort()) t += fs.readFileSync(path.join(d, f), 'utf8'); } catch {} return t; };   // a file a day (task 397)
 
 // ── CLI: doctor catches a LARGE destructive rewrite (numstat, no maxBuffer blind spot) ──
 const T2 = mktmp();
@@ -103,10 +104,10 @@ fs.rmSync(ML, { recursive: true, force: true });
   const factBody = core.sectionBody(card, (SEC && SEC.fact) || 'Facts & hypotheses');
   ok(Buffer.byteLength(factBody, 'utf8') <= core.cardLimits().sectionBytes + 200,
     `card cap: the accumulating section stays under the cap after ${factCount} facts (got ${Buffer.byteLength(factBody, 'utf8')}B)`);
-  const hist = fs.readFileSync(path.join(CL, 'projects', 'history', 'big.md'), 'utf8');
+  const hist = histText(CL, 'big');
   ok(/finding number 0\b/.test(hist), 'card cap: the oldest fact is in history — moved, not dropped (it lives nowhere else)');
   ok(new RegExp(`finding number ${factCount - 1}\\b`).test(card), 'card cap: the newest fact is still on the card');
-  ok(/older entries moved to projects\/history\/big\.md/.test(card), 'card cap: the card says where the rest went');
+  ok(/older entries moved to projects\/history\/big\//.test(card), 'card cap: the card says where the rest went');
   // Every fact ever written is still readable, card + history together.
   let seen = 0;
   for (let i = 0; i < factCount; i++) if (hist.includes(`finding number ${i} `) || card.includes(`finding number ${i} `)) seen++;

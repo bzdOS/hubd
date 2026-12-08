@@ -303,7 +303,7 @@ Error: appendLine starts with a date, so it is an event, not state: file it with
 ```
 
 The same rule caps a digest (8 KB by default, `card.digestBytes` in the hub's
-`limits.json`) and moves a section's oldest lines into `projects/history/<slug>.md`
+`limits.json`) and moves a section's oldest lines into `projects/history/<slug>/<YYYY-MM-DD>.md`
 when it outgrows its own cap. Moved, never dropped: the card is their only copy.
 
 ## What you have now

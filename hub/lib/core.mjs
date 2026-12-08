@@ -337,11 +337,48 @@ export function atomicWrite(file, data) {
  * append: the first writer used to leave it rw-r--r--, and the next user's card write then failed
  * on the history step, before the card itself was saved. One helper, so no caller forgets. */
 export function appendHistory(name, text) {
-  const f = path.join(HISTORY, name + '.md');
-  fs.mkdirSync(HISTORY, { recursive: true });
+  // a file a day (task 397): every node appends to a project's history, so it cannot be moved aside
+  // by size the way a node's own log is (two nodes moving it at once would each keep a copy, and the
+  // union merge would put the old lines back); a file named by the day is appended to by all and
+  // closed by the calendar. projects/history/<name>.md is the history up to this change, kept as is.
+  const dir = path.join(HISTORY, name);
+  const f = path.join(dir, new Date().toISOString().slice(0, 10) + '.md');
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    // in a shared hub the next user appends here too: the folder is group-writable like its parent
+    try { if (fs.statSync(HISTORY).mode & 0o020) fs.chmodSync(dir, fs.statSync(dir).mode | 0o2070); } catch {}
+  }
   fs.appendFileSync(f, text);
   shareMode(f);
   return f;
+}
+/** A project's history files, oldest first: the single file it had before task 397, then a file a day. */
+export function historyFiles(name) {
+  const legacy = path.join(HISTORY, name + '.md'), dir = path.join(HISTORY, name);
+  let days = [];
+  try { days = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort().map(f => path.join(dir, f)); } catch {}
+  return [...(fs.existsSync(legacy) ? [legacy] : []), ...days];
+}
+
+/* An append-only file is a segment, not a lifetime (task 397). Git keeps a whole new blob of a file
+ * on every commit that touches it, so a log appended to once a minute cost its full size each
+ * minute: on one node's day, 9531 new blobs and 10.6 GB of them, 5.7 GB from card history files of
+ * up to 20 MB and 3.1 GB from task event logs of up to 9.5 MB, for 21 MB of real change on the wire.
+ * Each sync rebuilt those objects, and a node ran out of disk. So a node's own log (its journal, its
+ * task events) is moved aside under its month once it passes HUBD_SEGMENT_BYTES (512 KB): a move is
+ * the same blob under a new name, and what each commit adds is then bounded by the segment, not by
+ * the history. Readers take the family: the segments and the live file. A file every node appends
+ * to (card history) goes by the day instead: see appendHistory. */
+export const segmentBytes = () => Number(process.env.HUBD_SEGMENT_BYTES) || 512 * 1024;
+export function rotateSegment(file, archiveFor) {
+  try {
+    if (!fs.existsSync(file) || fs.statSync(file).size <= segmentBytes()) return null;
+    const ym = new Date().toISOString().slice(0, 7);
+    let n = 1, a;
+    do { a = archiveFor(ym, n++); } while (fs.existsSync(a));   // never over an existing segment
+    fs.renameSync(file, a);
+    return a;
+  } catch { return null; }
 }
 
 export function withLock(file, fn) {
@@ -654,7 +691,16 @@ export const journalNodeOf = (base) => {
   if (!m) return '';                                    // legacy single-file journal.jsonl
   return m[1].replace(/-\d{4}-\d{2}(\.\d+)?$/, '');
 };
-export const taskEventNodeOf = (base) => (base.match(/^tasks\.(.+)\.events\.jsonl$/) || [])[1] || 'node';
+export const taskEventNodeOf = (base) => ((base.match(/^tasks\.(.+)\.events\.jsonl$/) || [])[1] || 'node').replace(/-\d{4}-\d{2}(\.\d+)?$/, '');
+/** This node's task event files: its segments (see rotateSegment) and the live log. */
+const ownTaskEventFiles = () => taskEventFiles().filter(f => taskEventNodeOf(path.basename(f)) === JOURNAL_NODE);
+/** One event onto this node's task log, the log moved aside first once it is a full segment.
+ *  Called under the TASK_EVENTS lock, as every writer of the log is. */
+function appendTaskEvent(ev) {
+  rotateSegment(TASK_EVENTS, (ym, n) => path.join(HUB, `tasks.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.events.jsonl`));
+  fs.appendFileSync(TASK_EVENTS, JSON.stringify(ev) + '\n');
+  shareMode(TASK_EVENTS);
+}
 
 // Numeric compare, not string: '0.9.10' is NEWER than '0.9.2' and sorts before it as text.
 export function cmpVersion(a, b) {
@@ -1035,12 +1081,8 @@ export function journalAppend(entry) {
   if (entry && entry.agent) touchPresenceIfOwner(entry.agent);
   withLock(JOURNAL, () => {
     try {
-      if (fs.existsSync(JOURNAL) && fs.statSync(JOURNAL).size > 2 * 1024 * 1024) {
-        const ym = new Date().toISOString().slice(0, 7);
-        let archive = path.join(HUB, `journal.${JOURNAL_NODE}-${ym}.jsonl`);
-        for (let n = 2; fs.existsSync(archive); n++) archive = path.join(HUB, `journal.${JOURNAL_NODE}-${ym}.${n}.jsonl`);
-        fs.renameSync(JOURNAL, archive);   // unique name — never overwrite an existing month-archive (was silent data loss)
-      }
+      // unique name — never over an existing month-archive (was silent data loss); see rotateSegment
+      rotateSegment(JOURNAL, (ym, n) => path.join(HUB, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
     } catch {}
     // Stamp the writer's version (writerVersions() explains why the log is the only place this
     // can live). An entry that already carries one keeps it: a forwarded or replayed line
@@ -3217,7 +3259,7 @@ export function editSection(text, heading, payload, mode) {
  *
  * WHY THE OVERFLOW IS MOVED AND NOT DROPPED. DECIDE: is journaled as well as written to the card;
  * FACT:, HYPO: and COMM: are NOT — the card is their only home (see runReport). Trimming a section
- * would therefore destroy the only copy. The overflow goes to projects/history/<slug>.md, which
+ * would therefore destroy the only copy. The overflow goes to projects/history/<slug>/<day>.md, which
  * already exists for superseded digests, is mesh-synced, and is one grep away.
  *
  * ON WRITE, never on read: cards travel between nodes by git, so a card allowed to grow here
@@ -3274,7 +3316,7 @@ function sectionEntries(body) {
 export function rotateCardOverflow(text, slug, by, limits = cardLimits()) {
   const moved = [];
   if (!text || CONFLICT_RE.test(text)) return { text, moved };   // a half-merged card is not ours to rewrite
-  const histRel = path.join('projects', 'history', slug + '.md');
+  const histRel = path.join('projects', 'history', slug) + '/';
   const parts = String(text).split(/(?=^## )/m);
   const outParts = parts.map(part => {
     const m = /^## (.+?)[ \t]*$/m.exec(part);
@@ -3568,8 +3610,7 @@ export function runReport(a) {
     };
     // Same append-only path/order as attempt: append the origin-keyed event line, then shareMode.
     // No cache rebuild here (keeps task cache/mtimes untouched; dossier reads fold on next claim).
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: origin.node, ev: 'retro', id: origin.id, keyed: 'origin', r: rec }) + '\n');
-    shareMode(TASK_EVENTS);
+    withLock(TASK_EVENTS, () => appendTaskEvent({ ts: now(), node: origin.node, ev: 'retro', id: origin.id, keyed: 'origin', r: rec }));
     reflectAppendLocal({ ts: now(), project: tObj.project || slug, agent: by, kind: 'retro', task: rtask.id, text: `lesson #${rtask.id}: ${rec.learned}` });
     summary.retro = { task: rtask.id, by, trigger: rec.trigger };
   }
@@ -4370,9 +4411,10 @@ function nextLocalSeq() {
     const esc = escRe(p);
     return new RegExp('^' + esc + '-(\\d+)$');
   });
-  try {
-    for (const l of fs.readFileSync(TASK_EVENTS, 'utf8').split('\n')) {
-      if (!l.trim()) continue;
+  // every segment of this node's log: the live one alone forgets the ids moved aside with the rest
+  for (const f of ownTaskEventFiles()) try {
+    for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (!l.includes('"ev":"add"')) continue;
       try {
         const e = JSON.parse(l);
         if (e.ev === 'add' && typeof e.id === 'string') {
@@ -4682,8 +4724,7 @@ export function runTaskAdd(a) {
       resources: Array.isArray(a.resources) ? a.resources.map(slugify) : [],
       ...(accept ? { accept, acceptBy: author } : {}),
     };
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify(signTaskEvent({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }, author)) + '\n');
-    shareMode(TASK_EVENTS);
+    appendTaskEvent(signTaskEvent({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }, author));
     rebuildTaskCache();
     journalAppend({ ts: now(), project: t.project, agent: t.by, kind: 'task', text: '+ task #' + id + ': ' + t.text });
     const out = { ok: true, task: t };
@@ -5059,8 +5100,7 @@ export function runAttemptAdd(a) {
     const top = list.reduce((m, x) => Math.max(m, Number(String(x.id).split('.').pop()) || 0), 0);
     const aid = `${t.id}.${top + 1}`;
     const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: origin.node, ev: 'attempt', id: origin.id, keyed: 'origin', aid, a: rec }) + '\n');
-    shareMode(TASK_EVENTS);
+    appendTaskEvent({ ts: now(), node: origin.node, ev: 'attempt', id: origin.id, keyed: 'origin', aid, a: rec });
     const after = rebuildTaskCache();
     const head = outcome === 'review' ? `review of ${rec.of}: ${rec.check} ${rec.verdict}` : outcome + (rec.lens ? ` [${rec.lens}]` : '');
     journalAppend({ ts: now(), project: t.project, agent: author, kind: 'attempt', text: `~ attempt #${aid} on #${t.id} ${head}` });
@@ -5169,8 +5209,7 @@ export function runTaskUpdate(a) {
     // best-effort heuristic they were written under.
     // A privileged change names its author and is signed with the author's key when this machine
     // holds it (docs/signatures.md, the sign-and-warn step).
-    fs.appendFileSync(TASK_EVENTS, JSON.stringify(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author)) + '\n');
-    shareMode(TASK_EVENTS);
+    appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author));
     rebuildTaskCache();
     /* Say WHAT changed, not just that something did. The line used to read "~ task #N → edited"
      * for every non-status edit, so the single most useful event in a coordination log — somebody

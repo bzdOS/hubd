@@ -127,7 +127,15 @@ set -u
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 export LC_ALL=C   # the case below reads git's messages; a translated one fell through to "merge failed"
 # No gc inside the commit, fetch and merge (git 2.31+ reads this); step 3 packs, once.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
+# And the fetch says what it has in plain order, whatever the repository's config says. With
+# fetch.negotiationAlgorithm=skipping set on one node's hub, its fetch skipped from its own newest
+# commit, which the peer did not have, straight past origin/main and every node ref, both of which
+# the peer did have, to commits from June; the peer was ready at the first of those and sent a pack
+# of 194988 objects where 646 were new (task 397). The same fetch with consecutive sent 8 haves and
+# took 4 s. A failed half of such a pack stayed behind as .git/objects/pack/tmp_pack_*: 64 of them,
+# 472 MB, on that node in six days.
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
+  GIT_CONFIG_KEY_1=fetch.negotiationAlgorithm GIT_CONFIG_VALUE_1=consecutive
 
 # Bound the network steps. This runs unattended on a timer, and a git that blocks forever -- a
 # wedged fetch, an unresponsive peer, a filesystem that stops answering -- leaves a process nothing
@@ -213,6 +221,8 @@ beat_age() {   # beat_age <node> -> seconds since its newest beat, or -1
 # conflict that stops the sync, and the next beat writes one line again. Local, like the drivers.
 mkdir -p .git/info 2>/dev/null
 grep -qx 'mesh/\*.beat merge=union' .git/info/attributes 2>/dev/null || echo 'mesh/*.beat merge=union' >> .git/info/attributes
+# A card's history is a file a day that every node appends to (task 397): both sides' lines are kept.
+grep -qx 'projects/history/\*/\*.md merge=union' .git/info/attributes 2>/dev/null || echo 'projects/history/*/*.md merge=union' >> .git/info/attributes
 
 # The node a per-node file belongs to: the second part of its name, in lower case as NODE is.
 # journal.<node>.jsonl and its month archives journal.<node>-<YYYY-MM>[.<n>].jsonl,
@@ -345,11 +355,26 @@ fi
 #    if any existing line was removed/changed — that means a destructive "migration"
 #    stripped fields. Migrations must APPEND set/backfill events, never rewrite. Data is
 #    richer than the code schema by design. (Journals rotate, so they are not checked.)
-if git diff HEAD -- '*.events.jsonl' 2>/dev/null | grep -E '^-[^-]' | grep -q .; then
+#    One shrink is a move: the log grown to a full segment went aside whole, under its month,
+#    as tasks.<node>-<YYYY-MM>[.N].events.jsonl (see rotateSegment in hub/lib/core.mjs), and the
+#    live file starts again. Then HEAD's copy sits byte for byte in that segment.
+rotated_log() {
+  want="$(git rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 1
+  n="${1#tasks.}"; n="${n%.events.jsonl}"
+  for a in tasks."$n"-[0-9][0-9][0-9][0-9]-[0-9][0-9]*.events.jsonl; do
+    [ -f "$a" ] && [ "$(git hash-object "$a" 2>/dev/null)" = "$want" ] && return 0
+  done
+  return 1
+}
+SHRUNK=""
+for f in $(git diff --numstat HEAD -- '*.events.jsonl' 2>/dev/null | awk '$2 != "0" {print $3}'); do
+  rotated_log "$f" || SHRUNK="$SHRUNK $f"
+done
+if [ -n "$SHRUNK" ]; then
   echo "mesh-sync: REFUSED — a task event log lost/changed lines (not append-only)." >&2
   echo "  Event logs only grow; migrations add events, never strip fields. Restore, then re-sync:" >&2
   echo "    git -C \"$DIR\" checkout -- '*.events.jsonl'" >&2
-  git diff --stat HEAD -- '*.events.jsonl' >&2
+  git diff --stat HEAD -- $SHRUNK >&2
   SYNC_WHY="a task event log lost or changed lines"
   exit 4
 fi
@@ -362,7 +387,8 @@ fi
 archived() {
   want="$(git rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 1
   b="$(basename "$1")"
-  for a in "_archive/$1" queues/archive/"${b%.queue.md}".*queue.md queues/archive/"$b"; do
+  n="${b#tasks.}"; n="${n%.events.jsonl}"
+  for a in "_archive/$1" queues/archive/"${b%.queue.md}".*queue.md queues/archive/"$b" tasks."$n"-[0-9][0-9][0-9][0-9]-[0-9][0-9]*.events.jsonl; do
     [ -f "$a" ] && [ "$(git hash-object "$a" 2>/dev/null)" = "$want" ] && return 0
   done
   return 1
@@ -490,6 +516,10 @@ fi
 
 # 2. exchange with upstream, if one is configured (the always-on hub has none)
 if git remote | grep -qx origin; then
+  # What a fetch cut off leaves behind: git removes a temporary pack only in a prune two weeks on,
+  # and a node whose fetches kept failing collected half a gigabyte of them. Two hours is past any
+  # fetch this script lets run (HUBD_SYNC_TIMEOUT), so a file that old is no live fetch's.
+  find .git/objects/pack -maxdepth 1 -type f \( -name 'tmp_pack_*' -o -name 'tmp_idx_*' -o -name 'tmp_rev_*' \) -mmin +120 -exec rm -f {} + 2>/dev/null
   TRIES="${HUBD_SYNC_PUSH_TRIES:-3}"; TRY=1
   NODE_REF="refs/nodes/$NODE"; git check-ref-format "$NODE_REF" 2>/dev/null || NODE_REF=""
   while :; do

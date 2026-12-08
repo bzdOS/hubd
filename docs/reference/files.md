@@ -11,14 +11,15 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | File | What it is | Written by | Syncs |
 | --- | --- | --- | --- |
 | `projects/<slug>.md` | A project's card: the digest, then a section per kind of fact (Decisions, Next step, Facts & hypotheses, Owner decisions, Laws…). Markdown with YAML front matter. Two nodes' edits merge by section once `hub card merge-driver` is in place. | `hub card`, `hub section add`, `hub report`, `hub decide`, `hub next`, `hub sync` | yes |
-| `projects/history/<slug>.md` | What a card no longer holds: a section's oldest entries over the size limit, a card merged into another. Moved here, never deleted. | any write that grows a section past its limit, `hub cards compact`, `hub cards merge` | yes |
+| `projects/history/<slug>/<YYYY-MM-DD>.md` | What a card no longer holds: a section's oldest entries over the size limit, one file a day (before 0.9.92 one file, projects/history/&lt;slug>.md, kept as it was); a card merged into another goes to projects/history/&lt;slug>.md. Moved here, never deleted. | any write that grows a section past its limit, `hub cards compact`, `hub cards merge` | yes |
 | `resources/<slug>.md` | A resource card: a host, a service, a role. Typed links to other cards. | `hub resource set` | yes |
 | `journal.<node>.jsonl` | The journal: one JSON entry a line, appended by this node only. | every report, decision, closed task and card write | yes |
-| `journal.<node>-<YYYY-MM>.jsonl` | A month of the journal, moved aside when the live file passed 2 MB (`.<n>` before `.jsonl` for a second one). Still read. | the journal's own rotation | yes |
+| `journal.<node>-<YYYY-MM>.jsonl` | A segment of the journal, moved aside under its month when the live file passed `HUBD_SEGMENT_BYTES` (512 KB; 2 MB before 0.9.92), `.<n>` before `.jsonl` for the next ones. Still read. | the journal's own rotation | yes |
 | `journal.life.jsonl` | Private reports. Never leaves this node. | `hub report --private` | no |
 | `reflect.local.jsonl` | Reflections, lessons and proposed rules written on this node. Never leaves it; read by hub reflect, the law candidates, recall and the head sensor here. | `hub report` with a REFLECT block or `reflect` | no |
 | `cards.<node>.jsonl` | What each write did to a card (section, size, change): the card log, mesh-synced, not part of the journal; `hub log` shows it. | `hub card`, `hub section`, `hub report` | yes |
 | `tasks.<node>.events.jsonl` | Task events: added, changed, closed, and the attempts on a task. Appended by this node only; the tasks are what all nodes' events add up to. | `hub task`, `hub report`, `hub attempt` | yes |
+| `tasks.<node>-<YYYY-MM>.events.jsonl` | A segment of the task events, moved aside under its month when the live file passed `HUBD_SEGMENT_BYTES` (`.<n>` for the next ones). Still read; a commit then carries a segment, not the whole log. | the task log's own rotation | yes |
 | `tasks.json` | The tasks, folded from every node's events. A cache; rebuilt when missing. | any command that reads tasks | no |
 | `.cache/journal-last.json` | Each project's last journal entry and last decision, kept per journal file; a file is read again only when it changes. Node-local, never synced; rebuilt when missing. | `hub report`, `hub context`, `hub brief`, `hub audit` | no |
 | `claims.json` | Claims (soft locks) and their expiry. | `hub claim`, `hub release` | no |

@@ -211,7 +211,7 @@ Violating these means it is not this product.
   and reading the largest was refused by the caller's context budget. hubd refuses an
   over-long digest and a dated `appendLine` (that is an event — `hub report` takes it),
   and moves the oldest entries of an over-long section into
-  `projects/history/<slug>.md`. Moved, never dropped: facts written by `hub_report`
+  `projects/history/<slug>/<YYYY-MM-DD>.md`. Moved, never dropped: facts written by `hub_report`
   live only in the card. `hub cards compact` catches up a hub that grew first.
 - **Patching a digest leaves the rest byte for byte** — `hub card <slug> --replace
   "<old>" --with "<new>"` (or `hub_card_set({replace:[{from,to}], appendLine})`) fixes

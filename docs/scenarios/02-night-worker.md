@@ -30,14 +30,14 @@ her, and the brief shows it as buttons.
 
 ```bash
 hub task add "bump the dependencies and run the full suite" -p wiki --assignee night --by alice
-hub task add "find why tests/search.spec.ts fails one run in ten" -p wiki --assignee night --by alice
+hub task add "find why tests/search.spec.ts fails one run in ten" -p wiki --tag defect --assignee night --by alice
 hub task add "fix the dead links in docs/" -p wiki --assignee night --by alice
 hub queue send night "Tonight: your three wiki tasks, any order. Stop at 06:00. Anything that needs a decision goes to alice's queue as a question, never into a guess." --from alice
 ```
 
 ```text
 Task #oak-1 added: bump the dependencies and run the full suite
-Task #oak-2 added: find why tests/search.spec.ts fails one run in ten
+Task #oak-2 added: find why tests/search.spec.ts fails one run in ten  #defect
 Task #oak-3 added: fix the dead links in docs/
 → night.oak.queue.md delivered
 ```
@@ -89,6 +89,10 @@ hub usage add --agent night -p wiki --task oak-1 --seconds 1260 --tokens-in 3800
 hub claim --task oak-2 -t 480 --agent night
 hub report -p wiki --agent night <<'EOF'
 FACT: search.spec.ts flaked because the index rebuilds on a timer; the test now waits for the index-ready event. 200 runs, 0 failures (was 19 of 200)
+class: a test reads the index before the timer's rebuild has finished
+sites: 3 specs read the index after a write: search, suggest, tags (grep -l "index." tests/)
+refactor: task/index-ready - all three wait on one helper, waitIndexReady()
+guard: lint rule no-index-read-without-ready, red on a spec that reads the index unwaited
 DONE: oak-2
 EOF
 hub usage add --agent night -p wiki --task oak-2 --seconds 2950 --tokens-in 910000 --tokens-out 44000 --cost 3.30 --model sonnet
@@ -99,10 +103,12 @@ Started #oak-1: 2bcb3d8a-5745-44c7-a8ef-81319437bd02 (until 2026-10-08 00:05)
 Reported to wiki: 1 fact, closed #oak-1, released 1 task claim
 recorded for night [wiki] #oak-1: 1260s, 401000 tokens, $1.42
 Started #oak-2: 2a9395d8-7f54-4d76-8576-4ac7989d77db (until 2026-10-08 00:05)
-Reported to wiki: 1 fact, closed #oak-2, released 1 task claim
+Reported to wiki: 1 fact, closed #oak-2, released 1 task claim, note
 recorded for night [wiki] #oak-2: 2950s, 954000 tokens, $3.3
 ```
 
+oak-2 is tagged `defect`, so `DONE:` closes it only with its class fixed: the `class:`, `sites:`,
+`refactor:` and `guard:` lines are part of the report's ground, and without them it stays open.
 The evidence is on the card, so `hub recall "search.spec"` finds it next month. The
 claim says the task is taken: a second worker on the role would not be offered it,
 and if this session dies, the claim lapses and the task is offered again.
@@ -151,6 +157,7 @@ hub usage --days 1
 TASKS (1 open):
    #oak-3 [wiki] fix the dead links in docs/  @night
 JOURNAL (48h):
+ 10-07 16:05 [wiki/night] note: class: a test reads the index before the timer's rebuild has
  10-07 16:05 [wiki/night] done: #oak-2 find why tests/search.spec.ts fails one run in ten —
  …
 LOCKS:

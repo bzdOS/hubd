@@ -42,12 +42,12 @@ export function runCardsCompact(a = {}) {
     // Each card's own journal hears of it too: a card that shrank with nothing in its project's
     // journal to say why reads exactly like a write that was lost.
     cardLogAppend({ ts: now(), project: slug, agent: a.by || 'hubd', kind: 'card', card: cardTrace(text, rot.text, rot.moved.map(m => m.section), 'compact'),
-      text: `card compacted: ${rot.moved.map(m => `${m.section} (${m.entries} entries)`).join(', ')} moved to projects/history/${slug}.md` });
+      text: `card compacted: ${rot.moved.map(m => `${m.section} (${m.entries} entries)`).join(', ')} moved to projects/history/${slug}/` });
     cards.push({ slug, before, after: Buffer.byteLength(rot.text, 'utf8'), moved: rot.moved });
   }
   if (a.apply && cards.length) {
     journalAppend({ ts: now(), project: 'hub', agent: a.by || 'hubd', kind: 'note',
-      text: `cards compacted: ${cards.length} card(s) over ${lim.sectionBytes}B per section; the overflow is in projects/history/<slug>.md` });
+      text: `cards compacted: ${cards.length} card(s) over ${lim.sectionBytes}B per section; the overflow is in projects/history/<slug>/` });
   }
   return { ok: true, apply: !!a.apply, limits: lim, cards };
 }

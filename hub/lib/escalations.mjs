@@ -24,7 +24,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HISTORY, parseTs, slugify, readCard, sectionBody, sectionHeadings, liveHeading, hasHeading, roleRegistry } from './core.mjs';
+import { HISTORY, historyFiles, parseTs, slugify, readCard, sectionBody, sectionHeadings, liveHeading, hasHeading, roleRegistry } from './core.mjs';
 import { recentBlocks, idCompare } from './queue.mjs';
 
 export const ANSWERED_HOURS = 24;
@@ -49,7 +49,9 @@ function entriesOf(body) {
 /** The bodies of the overflow blocks a project's history holds for the section, oldest first. */
 function overflowBodies(slug, headings) {
   let text;
-  try { text = fs.readFileSync(path.join(HISTORY, slug + '.md'), 'utf8'); } catch { return []; }
+  // all of it: the month segments the history was moved aside into, then the live file (task 397)
+  text = historyFiles(slug).map(f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } }).join('');
+  if (!text) return [];
   const names = headings.map(h => h.toLowerCase());
   const out = [];
   for (const chunk of text.split(HISTORY_BLOCK_RE)) {

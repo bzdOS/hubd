@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { ok, mktmp, run, cli, T0, core, doc, conflictsLib, cardsLib, done } from './_h.mjs';
+const histText = (root, slug) => { const d = path.join(root, 'projects', 'history', slug); let t = ''; try { for (const f of fs.readdirSync(d).sort()) t += fs.readFileSync(path.join(d, f), 'utf8'); } catch {} return t; };   // a file a day (task 397)
 
 // ── core: card-set / sync must preserve ALL owner sections, not just "## Facts" ──
 // regression: the writer used to keep only "## Facts" and silently drop any other
@@ -23,7 +24,7 @@ ok(/## Roadmap[\s\S]*ship it/.test(cs), 'card-set: custom "## Roadmap" preserved
 ok(/## Decisions[\s\S]*files-first/.test(cs), 'card-set: custom "## Decisions" preserved');
 ok(/owner_kind: mixed/.test(cs), 'card-set: frontmatter preserved');
 ok(!/## Next step/.test(cs), 'card-set: existing card NOT re-scaffolded with the template');
-ok(fs.existsSync(path.join(TC, 'projects', 'history', 'demo.md')), 'card-set: old digest archived to history');
+ok(histText(TC, 'demo').length > 0, 'card-set: old digest archived to history');
 
 // ── card-set patch mode: fix one line, leave the owner's framing byte-for-byte ──
 core.runCardSet({ project: 'demo', by: 'test', digest: 'OWNER FRAME — lane A, gate #87 first\nstatus: article v17, 156-item instrument\nwave-2 deploy pending' });
@@ -475,7 +476,7 @@ core.setHubBase(MS2); core.ensureHubDirs();
     'merge: a repeated heading is folded into the first, entries in file order');
   ok((card.match(/^## (Up next|Next step)$/gm) || []).length === 1 && /live step/.test(card) && !/stale english step/.test(card),
     'merge: two next-step sections leave the LIVE one, not two current steps');
-  ok(/stale english step/.test(fs.readFileSync(path.join(MS2, 'projects', 'history', 'dup.md'), 'utf8')), 'merge: the superseded step is in history, not dropped');
+  ok(/stale english step/.test(histText(MS2, 'dup')), 'merge: the superseded step is in history, not dropped');
   ok(cardsLib.cardSectionIssues(card).length === 0, 'merge: nothing doubled is left');
   // Declared aliases are the only way a look-alike heading joins a key.
   fs.writeFileSync(path.join(MS2, 'projects', 'hand.md'), '# hand\n\n## Digest\n\nd\n\n## Facts\n\n- curated\n\n## Known things\n\n- fact: x\n');
@@ -584,7 +585,7 @@ core.setHubBase(T0); core.ensureHubDirs();
   fs.writeFileSync(path.join(TR, 'limits.json'), JSON.stringify({ card: { sectionBytes: 400 } }));
   cardsLib.runCardsCompact({ apply: true, by: 'own' });
   e = core.cardLogEntries('big').find(x => x.kind === 'card');
-  ok(e && e.agent === 'own' && /^card compacted: Log \(\d+ entries\) moved to projects\/history\/big\.md$/.test(e.text) &&
+  ok(e && e.agent === 'own' && /^card compacted: Log \(\d+ entries\) moved to projects\/history\/big\/$/.test(e.text) &&
     e.card.op === 'compact' && e.card.bytes === size('big') && e.card.delta === size('big') - b0 && e.card.delta < 0 && !core.lastJournalByProject().big,
     `cards compact: the shrunk card's own journal says why, outside the freshness signal (${e && e.text})`);
   fs.rmSync(path.join(TR, 'limits.json'));
