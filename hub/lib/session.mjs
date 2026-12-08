@@ -74,6 +74,9 @@ let cached;
 /** Subscriber id for this process, or null to use the shared per-node cursor. */
 export function sessionId() {
   if (cached !== undefined) return cached;
+  // an engine under the MCP shell (hub/index.mjs) is the shell's session, not a process of its own
+  const as = clean(process.env.HUBD_SESSION_AS || '');
+  if (as) return (cached = as === 'none' ? null : as);
   const explicit = clean(process.env.HUBD_SESSION || '');
   if (explicit) return (cached = 's-' + explicit);
   const pp = process.ppid;
@@ -101,6 +104,8 @@ export function sessionId() {
 let cachedSub;
 export function subscriberId() {
   if (cachedSub !== undefined) return cachedSub;
+  const subAs = clean(process.env.HUBD_SUBSCRIBER_AS || '');
+  if (subAs) return (cachedSub = subAs === 'none' ? null : subAs);
   const sub = clean(process.env.HUBD_SUBSCRIBER || '');
   if (sub) return (cachedSub = 'u-' + sub);
   const explicit = clean(process.env.HUBD_SESSION || '');

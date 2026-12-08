@@ -4,7 +4,7 @@
 // dies; a rule that names a command line, or that a worker declared, never runs.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { REPO, ok, mktmp, reap, done } from './_h.mjs';
 
 const W = mktmp();
@@ -59,8 +59,11 @@ const s1 = server(), s2 = server();
 const out = { [s1.pid]: '', [s2.pid]: '' };
 for (const s of [s1, s2]) { s.stdout.on('data', d => { out[s.pid] += d; }); s.stderr.resume(); }
 const leaseOf = () => { try { return JSON.parse(fs.readFileSync(path.join(D, '.reactions', 'janitor.elm.lease'), 'utf8')); } catch { return null; } };
+// the server a client spawns is a shell; the lease is its engine's, a child of it (task 389)
+const parentOf = (pid) => { try { return Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim()); } catch { return 0; } };
+const serverOf = (pid) => [s1, s2].find(s => s.pid === pid || s.pid === parentOf(pid));
 const first = await until(() => leaseOf());
-ok(first && [s1.pid, s2.pid].includes(first.pid), `one of the two servers holds the janitor's lease (${first && first.pid})`);
+ok(first && serverOf(first.pid), `one of the two servers holds the janitor's lease (${first && first.pid})`);
 const cursor = await until(() => fs.existsSync(path.join(D, '.watch', 'reaction-janitor-elm.json')));
 ok(cursor, 'the rule keeps a cursor of its own, from the moment it first ran');
 
@@ -99,9 +102,9 @@ await sleep(2500);
 ok(!fs.existsSync(MARK), 'no refused rule ever ran');
 
 // the holder dies without letting go; the other server takes the lease
-const holder = leaseOf().pid === s1.pid ? s1 : s2, other = holder === s1 ? s2 : s1;
+const holder = serverOf(leaseOf().pid), other = holder === s1 ? s2 : s1;
 holder.kill('SIGKILL');
-const moved = await until(() => { const l = leaseOf(); return l && l.pid === other.pid; }, 8000);
+const moved = await until(() => { const l = leaseOf(); return l && serverOf(l.pid) === other; }, 8000);
 ok(moved, 'the holder is killed: its lease passes to the other server at once (its pid is gone)');
 ok(!out[s1.pid] && !out[s2.pid], 'the commands\' output never reached a server\'s stdout, where it speaks JSON-RPC');
 

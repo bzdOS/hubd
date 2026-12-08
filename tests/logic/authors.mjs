@@ -755,39 +755,71 @@ core.setHubBase(T0); core.ensureHubDirs();
 }
 
 
-/* ── a server whose install moved on under it says so ──
+/* ── a server whose install moves on under it picks up the new code (task 389) ──
  * A self-update replaces the files, not the running process. A head's server ran a build from
- * before the close guard for five days and closed another project's task through it (task 386). */
+ * before the close guard for five days and closed another project's task through it (task 386),
+ * and a session is not restarted in the middle of a turn. The server the client talks to is a
+ * shell; its engine is a child, and a new one starts when the installed version changes. */
 await (async () => {
   const P = mktmp();
   fs.cpSync(path.join(REPO, 'hub'), path.join(P, 'hub'), { recursive: true });
   fs.cpSync(path.join(REPO, 'prompts'), path.join(P, 'prompts'), { recursive: true });
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
-  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.0-old' }));
+  const corePath = path.join(P, 'hub/lib/core.mjs'), coreB = fs.readFileSync(corePath, 'utf8');
+  const coreA = coreB.replace('function checkCloser(t, by, a) {', 'function checkCloser(t, by, a) {\n  return;');
+  if (coreA === coreB) throw new Error('test setup: checkCloser not found in core.mjs');
+  fs.writeFileSync(corePath, coreA);   // version A: no close guard
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.0-a' }));
   const HH = mktmp();
-  const child = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH, HUBD_AGENT: 'dev-t' }, stdio: ['pipe', 'pipe', 'ignore'] }));
-  let buf = ''; const waiters = new Map();
-  child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); waiters.get(m.id)?.(m); } });
-  let n = 10;
-  const ask = (name) => new Promise(res => { const id = ++n; waiters.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } }) + '\n'); });
-  const footer = (m) => (m.result?.content || []).slice(1).map(c => c.text).join('\n');
-  const first = footer(await ask('hub_presence'));
-  ok(!/this hubd server runs/.test(first), `stale server: a server that runs what is installed says nothing of it (${first.slice(0, 80)})`);
-  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.1-new' }));
-  // the check is throttled with the environment notes; a fresh process sees the change at its first call
-  child.kill();
-  const c2 = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH, HUBD_AGENT: 'dev-t' }, stdio: ['pipe', 'pipe', 'ignore'] }));
+  core.setHubBase(HH); core.ensureHubDirs();
+  const role = (slug, attrs) => core.runResourceSet({ slug, type: 'role', attrs, by: 'owner' });
+  role('ab-head', { rank: 'head', project: 'ab', status: 'live' });
+  role('ab-dev', { rank: 'worker', project: 'ab', head: '[[ab-head]]' });
+  role('cd-dev', { rank: 'worker', project: 'cd' });
+  const add = () => core.runTaskAdd({ project: 'ab', text: 'the node memory is measured', assignee: 'ab-dev', by: 'ab-head' }).task.id;
+  const t1 = add(), t2 = add(), t3 = add();
+  core.setHubBase(T0); core.ensureHubDirs();
+
+  const server = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH }, stdio: ['pipe', 'pipe', 'ignore'] }));
+  let buf = ''; const waiters = new Map(), lines = [];
+  server.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); lines.push(line); const m = JSON.parse(line); buf = buf.slice(i + 1); waiters.get(m.id)?.(m); } });
+  let n = 0;
+  const rpc = (method, params) => new Promise(res => { const id = ++n; waiters.set(id, res); server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+  const close = (id, by) => rpc('tools/call', { name: 'hub_task_update', arguments: { id, status: 'done', why: 'free -m on the node = 812 MB used of 2 GB, the measure script printed OK', by } });
+  const text = (m) => (m.result?.content || []).map(c => c.text).join('\n');
+  await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  const a = await close(t1, 'cd-dev');
+  ok(!a.result?.isError, `shell: version A (no guard) lets another project's worker close (${text(a).slice(0, 80)})`);
+
+  fs.writeFileSync(corePath, coreB);   // the update: version B, with the guard
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.1-b' }));
+  await new Promise(r => setTimeout(r, 5200));   // the shell looks at the install at most every 5 s
+  const b = await close(t2, 'cd-dev');
+  ok(b.result?.isError && /assigned to ab-dev: cd-dev may not close it/.test(text(b)),
+    `shell: the same server, after the install moved to B, applies B's guard on the next call (${text(b).slice(0, 90)})`);
+  ok(!/this hubd server runs/.test(text(b)), 'shell: no "restart this server" note: there is nothing to restart');
+  ok(!/New here\?|Call hub_whatsnew/.test(text(b)), 'shell: the new engine does not say the session\'s one-time tips again');
+  const c = await close(t3, 'ab-dev');
+  ok(!c.result?.isError, `shell: the assignee closes under B (${text(c).slice(0, 80)})`);
+  ok(lines.every(l => !/shell-init-/.test(l)) && lines.filter(l => /"id":1,/.test(l)).length === 1,
+    'shell: the replayed initialize is not answered to the client');
+  server.stdin.end();
+  const code = await new Promise(r => server.on('exit', r));
+  ok(code === 0, `shell: the client closing its pipe ends the shell and its engines (exit ${code})`);
+
+  // without the shell (HUBD_NO_SHELL=1) a server whose install moved on still says so
+  const c2 = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH, HUBD_AGENT: 'dev-t', HUBD_NO_SHELL: '1' }, stdio: ['pipe', 'pipe', 'ignore'] }));
   let b2 = '';
   const seen = (id) => new Promise(res => { const f = () => (b2.includes(`"id":${id}`) ? res(b2) : setTimeout(f, 20)); f(); });
   c2.stdout.on('data', d => { b2 += d; });
   c2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
-  await seen(1);   // the server has loaded its code, as 1.0.1-new
-  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.2-newer' }));
+  await seen(1);
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.2-c' }));
   c2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'hub_presence', arguments: {} } }) + '\n');
   const out = await seen(2);
   c2.kill();
-  ok(/this hubd server runs 1\.0\.1-new, and 1\.0\.2-newer is installed under it/.test(out) && /Restart/.test(out),
-    'stale server: once the install under it moves on, every answer says to restart it');
+  ok(/this hubd server runs 1\.0\.1-b, and 1\.0\.2-c is installed under it/.test(out) && /Restart/.test(out),
+    'no shell: once the install under it moves on, every answer says to restart it');
 })();
 
 done();

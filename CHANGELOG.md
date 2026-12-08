@@ -6,6 +6,15 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A running session picks up an update without a restart.** A self-update replaced the files,
+  not the MCP server a session had started: a head's server ran a build from before the close guard
+  for five days and closed another project's task through it. The stdio server is now a thin shell
+  that holds the client's pipe and the session's identity; the work runs in an engine child on the
+  installed code. When the installed version changes (looked at on a call, at most every 5 s, and
+  every 30 s while idle), a new engine takes the next calls and the old one exits once it has
+  answered the calls it holds. An engine that dies mid-call answers those calls with an error and
+  the next call gets a new one. HTTP and `hubd commons` run in one process as before;
+  `HUBD_NO_SHELL=1` does so for stdio too, and only then does a server say that it is stale.
 - **Less noise in what every node reads.** A day of a fleet hub was 2000 journal entries: a third of
   them reflections, lessons and proposed rules, a tenth card patches. Now:
   - a reflection (the `reflect` field or a `REFLECT` block) and a task's lesson stay on the node that

@@ -18,7 +18,7 @@ const commands = [...new Set([...help.matchAll(/^ {2}(\S[^\s|]*)/gm)].map(m => m
 const cliMd = page('cli.md');
 ok(commands.length > 40 && commands.every(c => cliMd.includes(`\n## ${c}\n`)), `reference: cli.md has a section for each of the ${commands.length} commands in hub help`);
 
-const server = fs.readFileSync(path.join(REPO, 'hub/index.mjs'), 'utf8');
+const server = fs.readFileSync(path.join(REPO, 'hub/engine.mjs'), 'utf8');
 const tools = [...new Set([...server.matchAll(/\{ name: '(hub_\w+)',/g)].map(m => m[1]))];
 const mcpMd = page('mcp.md');
 ok(tools.length > 40 && tools.every(t => mcpMd.includes(`\n### ${t}\n`)), `reference: mcp.md has a section for each of the ${tools.length} tools`);

@@ -228,7 +228,7 @@ fs.rmSync(TE, { recursive: true, force: true });
 // timeout: every recorded call above ~60s was aborted by the client, and the old
 // default of 170 was never usable. Guard the schema and the implementation together
 // so the advertised number and the applied number cannot drift apart.
-const idxSrc = fs.readFileSync(path.join(REPO, 'hub/index.mjs'), 'utf8');
+const idxSrc = fs.readFileSync(path.join(REPO, 'hub/engine.mjs'), 'utf8');
 ok(!/a\.timeout \|\| 170/.test(idxSrc), 'queue wait: implementation no longer defaults to the unusable 170s');
 ok((idxSrc.match(/a\.timeout \|\| 45/g) || []).length === 2, 'queue wait: both wait tools default to 45s');
 ok(!/default 170/.test(idxSrc), 'queue wait: schema no longer advertises 170s');
