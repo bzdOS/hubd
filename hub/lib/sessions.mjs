@@ -323,100 +323,130 @@ function jsonlFiles(root) {
   walk(root, 0);
   return out;
 }
-const linesOf = (f) => {
-  const out = [];
-  for (const l of fs.readFileSync(f, 'utf8').split('\n')) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch {} }
-  return out;
-};
+/* A line at a time, never the whole file: one Claude Code session was 677 MB, past the longest
+ * string the runtime holds. A tool's answer is cut down to what the ledger keeps as soon as it is
+ * read, so what stays in memory is the thinned session, not its text. */
+function eachLine(file, fn) {
+  const fd = fs.openSync(file, 'r');
+  const buf = Buffer.alloc(4 << 20);
+  let rest = [];
+  const line = (b) => { if (!b.length) return; let o; try { o = JSON.parse(b.toString('utf8')); } catch { return; } fn(o); };
+  try {
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+      let from = 0;
+      for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, from)) {
+        const piece = buf.subarray(from, i);
+        line(rest.length ? Buffer.concat([...rest, piece]) : piece);
+        rest = []; from = i + 1;
+      }
+      if (from < n) rest.push(Buffer.from(buf.subarray(from, n)));
+    }
+    if (rest.length) line(Buffer.concat(rest));
+  } finally { fs.closeSync(fd); }
+}
 const ms = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => x && x.type === 'text').map(x => x.text).join('\n') : '');
 const argsOf = (v) => { if (typeof v !== 'string') return v ?? null; try { return JSON.parse(v); } catch { return v; } };
+const emptyTotals = { tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 };
 
 /** omp: <role dir>/sessions/<cwd>/<time>_<id>.jsonl. The role is the directory above sessions/. */
-export function ompSession(file, lines, mtime) {
-  const head = lines.find(o => o.type === 'session') || {};
-  const id = 'omp:' + (head.id || path.basename(file, '.jsonl').replace(/^.*_/, ''));
+export function ompSession(file, mtime) {
   const m = /[\\/]([^\\/]+)[\\/]sessions[\\/]/.exec(file);
-  const msgs = [], parts = [];
-  const results = new Map();
-  for (const o of lines) if (o.type === 'message' && o.message && o.message.role === 'toolResult') results.set(o.message.toolCallId, o);
-  let n = 0, last = ms(head.timestamp);
-  for (const o of lines) {
-    if (o.type !== 'message' || !o.message) continue;
-    const M = o.message, at = ms(o.timestamp);
+  let head = null, n = 0, t0 = 0, last = 0;
+  const msgs = [], parts = [], calls = new Map();
+  eachLine(file, (o) => {
+    const at = ms(o.timestamp);
+    if (at && (!t0 || at < t0)) t0 = at;
     if (at > last) last = at;
-    if (M.role !== 'user' && M.role !== 'assistant') continue;
-    const mid = `${id}:${String(++n).padStart(6, '0')}`;
-    msgs.push({ id: mid, at, role: M.role, agent: null, model: M.role === 'assistant' && M.model ? (M.provider ? M.provider + '/' : '') + M.model : null,
-      error: M.stopReason === 'error' || !!M.errorMessage });
+    if (o.type === 'session' && !head) head = o;
+    if (o.type !== 'message' || !o.message) return;
+    const M = o.message;
+    if (M.role === 'toolResult') {
+      const c = calls.get(M.toolCallId);
+      if (c) { calls.delete(M.toolCallId); c.p.at = at || c.p.at; thinTool(c.p, { tool: c.name, input: c.input, output: textOf(M.content), ok: !M.isError }); }
+      return;
+    }
+    if (M.role !== 'user' && M.role !== 'assistant') return;
+    const mid = `${String(++n).padStart(6, '0')}`;
     let k = 0;
     const pid = () => `${mid}:${String(++k).padStart(3, '0')}`;
-    if (M.role === 'user') { const t = textOf(M.content); if (t) parts.push(thinText({ id: pid(), msg: mid, at }, t)); continue; }
+    msgs.push({ id: mid, at, role: M.role, agent: null, model: M.role === 'assistant' && M.model ? (M.provider ? M.provider + '/' : '') + M.model : null,
+      error: M.stopReason === 'error' || !!M.errorMessage });
+    if (M.role === 'user') { const t = textOf(M.content); if (t) parts.push(thinText({ id: pid(), msg: mid, at }, t)); return; }
     const u = M.usage;
     if (u) parts.push({ id: pid(), msg: mid, at, type: 'step-finish', tok: [num(u.input), num(u.output), 0, num(u.cacheRead), num(u.cacheWrite)],
       cost: num(u.cost && u.cost.total) });
     for (const c of Array.isArray(M.content) ? M.content : []) {
       if (!c || c.type !== 'toolCall') continue;
-      const r = results.get(c.id), rm = r ? r.message : null;
-      thinTool(parts[parts.push({ id: pid(), msg: mid, at: r ? ms(r.timestamp) : at }) - 1],
-        { tool: c.name, input: argsOf(c.arguments ?? c.partialArgs), output: rm ? textOf(rm.content) : '', ok: !!rm && !rm.isError });
+      const p = { id: pid(), msg: mid, at };
+      parts.push(p);
+      calls.set(c.id, { p, name: c.name, input: argsOf(c.arguments ?? c.partialArgs) });
     }
-  }
-  return { s: { id, client: 'omp', agent: m ? m[1] : null, directory: head.cwd || null, parent_id: null, time_created: ms(head.timestamp) || last,
-    time_updated: last, v: mtime, tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 }, msgs, parts };
+  });
+  for (const c of calls.values()) thinTool(c.p, { tool: c.name, input: c.input, output: '', ok: false });   // never answered
+  const id = 'omp:' + ((head && head.id) || path.basename(file, '.jsonl').replace(/^.*_/, ''));
+  for (const x of msgs) x.id = `${id}:${x.id}`;
+  for (const p of parts) { p.msg = `${id}:${p.msg}`; p.id = `${id}:${p.id}`; }
+  return { s: { id, client: 'omp', agent: m ? m[1] : null, directory: (head && head.cwd) || null, parent_id: null,
+    time_created: (head && ms(head.timestamp)) || t0 || last, time_updated: last, v: mtime, ...emptyTotals }, msgs, parts };
 }
 
 /** Claude Code: <projects>/<cwd>/<session>.jsonl, and its subagents' files under <session>/subagents/. */
-export function claudeSession(file, lines, mtime) {
+export function claudeSession(file, mtime) {
   const sub = /[\\/]([^\\/]+)[\\/]subagents[\\/]([^\\/]+)\.jsonl$/.exec(file);
-  const first = lines.find(o => o.sessionId) || {};
-  const base = 'claude:' + (first.sessionId || (sub ? sub[1] : path.basename(file, '.jsonl')));
-  const id = sub ? `${base}:${sub[2]}` : base;
-  const results = new Map();
-  for (const o of lines) if (o.type === 'user' && o.message && Array.isArray(o.message.content))
-    for (const c of o.message.content) if (c && c.type === 'tool_result') results.set(c.tool_use_id, { at: ms(o.timestamp), out: textOf(c.content), err: !!c.is_error });
   // an answer is written as several lines, one per block, under one message id; its usage grows
-  const answers = new Map(), order = [];
-  let t0 = 0, last = 0, cwd = null;
-  for (const o of lines) {
+  const answers = new Map(), order = [], calls = new Map();
+  let t0 = 0, last = 0, cwd = null, sessionId = null;
+  eachLine(file, (o) => {
     const at = ms(o.timestamp);
     if (at && (!t0 || at < t0)) t0 = at;
     if (at > last) last = at;
     if (o.cwd && !cwd) cwd = o.cwd;
-    if (o.type === 'assistant' && o.message && o.message.id) {
-      const M = o.message;
+    if (o.sessionId && !sessionId) sessionId = o.sessionId;
+    const M = o.message;
+    if (!M) return;
+    if (o.type === 'assistant' && M.id) {
       let a = answers.get(M.id);
-      if (!a) { a = { at, model: M.model, blocks: [], tok: [0, 0, 0, 0, 0], br: o.gitBranch, error: !!o.isApiErrorMessage }; answers.set(M.id, a); order.push({ k: 'a', id: M.id, at }); }
-      for (const c of Array.isArray(M.content) ? M.content : []) a.blocks.push(c);
+      if (!a) { a = { at, model: M.model, tools: [], tok: [0, 0, 0, 0, 0], br: o.gitBranch, error: !!o.isApiErrorMessage }; answers.set(M.id, a); order.push({ k: 'a', id: M.id }); }
+      for (const c of Array.isArray(M.content) ? M.content : []) {
+        if (!c || c.type !== 'tool_use') continue;
+        const p = { at };
+        a.tools.push(p);
+        calls.set(c.id, { p, name: c.name, input: c.input });
+      }
       const u = M.usage || {};
       const t = [num(u.input_tokens), num(u.output_tokens), 0, num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens)];
       for (let i = 0; i < 5; i++) if (t[i] > a.tok[i]) a.tok[i] = t[i];
-    } else if (o.type === 'user' && o.message && !o.isMeta) {
-      const t = textOf(o.message.content);
-      if (t) order.push({ k: 'u', at, text: t });
+    } else if (o.type === 'user' && !o.isMeta) {
+      if (Array.isArray(M.content)) for (const c of M.content) {
+        if (!c || c.type !== 'tool_result') continue;
+        const call = calls.get(c.tool_use_id);
+        if (call) { calls.delete(c.tool_use_id); call.p.at = at || call.p.at; thinTool(call.p, { tool: call.name, input: call.input, output: textOf(c.content), ok: !c.is_error }); }
+      }
+      const t = textOf(M.content);
+      if (t) order.push({ k: 'u', at, part: thinText({}, t) });
     }
-  }
+  });
+  for (const c of calls.values()) thinTool(c.p, { tool: c.name, input: c.input, output: '', ok: false });   // never answered
+  const base = 'claude:' + (sessionId || (sub ? sub[1] : path.basename(file, '.jsonl')));
+  const id = sub ? `${base}:${sub[2]}` : base;
   const msgs = [], parts = [];
   let n = 0;
   for (const e of order) {
     const mid = `${id}:${String(++n).padStart(6, '0')}`;
     let k = 0;
     const pid = () => `${mid}:${String(++k).padStart(3, '0')}`;
-    if (e.k === 'u') { msgs.push({ id: mid, at: e.at, role: 'user', agent: null, model: null, error: false }); parts.push(thinText({ id: pid(), msg: mid, at: e.at }, e.text)); continue; }
+    if (e.k === 'u') { msgs.push({ id: mid, at: e.at, role: 'user', agent: null, model: null, error: false }); parts.push(Object.assign(e.part, { id: pid(), msg: mid, at: e.at })); continue; }
     const a = answers.get(e.id);
     if (a.model === '<synthetic>') continue;
     msgs.push({ id: mid, at: a.at, role: 'assistant', agent: null, model: a.model ? 'anthropic/' + a.model : null, error: a.error });
     const step = { id: pid(), msg: mid, at: a.at, type: 'step-finish', tok: a.tok, cost: 0 };
     if (/^task\//.test(String(a.br || ''))) step.br = [a.br];
     parts.push(step);
-    for (const c of a.blocks) {
-      if (!c || c.type !== 'tool_use') continue;
-      const r = results.get(c.id);
-      parts.push(thinTool({ id: pid(), msg: mid, at: r ? r.at : a.at }, { tool: c.name, input: c.input, output: r ? r.out : '', ok: !!r && !r.err }));
-    }
+    for (const p of a.tools) parts.push(Object.assign(p, { id: pid(), msg: mid }));
   }
   return { s: { id, client: 'claude', agent: null, directory: cwd, parent_id: sub ? base : null, time_created: t0 || last, time_updated: last, v: mtime,
-    tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 }, msgs, parts };
+    ...emptyTotals }, msgs, parts };
 }
 
 function* fromFiles(root, read, idOf, wanted) {
@@ -424,7 +454,7 @@ function* fromFiles(root, read, idOf, wanted) {
     const mtime = Math.floor(fs.statSync(f).mtimeMs);
     const id = idOf(f);
     if (id && !wanted({ id, v: mtime })) { yield { s: { id }, skip: true }; continue; }
-    const r = read(f, linesOf(f), mtime);
+    const r = read(f, mtime);
     if (!r.msgs.length) continue;
     yield wanted(r.s) ? r : { s: r.s, skip: true };
   }

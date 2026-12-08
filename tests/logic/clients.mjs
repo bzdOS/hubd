@@ -95,7 +95,7 @@ fs.writeFileSync(path.join(ccDir, sid + '.jsonl'), [
     content: [{ type: 'text', text: `${hdr('10:42', 'cedar-15', 'cedar-3')}\n\nbuild the gamma thing` }] }] } }),
   L({ type: 'assistant', timestamp: iso(43), gitBranch: 'task/gamma', message: { id: 'msg_2', model: 'claude-test-1', role: 'assistant',
     content: [{ type: 'tool_use', id: 'tu2', name: 'Bash', input: { command: 'git commit -am gamma' } }], usage: usage(5, 60, 2000, 0) } }),
-  L({ type: 'user', timestamp: iso(44), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: '[task/gamma 9f8e7d6] gamma\n 2 files changed' }] } }),
+  L({ type: 'user', timestamp: iso(44), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: '[task/gamma 9f8e7d6] gamma\n 2 files changed\n' + 'x'.repeat(9 << 20) }] } }),   // longer than the 4 MB read buffer
   L({ type: 'assistant', timestamp: iso(45), message: { id: 'msg_3', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'x' }], usage: usage(0, 0, 0, 0) } }),
 ].map(o => JSON.stringify(o)).join('\n') + '\n');
 
@@ -116,7 +116,7 @@ const segs = (r) => r.log.filter(e => e.seg).map(e => e.seg);
 ok(JSON.stringify(segs(cc).map(g => g.tok)) === '[[3,40,0,1000,10],[5,60,0,2000,0]]',
   'Claude Code: an answer written over several lines counts once, its usage at the largest; a synthetic one not at all');
 ok(segs(cc)[1].sha.includes('9f8e7d6') && segs(cc)[1].br.includes('task/gamma') && segs(omp)[0].br.includes('task/beta-tidy') &&
-  segs(Ld['oc-1']).some(g => (g.sha || []).includes('1a2b3c4')), 'work: the branch and the commit each step touched, in every client');
+  segs(Ld['oc-1']).some(g => (g.sha || []).includes('1a2b3c4')), 'work: the branch and the commit each step touched, in every client, a line longer than the read buffer too');
 ok(segs(omp)[0].paid === 0.001 && JSON.stringify(segs(omp).map(g => g.tok)) === '[[210,22,0,5,0]]', 'omp: tokens and what it paid, per step');
 const raw = fs.readFileSync(sessions.ledgerFile(), 'utf8');
 ok(!/secret thought|build the gamma thing|tidy up|fix it/.test(raw), 'ledger: no text a session said is kept, from any client');
