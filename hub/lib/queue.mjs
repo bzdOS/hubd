@@ -31,7 +31,7 @@ import path from 'node:path';
 import { startToken } from './session.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
-  roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive } from './core.mjs';
+  roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -2426,9 +2426,17 @@ function noReaderError(role, gone) {
   return e;
 }
 
+/* A message about a task points at it; the task holds the text (task 387: 20 thousand queue messages
+ * a day, most of them the task's text again, in full, to each reader). */
+export const TASK_MSG_MAX = 600;
+
 export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
+  if (task != null && task !== '' && String(text ?? '').length > TASK_MSG_MAX)
+    throw Object.assign(new Error(`a message about task #${task} is ${String(text).length} characters, ${TASK_MSG_MAX} at most: ` +
+      `the task holds the text. Append what is new to the task (hub_task_update, the old text whole and the addition after it), ` +
+      `and send ${role} the id with one line of what to do.`), { code: 'too-long' });
   if (!newReader) { const gone = queueReaderGone(role, { root: r }); if (gone) throw noReaderError(role, gone); }
   let taskKnown, asGiven;
   if (task != null && task !== '') {
@@ -2481,12 +2489,77 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
   return { ...(remote ? {} : { file }), ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
     ...(depth ? { pending: depth.pending, oldestWaiting: depth.oldestWaiting, ...(remote ? {} : { consumedHere: seenHere }),
       ...(readOn.length ? { readOn: readOn.map(x => x.node) } : {}),
-      unacked: depth.unacked || 0, unackedDay: depth.unackedDay || 0, ...(depth.oldestUnacked ? { oldestUnacked: depth.oldestUnacked } : {}),
-      ...(note ? { note } : {}),
-      /* A count of unacked blocks reads as a consumer that stopped. A role that reads every block and
-       * has never acked one counts its whole history there: say that, not the bare number. A role
-       * that acks counts its history too: say what of it came in the last day. */
-      ...(depth.unacked && !depth.everAcked ? { ackNote: `This role reads its queue but has never acked a block: the ${depth.unacked} unacked are its whole history, not a backlog. Delivery is the read mark above; ask its runner to ack what it has handled.` }
-        : depth.unacked > (depth.unackedDay || 0) ? { ackNote: `${depth.unackedDay || 0} of the ${depth.unacked} unacked came in the last 24 h; the rest is history back to ${depth.oldestUnacked || 'an unknown time'}, delivered and never acked. What waits now is pending, above.` } : {}) } : {}),
+      ...(note ? { note } : {}) } : {}),
+    /* Read is handled, for a sender (task 387): a sender that saw "unacked" sent again, not knowing
+     * whether it had been read; 37% of a day's messages were ever acked. What a sender acts on is
+     * `pending`, what nobody has read. A block whose reader's session ended in
+     * the middle of its turn still comes back to the next reader (redeliverable), unseen here. */
     ...(repliedAcked.length ? { repliedAcked } : {}) };
+}
+
+/* A report addressed to a role (hub_report to / TO:) is delivered to its queue (task 383). A role is
+ * one with a role card or a queue file; a short name stands for the one fleet role that ends in it. Anything else is said back as not delivered, never dropped silently. */
+setReportDelivery((to, text, { from, task } = {}) => {
+  try {
+    const reg = roleRegistry();
+    let role = String(to).replace(/^@/, '').trim().toLowerCase();
+    // a short name ("orchestrator") is the one fleet role whose name ends in it, when there is exactly one
+    if (!reg.has(role)) {
+      const fl = [...reg.values()].filter(x => x.rank === 'fleet' && x.role.endsWith('-' + role)).map(x => x.role);
+      if (fl.length === 1) role = fl[0];
+    }
+    try { assertRole(role); } catch { return { ok: false, why: 'not a role name' }; }
+    const root = resolveQueueRoot();
+    const qdir = path.join(root, 'queues');
+    let hasQueue = false;
+    try { hasQueue = fs.readdirSync(qdir).some(f => f === `${role}.queue.md` || (f.startsWith(role + '.') && f.endsWith('.queue.md'))); } catch {}
+    if (!reg.has(role) && !hasQueue) return { ok: false, why: 'no role card and no queue by that name' };
+    // a long report about a task is sent as its head and a pointer to the journal, the rule above
+    const body = task != null && task !== '' && text.length > TASK_MSG_MAX ? text.slice(0, TASK_MSG_MAX - 60) + '… (the whole report is in the journal)' : text;
+    queueSendChecked(role, body, { from, root, task });
+    return { ok: true, role };
+  } catch (e) { return { ok: false, why: String(e.message || e).split('\n')[0].slice(0, 160) }; }
+});
+
+
+/* hub noise: what the hub wrote in a window, by kind, and how much of it is a decision (task 387).
+ * The goal it measures against: a day's journal within 250 entries, decisions, blockers and
+ * handoffs not lost. Decisions are the journal's decisions and verdicts; the rest is counted so the
+ * part that grows is seen. */
+export const NOISE_GOAL = 250;
+const NOISE_DECISION = new Set(['decision', 'verdict']);
+export function runNoise({ since = '24h', root } = {}) {
+  const sinceMs = sinceToMs(since);
+  const days = Math.max((Date.now() - sinceMs) / 86400000, 1 / 24);
+  const kinds = {};
+  let total = 0, decisions = 0, bytes = 0;
+  for (const e of journalEntries(sinceMs)) {
+    if (!(parseTs(e.ts).getTime() >= sinceMs)) continue;
+    if (e.private) continue;   // the life braid is this machine's, not the hub's flow
+    total++;
+    bytes += JSON.stringify(e).length + 1;
+    const k = e.kind || 'note';
+    kinds[k] = (kinds[k] || 0) + 1;
+    if (NOISE_DECISION.has(k) || (k === 'note' && /^\s*(ACCEPT|REJECT)\b/.test(e.text || ''))) decisions++;
+  }
+  const cardLog = cardLogEntries(null, { sinceMs }).length;
+  let reflections = 0; for (const _ of reflectLocalEntries(sinceMs)) reflections++;
+  const qdir = path.join(root ?? resolveQueueRoot(), 'queues');
+  let messages = 0;
+  try {
+    for (const f of fs.readdirSync(qdir).filter(f => f.endsWith('.queue.md'))) {
+      let t = ''; try { t = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+      for (const m of t.matchAll(/^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · from /gm)) if (parseTs(m[1]).getTime() >= sinceMs) messages++;
+    }
+  } catch {}
+  const perDay = (n) => Math.round(n / days);
+  return {
+    since: new Date(sinceMs).toISOString().slice(0, 16).replace('T', ' '), days: Math.round(days * 100) / 100,
+    journal: { entries: total, perDay: perDay(total), kb: Math.round(bytes / 1024), goalPerDay: NOISE_GOAL, overGoal: perDay(total) > NOISE_GOAL,
+      decisions, decisionShare: total ? Math.round((decisions / total) * 1000) / 10 : 0,
+      byKind: Object.fromEntries(Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, { n, perDay: perDay(n) }])) },
+    cardLog: { entries: cardLog, perDay: perDay(cardLog) },
+    reflectionsHere: { entries: reflections, perDay: perDay(reflections) },
+    queues: { messages, perDay: perDay(messages) },
+  };
 }

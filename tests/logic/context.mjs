@@ -416,7 +416,7 @@ ok(recallLib.runRecall({ query: 'health collected' }).hits.some(h => /never coll
 const priv = core.runReport({ project: 'personal', by: 'dev-t', text: 'energy was low', private: true });
 ok(priv.private === true && fs.existsSync(path.join(SL, 'journal.life.jsonl')),
   'private: prose goes to the local-only life braid');
-ok(!fs.readFileSync(path.join(SL, `journal.${core.JOURNAL_NODE}.jsonl`), 'utf8').includes('energy was low'),
+ok(!(fs.existsSync(path.join(SL, `journal.${core.JOURNAL_NODE}.jsonl`)) && fs.readFileSync(path.join(SL, `journal.${core.JOURNAL_NODE}.jsonl`), 'utf8').includes('energy was low')),
   'private: and NOT into the mesh-synced journal');
 ok(JSON.parse(fs.readFileSync(path.join(SL, 'journal.life.jsonl'), 'utf8').trim()).private === true,
   'private: the entry is stamped, so anything copying text can tell what it is holding');

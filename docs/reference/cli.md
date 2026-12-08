@@ -49,6 +49,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`usage`](#usage) | what the work cost, measured and supplied; record what a piece of work cost |
 | [`sessions`](#sessions) | a client's sessions into the ledger: tokens, model and orders per session |
 | [`price`](#price) | list prices, to put a notional price on the ledger |
+| [`noise`](#noise) | the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions |
 | [`stats`](#stats) | what the sessions cost per task, model, role or day, and what came of it |
 | [`rules`](#rules) | the team's rules (AGENTS.md), or add one |
 | [`operator`](#operator) | the operator's card |
@@ -172,7 +173,7 @@ Also: `hub where`
 
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
 - `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
-- `hub task done <id> --why "<ground>" --by <you>` — close a task on a ground: what was checked, what it showed
+- `hub task done <id> --why "<ground>" [--force] --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
@@ -275,6 +276,10 @@ Also: `hub res`
 ## price
 
 - `hub price pull [--from <file>] [--dry] | map <model> <OpenRouter id | -> --by <you> | list [--json]` — list prices, to put a notional price on the ledger
+
+## noise
+
+- `hub noise [--since 24h|7d|<time>] [--json]` — the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions
 
 ## stats
 
@@ -388,7 +393,7 @@ The commands each flag appears with, in their usage lines.
 | `--exec` | [watch](#watch) |
 | `--follow` | [watch](#watch) |
 | `--for` | [now](#now) |
-| `--force` | [sweep](#sweep), [key](#key) |
+| `--force` | [task](#task), [sweep](#sweep), [key](#key) |
 | `--from` | [price](#price), [queue](#queue) |
 | `--from-now` | [queue](#queue) |
 | `--group` | [stats](#stats) |
@@ -399,7 +404,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
@@ -443,7 +448,7 @@ The commands each flag appears with, in their usage lines.
 | `--seconds` | [usage](#usage) |
 | `--section` | [card](#card) |
 | `--set` | [section](#section) |
-| `--since` | [log](#log), [watch](#watch), [reflect](#reflect), [stats](#stats), [queue](#queue) |
+| `--since` | [log](#log), [watch](#watch), [reflect](#reflect), [noise](#noise), [stats](#stats), [queue](#queue) |
 | `--skip-tags` | [now](#now) |
 | `--src` | [section](#section) |
 | `--stale-days` | [recall](#recall) |

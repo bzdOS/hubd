@@ -14,7 +14,7 @@ import {
   runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES,
   runTaskRetag, TASK_CATS, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
-  runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, journalAppend, activeClaims,
+  runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
   CONFLICT_RE, runHeartbeat, runPresence, ownerWaiting, runWhereAmI, HUB_GITIGNORE, ensureLocalIgnores,
   trackedNodeLocal, freezeFile, readFreeze, setReadOnly, cardTraceText, sinceToMs, runCardShow,
 } from './lib/core.mjs';
@@ -40,7 +40,7 @@ import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
 import { createRoleKey, loadRoleKey } from './lib/keys.mjs';
-import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles } from './lib/queue.mjs';
+import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -688,7 +688,10 @@ command('log', () => {
   if (!(n > 0)) die(`-n: "${nArg}" is not a count above 0`);
   let sinceMs = null;
   if (since != null) { try { sinceMs = sinceToMs(since); } catch (e) { die(e.message); } }
-  const entries = journalTail(proj, n, { sinceMs, agent, to });
+  // the card log rides along (task 387): a card's writes left the journal, not the log a person reads
+  const merged = [...journalTail(proj, Infinity, { sinceMs, agent, to }), ...(to ? [] : cardLogEntries(proj, { sinceMs: sinceMs ?? -Infinity, agent }))]
+    .sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0));
+  const entries = Number.isFinite(n) ? merged.slice(-n) : merged;
   // --json: the entries as-is. Scripts were regex-parsing the text line and losing
   // everything a one-line render drops (fleet head_sense.py, 2026-09-27).
   if (args.includes('--json')) { console.log(JSON.stringify(entries)); done(0); }
@@ -849,6 +852,8 @@ command('report', () => {
   }
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
   if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
+  if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}`);
+  if (r.undeliveredNote) console.error('  warning: ' + r.undeliveredNote);
   const onlyNote = r.note && !r.reflect && !r.decisions && !r.facts && !r.hypos && !r.comms && !r.next && !r.handoff && !r.done.length && !r.tasks.length;
   if (onlyNote) console.error('  hint: a note-only report is usually coordination — "I\'m on it" is a `hub claim`, not a report (see HUBD.md).');
   done(0);
@@ -912,11 +917,11 @@ command('task', () => {
   } else if (sub === 'done') {
     // bare number or node-scoped string (task #194) — runTaskUpdate compares by String();
     // read past flags in any order, so `hub task done --by x 42` closes 42, not "--by".
-    let pos; try { pos = positionals(2, { values: ['--by', '--why'] }); } catch (e) { die(e.message + '\nUsage: hub task done <id> --why "<what was checked, what it showed>" --by <you>'); }
+    let pos; try { pos = positionals(2, { values: ['--by', '--why'], booleans: ['--force'] }); } catch (e) { die(e.message + '\nUsage: hub task done <id> --why "<what was checked, what it showed>" [--force] --by <you>'); }
     const id = pos[0];
     if (!id) die('Id required: hub task done <id> --why "<what was checked, what it showed>"');
     const why = getFlag('--why');
-    let r; try { r = runTaskUpdate({ id, status: 'done', why: typeof why === 'string' ? why : undefined, by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    let r; try { r = runTaskUpdate({ id, status: 'done', why: typeof why === 'string' ? why : undefined, ...(args.includes('--force') ? { force: true } : {}), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     console.log(r.noop === 'already-done'
       ? `Task #${id} was already closed${r.closedAt ? ' ' + r.closedAt : ''} — nothing changed`
       : `Task #${id} closed`);
@@ -963,7 +968,7 @@ command('task', () => {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
     const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'], booleans: ['--replace'] }); } catch (e) { die(e.message + '\n' + UU); }
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
@@ -972,7 +977,7 @@ command('task', () => {
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
       accept: str('--accept') };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
-    let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), ...(args.includes('--force') ? { force: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     const t = r.task || {};
     console.log(`Task #${id} updated` + (patch.assignee != null ? ` → @${t.assignee || patch.assignee}` : ''));
     for (const w of r.warnings || []) console.log('  warning: ' + w);
@@ -1237,6 +1242,7 @@ command('absorb', () => {
   if (ids.length) console.log('  ids:      ' + ids.slice(0, 6).map(([o, n]) => o + ' -> ' + n).join(', ') + (ids.length > 6 ? ', ... (' + ids.length + ' total, all in the manifest)' : ''));
   console.log('  journal:  ' + r.journal.entries + ' entr(y/ies) from ' + (r.journal.files.join(', ') || 'no file'));
   if (r.usage.entries) console.log('  usage:    ' + r.usage.entries + ' entr(y/ies)');
+  if (r.cardLog && r.cardLog.entries) console.log('  card log: ' + r.cardLog.entries + ' entr(y/ies)');
   if (r.malformed) console.log('  malformed lines dropped: ' + r.malformed);
   console.log('  queues:   ' + r.queues.length + ' file(s) kept under absorbed/' + r.as + '/queues/ - never re-delivered');
   for (const u of r.unread) console.log('    UNREAD  ' + u.file + ': ' + u.blocks + ' block(s), ' + u.bytes + ' B' + (u.everRead ? '' : ' (never had a reader here)') + '  -> re-send on purpose if it still matters');
@@ -1936,6 +1942,20 @@ command('price', () => {
   die('price subcommands: pull [--from <file>] [--dry], map <our model> <OpenRouter id | -> --by <you>, list');
 });
 
+/* hub noise: a window's writes by kind and the share of decisions (task 387). */
+command('noise', () => {
+  const since = getFlag('--since');
+  if (since === true) die('--since needs a value: 24h, 7d or a time');
+  let r; try { r = runNoise({ since: since || '24h', root: resolveQueueRoot() }); } catch (e) { die(e.message); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  const J = r.journal;
+  console.log(`since ${r.since} (${r.days} day(s))`);
+  console.log(`journal: ${J.entries} entries, ${J.perDay} a day (goal ${J.goalPerDay}${J.overGoal ? ', over it' : ''}), ${J.kb} KB; decisions ${J.decisions} (${J.decisionShare}%)`);
+  for (const [k, v] of Object.entries(J.byKind)) console.log(`  ${String(v.perDay).padStart(5)}/day  ${k}`);
+  console.log(`card log: ${r.cardLog.perDay}/day · reflections kept here: ${r.reflectionsHere.perDay}/day · queue messages: ${r.queues.perDay}/day`);
+  done(0);
+});
+
 command('stats', () => {
   const val = (k) => { const v = getFlag(k); if (v === true) die(`${k} needs a value`); return v || undefined; };
   const r = runStats({ group: val('--group'), since: val('--since'), project: val('-p'), task: val('--task'), check: args.includes('--check') });
@@ -2367,13 +2387,8 @@ command('queue', () => {
       console.log(`${r.role}${tag}: ${r.total} message(s) — ` + (r.fanout
         ? 'delivered PER READER; a broadcast role has no shared position'
         : `${r.delivered} delivered, ${r.pending} pending`));
-      if (!r.fanout && r.unhandled) {
-        console.log(r.everAcked
-          ? `  read but not handled: ${r.unhandled} (delivered, no ack yet — the turn that took them has not said it is done); acked: ${r.acked}`
-          : `  read but not handled: ${r.unhandled} — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack ${r.role} <id>`);
-        const ids = r.unackedIds || [];
-        if (ids.length) console.log(`    unacked: ${ids.slice(0, 12).join(', ')}${ids.length > 12 ? ` … and ${ids.length - 12} more` : ''}`);
-      } else if (!r.fanout && r.acked) console.log(`  all read blocks handled (acked: ${r.acked})`);
+      // read is handled (task 387): what waits is `pending`; acks, where a runner sends them, are counted apart
+      if (!r.fanout && r.delivered) console.log(`  read: ${r.delivered} (a block read counts as handled; one whose reader's session ended mid-turn goes to the next reader)${r.acked ? `; acked: ${r.acked}` : ''}`);
       // Read positions are mesh-wide: this node's cursor or any node's read mark, whichever is further.
       const readAt = (f) => f.readTo === null ? '   nobody has read this file — no cursor here, no read mark from any node'
         : `   read to ${f.readTo}/${f.bytes}B ` + (f.readBy ? `on ${f.readBy}${f.readAt ? ' at ' + f.readAt : ''}` : 'here') +
@@ -2642,7 +2657,7 @@ const HELP = [
   ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>', 'a new task; --accept: the check that closes it (hub sweep)'],
   ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)'],
   ['sweep [--force] [--dry] [--json]', "run the open tasks' accept commands here; exit 0 closes the task"],
-  ['task done <id> --why "<ground>" --by <you>', 'close a task on a ground: what was checked, what it showed'],
+  ['task done <id> --why "<ground>" [--force] --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],
   ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts'],
   ['attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]', 'record what you tried on a task and what came of it'],
@@ -2678,6 +2693,7 @@ const HELP = [
   ['sessions ingest --opencode <db> | --rows <file|-> [--node <n>] [--db <label>] [--dry] [--json]', "a client's sessions into the ledger: tokens, model and orders per session",
     'opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite'],
   ['price pull [--from <file>] [--dry] | map <model> <OpenRouter id | -> --by <you> | list [--json]', 'list prices, to put a notional price on the ledger'],
+  ['noise [--since 24h|7d|<time>] [--json]', 'the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions'],
   ['stats [--group task|model|role|day] [--since 7d|<date>] [-p <proj>] [--task <id>] [--check] [-n 20] [--json]', 'what the sessions cost per task, model, role or day, and what came of it',
     'tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe\'s'],
   ['rules [--append "<rule>" --by <you>]', "the team's rules (AGENTS.md), or add one"],

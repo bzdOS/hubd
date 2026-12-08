@@ -804,7 +804,7 @@ const AK = mktmp();
   await queueLib.queueWait('ak', { root: AK, timeout: 0 });
   ok(queueLib.peekQueueDepthWithAcks('ak', { root: AK }).unacked === 12, 'acks: a delivered block is unacked until acked');
   const never = queueLib.queueSendChecked('ak', 'order 13', { from: 'dev-t', root: AK, newReader: true });
-  ok(never.unacked === 12 && /never acked a block/.test(never.ackNote || ''), 'acks: a role that reads and has never acked is said to be one: its unacked count is its history, not a backlog');
+  ok(never.unacked === undefined && !never.ackNote, 'acks: read is handled for a sender (task 387): the send says nothing of acks');
   queueLib.queueAck('ak', 'n1-12', { root: AK });
   queueLib.queueAck('ak', '3', { root: AK });
   const u = queueLib.peekQueueDepthWithAcks('ak', { root: AK });
@@ -1331,12 +1331,11 @@ const AK = mktmp();
   ok(err('reader-x') === '', 'no reader: a queue read once is a queue with a reader');
   // read is not handled: status says what was delivered and never acked, apart from the history
   const st = cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out;
-  ok(/read but not handled: 1 — this role has never acked a block/.test(st), `status: a block read and never acked is counted apart (${st.split('\n')[1]})`);
+  ok(/read: 1 \(a block read counts as handled/.test(st) && !/not handled/.test(st), `status: a block read counts as handled (task 387) (${st.split('\n')[1]})`);
   const ackId = (fs.readFileSync(path.join(NR, 'queues', fs.readdirSync(path.join(NR, 'queues')).find(f => /^reader-x\..*queue\.md$/.test(f))), 'utf8').match(/· id (\S+)/) || [])[1];
-  ok(new RegExp(`unacked: ${ackId}\\b`).test(st), `status: and names the unacked block by id (${st})`);
   cli(['queue', 'ack', 'reader-x', ackId], { env: e, cwd: NR });
   const st2 = cli(['queue', 'status', 'reader-x'], { env: e, cwd: NR }).out;
-  ok(!/read but not handled/.test(st2) && /all read blocks handled \(acked: 1\)/.test(st2), `status: acked, it is handled, and the acked count is shown (${ackId}: ${st2})`);
+  ok(/read: 1 .*; acked: 1/.test(st2), `status: an ack, where a runner sends one, is counted apart (${ackId}: ${st2})`);
   // forward: the block goes whole, under one line that says who passed it on
   const long = 'point 1: gate-head needs the port list by noon\npoint 2: and the TLS cert path\n  indented, kept as is';
   const sent = queueLib.queueSendChecked('reader-x', long, { from: 'dispatch-a', root: NR, task: undefined });
@@ -1391,8 +1390,66 @@ const AK = mktmp();
     const rep = queueLib.queueSendChecked('relay-head-x', 'found it: the ring buffer wraps early', { from: 'relay-dev', root: NR, task: tk, newReader: true });
     const after = queueLib.getUnacked('relay-dev', { root: NR });
     ok((rep.repliedAcked || []).length === 1 && after.total === before.total - 1, `reply is an ack: relay-dev answering about ${tk} acks the block it got about it, not the other (${JSON.stringify(rep.repliedAcked)})`);
-    ok(typeof rep.unackedDay === 'number', 'send: the reply carries unackedDay');
+    ok(rep.unackedDay === undefined && typeof rep.pending === 'number', 'send: the reply carries what is pending, not what is unacked');
   }
+}
+
+
+// ── a report addressed to a role reaches its queue (task 383) ──
+{
+  const RQ = mktmp();
+  const prevDir = process.env.HUBD_TEAM_DIR; process.env.HUBD_TEAM_DIR = RQ;
+  core.setHubBase(RQ); core.ensureHubDirs();
+  core.runResourceSet({ slug: 'mesh-orchestrator', type: 'role', attrs: { rank: 'fleet' }, by: 'owner' });
+  core.runResourceSet({ slug: 'shop-head', type: 'role', attrs: { rank: 'head', project: 'shop' }, by: 'owner' });
+  const r1 = core.runReport({ project: 'shop', by: 'shop-head', to: 'orchestrator', text: 'COMM: where do the keys of the free tiers live on the node?' });
+  const pend = queueLib.peekQueueDepth('mesh-orchestrator', { root: RQ });
+  const qtext = fs.readdirSync(path.join(RQ, 'queues')).filter(f => f.startsWith('mesh-orchestrator.') && f.endsWith('.queue.md')).map(f => fs.readFileSync(path.join(RQ, 'queues', f), 'utf8')).join('');
+  ok(r1.delivered && r1.delivered[0].to === 'mesh-orchestrator' && r1.delivered[0].asGiven === 'orchestrator' && pend.pending === 1 &&
+    /from shop-head/.test(qtext) && /report by shop-head on shop \(journal /.test(qtext) && /keys of the free tiers/.test(qtext),
+    `report to=orchestrator: the COMM line is pending in the queue of the one fleet role named so, from the report's author (${JSON.stringify(r1.delivered)}, pending ${pend.pending})`);
+  const card = fs.readFileSync(path.join(RQ, 'projects', 'shop.md'), 'utf8');
+  ok(/keys of the free tiers/.test(card) && core.journalTail('shop', 20).some(e => /keys of the free tiers|card reported/.test(e.text)), 'and the card and the journal hold it as before');
+  const r2 = core.runReport({ project: 'shop', by: 'shop-head', text: 'TO: shop-head\nCOMM: a note to myself on the next release' });
+  ok(r2.delivered && r2.delivered[0].to === 'shop-head', 'a TO: line addresses it the same way');
+  const r3 = core.runReport({ project: 'shop', by: 'shop-head', to: 'nobody-here', text: 'COMM: a question for a role that does not exist' });
+  ok(!r3.delivered && r3.undelivered[0].to === 'nobody-here' && /not delivered: nobody-here/.test(r3.undeliveredNote) && /hub_queue_send/.test(r3.undeliveredNote) &&
+    !fs.readdirSync(path.join(RQ, 'queues')).some(f => f.startsWith('nobody-here')),
+    'to=<unknown>: the reply says it was not delivered and nothing is queued');
+  const r4 = core.runReport({ project: 'shop', by: 'shop-head', to: 'fleet', text: 'COMM: for every reader' });
+  ok(!r4.delivered && !r4.undelivered, 'to=fleet stays a journal addressee: no queue, no warning');
+  if (prevDir === undefined) delete process.env.HUBD_TEAM_DIR; else process.env.HUBD_TEAM_DIR = prevDir;
+  core.setHubBase(T0); core.ensureHubDirs();
+}
+
+
+// ── a message about a task points at it: 600 characters at most, the task holds the text (task 387) ──
+{
+  const LQ = mktmp();
+  const long = 'the whole requirement again, '.repeat(30);
+  let e = null; try { queueLib.queueSendChecked('long-r', long, { from: 'head-l', root: LQ, task: 'pine-7', newReader: true }); } catch (x) { e = x; }
+  ok(e && e.code === 'too-long' && /600 at most/.test(e.message) && /hub_task_update/.test(e.message) && !fs.existsSync(path.join(LQ, 'queues')) || (e && e.code === 'too-long' && !fs.readdirSync(path.join(LQ, 'queues')).some(f => f.startsWith('long-r'))),
+    `queue send: a long message about a task is refused, and told to append to the task and send the id (${e && e.message.slice(0, 70)})`);
+  ok(!!queueLib.queueSendChecked('long-r', 'take pine-7: the new acceptance is in the task', { from: 'head-l', root: LQ, task: 'pine-7', newReader: true }),
+    'queue send: a short one about the task goes through');
+  ok(!!queueLib.queueSendChecked('long-r', long, { from: 'head-l', root: LQ, newReader: true }), 'queue send: a long message about no task is not limited here');
+}
+
+
+// ── hub noise: a window's writes by kind and the share of decisions (task 387) ──
+{
+  const NZ = mktmp(); core.setHubBase(NZ); core.ensureHubDirs();
+  core.runReport({ project: 'nz', by: 'nz-head', text: 'DECIDE: ship on Monday | the tests are green' });
+  core.runReport({ project: 'nz', by: 'nz-dev', text: 'built it\nREFLECT\ngoal: build\nresult: done\nobstacle: none\ninstead: n/a\nrule: none' });
+  core.runCardSet({ project: 'nz', digest: 'state', by: 'nz-head' });
+  queueLib.queueSendChecked('nz-dev', 'take nz-1', { from: 'nz-head', root: NZ, newReader: true });
+  const n = queueLib.runNoise({ since: '1h', root: NZ });
+  ok(n.journal.entries === 2 && n.journal.decisions === 1 && n.journal.decisionShare === 50 && n.journal.byKind.decision.n === 1 && n.journal.byKind.note.n === 1 &&
+    n.cardLog.entries === 1 && n.reflectionsHere.entries === 1 && n.queues.messages === 1 && n.journal.goalPerDay === 250,
+    `noise: the journal by kind with the decisions' share; the card log, this machine's reflections and the queues apart (${JSON.stringify({ j: n.journal.entries, d: n.journal.decisions, c: n.cardLog.entries, r: n.reflectionsHere.entries, q: n.queues.messages })})`);
+  const c = cli(['noise', '--since', '1h'], { env: { HUBD_DIR: NZ, HUBD_TEAM_DIR: NZ } });
+  ok(c.code === 0 && /journal: 2 entries/.test(c.out) && /decisions 1 \(50%\)/.test(c.out), `noise: the CLI says the same (${c.out.split('\n')[1]})`);
+  core.setHubBase(T0); core.ensureHubDirs();
 }
 
 done();

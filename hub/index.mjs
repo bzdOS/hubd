@@ -169,7 +169,8 @@ const TOOLS = [
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' }, status: { type: 'string', enum: ['open', 'done'] }, why: { type: 'string', description: 'required with status=done: the ground for closing, what was checked and what it showed ("5 of 5 frames in showcase/, check_frames OK"). Kept on the task and in the journal.' },
       importance: { type: 'string', enum: ['high', 'med', 'normal'] },
       text: { type: 'string', description: 'the whole new text. To add, send the old text whole with the addition after it; a text that does not continue the old one is refused unless replace is true' },
-      replace: { type: 'boolean', description: 'true: the text replaces the old one, which stays on the task as previousText' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
+      replace: { type: 'boolean', description: 'true: the text replaces the old one, which stays on the task as previousText' },
+      force: { type: 'boolean', description: 'with status=done: close a task assigned to someone else (not its author, not its project\'s head); the ground then says so' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
       cat: { type: 'string', description: 'technical | communicative | decision | chore — anything else is kept as a tag instead' },
       tags: { type: 'array', items: { type: 'string' }, description: 'free-form labels; replaces the task\'s tag list' },
       assignee: { type: 'string' }, by: { type: 'string' },
@@ -789,6 +790,14 @@ function missingRequired(name, args, raw) {
 // on every result until the next release all the same. There this line is the telling: said once,
 // then recomputed on the next call, which no longer finds it.
 let envNudgeLine = null, envNudgeAt = 0;
+/* The version installed where this server's code came from. A self-update replaces the files and
+ * not the running process: a session that started before it writes through the old code for as long
+ * as it lives. Measured: a head's server ran a build from before the close guard for five days and
+ * closed another project's task through it (task 386). */
+function installedVersion() {
+  try { return JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return null; }
+}
+
 function envNudge() {
   if (envNudgeAt && Date.now() - envNudgeAt < 5 * 60000) return envNudgeLine;
   envNudgeAt = Date.now();
@@ -800,6 +809,9 @@ function envNudge() {
     if (env.total) n = `⚠ environment: ${env.total} item(s) need attention (${env.items[0].id}${env.total > 1 ? ', …' : ''}) — ${hasWhatsnew ? 'hub_whatsnew' : '`hub doctor`'} lists them with what to do.`;
     if (session && !hasWhatsnew && env.items.some(i => i.id === 'protocol-changed')) { ackEnvNotices(session); envNudgeAt = 0; }
   } catch {}
+  const installed = installedVersion();
+  if (installed && installed !== VERSION)
+    n = `⚠ this hubd server runs ${VERSION}, and ${installed} is installed under it: its guards and fixes since then do not apply to what this session writes. Restart this session's hubd MCP server (or the session).` + (n ? '\n' + n : '');
   return (envNudgeLine = n);
 }
 

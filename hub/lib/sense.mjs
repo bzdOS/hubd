@@ -39,7 +39,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import {
-  HUB, JOURNAL_NODE, now, parseTs, slugify, loadTasks, journalSinceMs, headConf, runPresence,
+  HUB, JOURNAL_NODE, now, parseTs, slugify, loadTasks, journalSinceMs, reflectLocalEntries, headConf, runPresence,
   runReport, atomicWrite, withLock, parseVerdict, shareMode, readJson, nobodysWork, claimedTaskIds,
 } from './core.mjs';
 import { queueSend, recentBlocks, resolveQueueRoot } from './queue.mjs';
@@ -425,8 +425,23 @@ export function branchOwner(conf, branch, sha, ents) {
   return ['', 'undetermined'];
 }
 
-function journalWindow(hours = 72) {
-  return journalSinceMs(Date.now() - hours * 3600000).map(e => ({ ...e, ts: minuteTs(e.ts) })).reverse();   // oldest first
+export function journalWindow(hours = 72) {
+  const since = Date.now() - hours * 3600000;
+  /* A reflection stays on the machine that wrote it (task 387): the head's order quotes it with the
+   * report it ended, when it was written here, so it is joined back to that report's entry. */
+  const rf = new Map();
+  for (const r of reflectLocalEntries(since)) if (r.kind === 'reflect') rf.set(`${r.agent}|${minuteTs(r.ts)}|${r.project}`, r);
+  const joined = new Set();
+  const out = journalSinceMs(since).map(e => {
+    const ts = minuteTs(e.ts), k = `${e.agent}|${ts}|${e.project}`;
+    if (!rf.has(k) || joined.has(k)) return { ...e, ts };
+    joined.add(k);
+    return { ...e, ts, text: (e.text ? e.text + ' · ' : '') + String(rf.get(k).text).replace(/\n/g, ' · ') };
+  });
+  // a report that was its reflection alone has no journal entry: it is one here
+  for (const [k, r] of rf) if (!joined.has(k)) out.push({ ts: minuteTs(r.ts), project: r.project, agent: r.agent, kind: r.of || 'note', text: String(r.text).replace(/\n/g, ' · ') });
+  out.sort((x, y) => (x.ts < y.ts ? 1 : x.ts > y.ts ? -1 : 0));   // newest first, as journalSinceMs gives them
+  return out.reverse();   // oldest first
 }
 /** {sender: [[epoch, normalised body]]} — the head's queue, every node's file, for twin matching. */
 function queuedFrom(head) {

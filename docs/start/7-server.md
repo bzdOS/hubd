@@ -145,17 +145,14 @@ hub queue wait worker --timeout 3
 ```text
 {
  "pending": 1,
- "oldestWaiting": "2026-12-02 12:01",
- "unacked": 2,
- "unackedDay": 2,
- "oldestUnacked": "2026-12-02 12:01"
+ "oldestWaiting": "2026-12-08 05:17"
 }
-## 2026-12-02 12:01 · from dev-remote · id oak-7
+## 2026-12-08 05:17 · from dev-remote · id oak-7
 the refund page is up on staging; check its links
 ```
 
-`unacked` counts the blocks the worker read and never acked: the two it read from a
-shell in tutorials 3 and 4. A remote sender gets the queue's depth and no more: the
+`pending` counts what nobody has read yet; a block read counts as handled. A remote
+sender gets the queue's depth and no more: the
 file's path and whether the server's node reads the role are the server's business
 (over stdio both are in the reply).
 

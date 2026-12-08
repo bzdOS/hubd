@@ -64,7 +64,7 @@ export function runAbsorb(a = {}) {
   } catch {}
   if (liveWaiters.length) refusals.push('live waiter(s) in the source: ' + liveWaiters.map(w => w.role + ' pid ' + w.pid).join(', ') + ' - stop them first, or the copy is stale the moment it lands');
   const taken = [];
-  for (const f of [`tasks.${label}.events.jsonl`, `journal.${label}.jsonl`, `usage.${label}.jsonl`, path.join('absorbed', label)]) {
+  for (const f of [`tasks.${label}.events.jsonl`, `journal.${label}.jsonl`, `cards.${label}.jsonl`, `usage.${label}.jsonl`, path.join('absorbed', label)]) {
     if (fs.existsSync(path.join(HUB, f))) taken.push(f);
   }
   try { for (const f of fs.readdirSync(HUB)) if (new RegExp('^journal\\.' + escRe(label) + '-\\d{4}-\\d{2}').test(f)) taken.push(f); } catch {}
@@ -77,6 +77,7 @@ export function runAbsorb(a = {}) {
   const eventFiles = ls(from, /^tasks\..+\.events\.jsonl$/);
   const journalFilesSrc = ls(from, /^journal.*\.jsonl$/);
   const usageFilesSrc = ls(from, /^usage\..+\.jsonl$/);
+  const cardLogSrc = ls(from, /^cards\..+\.jsonl$/);   // the card log (task 387): a card's writes, out of the journal
 
   // ── id map: every id the source ADDED, renamed <label>-<n> with its own number when unique ──
   const idMap = new Map();
@@ -113,7 +114,7 @@ export function runAbsorb(a = {}) {
   };
 
   // ── logs ──
-  const outEvents = [], outJournal = [], outUsage = [];
+  const outEvents = [], outJournal = [], outUsage = [], outCardLog = [];
   let malformed = 0;
   for (const f of eventFiles) for (const l of readLines(path.join(from, f))) {
     let e; try { e = JSON.parse(l); } catch { malformed++; continue; }
@@ -128,6 +129,10 @@ export function runAbsorb(a = {}) {
   for (const f of usageFilesSrc) for (const l of readLines(path.join(from, f))) {
     let e; try { e = JSON.parse(l); } catch { malformed++; continue; }
     outUsage.push(JSON.stringify(renameValue(e, '')));
+  }
+  for (const f of cardLogSrc) for (const l of readLines(path.join(from, f))) {
+    let e; try { e = JSON.parse(l); } catch { malformed++; continue; }
+    outCardLog.push(JSON.stringify(renameValue(e, '')));
   }
 
   // ── queues: kept, never re-delivered ──
@@ -159,6 +164,7 @@ export function runAbsorb(a = {}) {
     tasks: { files: eventFiles, events: outEvents.length, added: addIds.length, idMap: Object.fromEntries(idMap) },
     journal: { files: journalFilesSrc, entries: outJournal.length },
     usage: { files: usageFilesSrc, entries: outUsage.length },
+    cardLog: { files: cardLogSrc, entries: outCardLog.length },
     malformed,
     queues: queues.map(({ text, ...q }) => q),
     unread: queues.filter(q => q.unreadBlocks > 0).map(q => ({ file: q.file, blocks: q.unreadBlocks, bytes: q.unreadBytes, everRead: q.cursor })),
@@ -170,6 +176,7 @@ export function runAbsorb(a = {}) {
   if (outEvents.length) plan.writes.push(`tasks.${label}.events.jsonl`);
   if (outJournal.length) plan.writes.push(`journal.${label}.jsonl`);
   if (outUsage.length) plan.writes.push(`usage.${label}.jsonl`);
+  if (outCardLog.length) plan.writes.push(`cards.${label}.jsonl`);
   for (const q of queues) plan.writes.push(`absorbed/${label}/queues/${q.file}`);
   for (const c of plan.cards) plan.writes.push(c.kept);
   for (const r of plan.resources) plan.writes.push(r.kept);
@@ -200,6 +207,7 @@ export function runAbsorb(a = {}) {
     if (outEvents.length) write(`tasks.${label}.events.jsonl`, outEvents.join('\n') + '\n');
     if (outJournal.length) write(`journal.${label}.jsonl`, outJournal.join('\n') + '\n');
     if (outUsage.length) write(`usage.${label}.jsonl`, outUsage.join('\n') + '\n');
+    if (outCardLog.length) write(`cards.${label}.jsonl`, outCardLog.join('\n') + '\n');
     const manifest = { ...plan, absorbedAt: now(), by: a.by, hubdVersion: VERSION };
     write(`absorbed/${label}/manifest.json`, JSON.stringify(manifest, null, 1) + '\n');
   } catch (e) {

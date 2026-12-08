@@ -151,8 +151,6 @@ hub usage --days 1
 TASKS (1 open):
    #oak-3 [wiki] fix the dead links in docs/  @night
 JOURNAL (48h):
- 10-07 16:05 [wiki/night] card: card reported: FACT — 11 of 12 dead links in docs/ fixed; th
- 10-07 16:05 [wiki/night] card: card reported: FACT — search.spec.ts flaked because the inde
  10-07 16:05 [wiki/night] done: #oak-2 find why tests/search.spec.ts fails one run in ten —
  …
 LOCKS:
@@ -229,9 +227,9 @@ stop, and a stopped session waits for you, not for the queue. The instruction sa
 "never end your turn" because that is the failure: on a timeout, the answer is
 another wait.
 
-**Read, then died.** A block that was read and never acked looks like work done to
-anyone who only counts deliveries. The ack comes after the work, and the sender's next
-`hub_queue_send` reports `unacked` for the blocks that never got one.
+**Read, then died.** A block that was read counts as handled for its sender. If the
+session that read it ends in the middle of its turn, the block is handed to the next
+wait for the role, marked "again"; the ack, after the work, ends that lease early.
 
 **A claim that lapses too soon, or too late.** A released or lapsed claim offers the
 task again, so a worker that let go of `oak-3` while waiting on alice would pick it up

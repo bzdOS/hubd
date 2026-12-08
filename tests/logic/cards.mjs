@@ -520,24 +520,26 @@ core.setHubBase(T0); core.ensureHubDirs();
   const size = (p) => fs.statSync(path.join(TR, 'projects', p + '.md')).size;
   const all = (p) => core.journalTail(p, 100);
   const last = (p) => all(p).at(-1);
+  // task 387: a card's own writes go to the card log, not the journal
+  const lastC = (p) => core.cardLogEntries(p).at(-1);
   core.runCardSet({ project: 'tr', digest: 'first state', by: 'alice' });
-  let e = last('tr');
+  ok(!all('tr').length, 'card set: writes nothing to the journal');
+  let e = lastC('tr');
   ok(e.agent === 'alice' && e.card && e.card.sections.join() === 'Digest' && e.card.op === 'set' && e.card.created === true &&
     e.card.bytes === size('tr') && e.card.delta === size('tr'), `card set: the entry names Digest, the card's size, and a new card (${JSON.stringify(e.card)})`);
   const s0 = size('tr');
   core.runCardSet({ project: 'tr', replace: [{ from: 'first', to: 'second, longer' }], by: 'alice' });
-  e = last('tr');
+  e = lastC('tr');
   ok(e.card.op === 'patch' && !e.card.created && e.card.bytes === size('tr') && e.card.delta === size('tr') - s0,
     `card patch: the size after the write and the change against the size before (${JSON.stringify(e.card)})`);
 
   let n = all('tr').length;
   core.runReport({ project: 'tr', text: 'FACT: the build is green\nFACT: tests pass\nNEXT: ship it', by: 'bob' });
   let added = all('tr').slice(n);
-  ok(added.length === 1 && added[0].kind === 'card' && added[0].agent === 'bob' && /^card reported: FACT ×2 · NEXT — the build is green$/.test(added[0].text) &&
-    added[0].card.op === 'report' && added[0].card.sections.join() === 'Facts & hypotheses,Next step' && added[0].card.bytes === size('tr'),
-    `report: FACT:/NEXT: lines alone leave one card entry with both sections (${added.map(x => x.kind + ': ' + x.text).join(' | ')})`);
-  ok(core.lastJournalByProject().tr === all('tr').filter(x => x.kind !== 'card').at(-1).ts && core.journalTail('tr', 1)[0].kind === 'card',
-    'report: the card entry is bookkeeping, outside the freshness signal');
+  const rc = lastC('tr');
+  ok(added.length === 0 && rc.kind === 'card' && rc.agent === 'bob' && /^card reported: FACT ×2 · NEXT — the build is green$/.test(rc.text) &&
+    rc.card.op === 'report' && rc.card.sections.join() === 'Facts & hypotheses,Next step' && rc.card.bytes === size('tr'),
+    `report: FACT:/NEXT: lines alone leave one card-log entry with both sections, and nothing in the journal (${rc.kind + ': ' + rc.text})`);
   n = all('tr').length;
   core.runReport({ project: 'tr', text: 'DECIDE: use files | simple\nFACT: one more\nan aside', by: 'bob' });
   added = all('tr').slice(n);
@@ -561,7 +563,7 @@ core.setHubBase(T0); core.ensureHubDirs();
     `report: a refused NEXT: leaves neither its decision in the journal nor anything in the card (${(refused || 'not refused').slice(0, 60)})`);
 
   core.runSectionAdd({ project: 'tr', section: 'gates', text: 'gate one', by: 'carol' });
-  e = last('tr');
+  e = lastC('tr');
   ok(e.agent === 'carol' && e.card.sections.join() === 'Gates' && e.card.op === 'section' && e.card.bytes === size('tr'), 'section add: names the section and the size');
   const dir = mktmp();
   core.runSync({ path: dir, name: 'trs', digest: 'synced state', agent: 'dave' });
@@ -581,7 +583,7 @@ core.setHubBase(T0); core.ensureHubDirs();
   const b0 = size('big');
   fs.writeFileSync(path.join(TR, 'limits.json'), JSON.stringify({ card: { sectionBytes: 400 } }));
   cardsLib.runCardsCompact({ apply: true, by: 'own' });
-  e = core.journalTail('big', 5).find(x => x.kind === 'card');
+  e = core.cardLogEntries('big').find(x => x.kind === 'card');
   ok(e && e.agent === 'own' && /^card compacted: Log \(\d+ entries\) moved to projects\/history\/big\.md$/.test(e.text) &&
     e.card.op === 'compact' && e.card.bytes === size('big') && e.card.delta === size('big') - b0 && e.card.delta < 0 && !core.lastJournalByProject().big,
     `cards compact: the shrunk card's own journal says why, outside the freshness signal (${e && e.text})`);

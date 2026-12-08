@@ -100,7 +100,9 @@ held back goes with its context. The quoted `'EOF'` keeps `$` and backticks in t
   the assignee, the task's author, the project's head, a fleet role or the
   owner; anyone else is refused, and a `DONE:` line naming another role's task
   closes nothing and comes back in `doneNotYours`. Name it as `#<id>` in your
-  report instead. A task with no assignee closes as before.
+  report instead; if what you finished was a dispatch of your own, close that one. A close by
+  someone else said by name (`force: true`, `--force`) goes through and its ground says whose task
+  it was. A task with no assignee closes as before.
 - **An accept command is its last stage's exit code.** `git log A..B | head -1`
   exits 0 with no branch at all, so an accept ending in a filter (head, tail,
   cat, wc, sort, ...) is refused, and a sweep does not run one on record. End it
@@ -230,7 +232,9 @@ existing tasks carry an off-enum category and moves them into tags on `--apply`.
   a head's decisions on rules. A head reads it instead of its workers' reports in full. A turn's
   reflection goes as `hub_report`'s `reflect` field (`{goal, result, obstacle, obstacle_fact,
   instead, rule}`, checked when the report is written: a value off a list refuses the report) or
-  as a `REFLECT` block at the end of the text. A rule that only restates the prompt's example is
+  as a `REFLECT` block at the end of the text. The reflection stays on the node that wrote it
+  (`reflect.local.jsonl`), out of the shared journal, whatsnew and cards; the report's other lines
+  go to the journal as before. A rule that only restates the prompt's example is
   not a rule: the field refuses it, and the digest counts it apart (`exampleRule`). Wordings of
   one rule that share 40% of their words count as one, the rest as its `variants`.
 - **`hub reflect --promote --project <p>`** / `hub_reflect` with `promote` — the candidates for the
@@ -429,8 +433,8 @@ reading plain open, with no trace of the blocker. To see what has actually been 
 what is still waiting, across every host's file at once: `hub queue status [role]`. One per-host
 file read on its own is not the answer — a message already popped elsewhere looks undelivered in it.
 Every block's header ends in its id, `· id <node>-<N>` (`pine-12`): one block in the whole hub, as a
-task id is. Ack a block by it (`hub_queue_ack`) once the turn that took it is done — read is not
-handled, and `hub queue status` counts what was read and never acked apart — and quote it in an answer.
+task id is. Ack a block by it (`hub_queue_ack`) once the turn that took it is done, and quote it in
+an answer. For a sender a block read is a block handled: what waits is `pending`.
 A block you take is leased to your session: if the session ends without acking it, the next
 wait for the role hands it out again, marked "again, N of 3". A turn that died no longer takes its
 orders with it. A block that comes again and was in fact handled: ack it, and it stops.
@@ -517,10 +521,15 @@ is not consent, and a default executed in your name is not a default, it is a de
 ### Passing work on — the queue IS the channel, not the terminal
 **The text of a task is its requirement.** Replacing it is its author's, its project head's or the
 owner's; anyone else's replacement is refused. Progress goes in `hub_report` with the task, or in
-`hub_attempt`; to add to the requirement, keep the old text whole and append after it.
+`hub_attempt`; to add to the requirement, keep the old text whole and append after it. A new text
+that does not continue the old one is refused for everyone unless `replace: true` (`--replace`),
+and the replaced text stays on the task as `previousText`.
 
-When you pass a task to another agent, the task text goes in the QUEUE (`hub queue send`),
-a durable file that mesh/Zenoh-replicates across nodes. Do NOT paste task bodies into an
+When you pass a task to another agent, the task holds the text and the QUEUE carries the order
+(`hub queue send --task <id>`, 600 characters at most: what is new goes into the task first), a
+durable file that mesh-replicates across nodes. A `hub_report` addressed to a role (`to`, or a
+`TO:` line) is put in that role's queue too; an addressee with no queue comes back as
+`undelivered`. Do NOT paste task bodies into an
 agent's terminal — that is a fragile side-channel. If you must poke a running agent, send
 only a short pointer ("new work in your queue"); the substance lives in the queue.
 

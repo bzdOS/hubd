@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   PROJ, appendHistory, readJson, atomicWrite, cardLimits, cardPath, cardTrace, CONFLICT_RE, editSection, HUB, isPlaceholder,
-  journalAppend, keptWhole, liveHeading, MOVED_MARK, now, projectAliases, readCard, requireAuthor,
+  journalAppend, cardLogAppend, keptWhole, liveHeading, MOVED_MARK, now, projectAliases, readCard, requireAuthor,
   rotateCardOverflow, sectionBody, sectionHeadings, sectionsConfig, slugify,
 } from './core.mjs';
 
@@ -41,7 +41,7 @@ export function runCardsCompact(a = {}) {
     atomicWrite(path.join(PROJ, f), rot.text);
     // Each card's own journal hears of it too: a card that shrank with nothing in its project's
     // journal to say why reads exactly like a write that was lost.
-    journalAppend({ ts: now(), project: slug, agent: a.by || 'hubd', kind: 'card', card: cardTrace(text, rot.text, rot.moved.map(m => m.section), 'compact'),
+    cardLogAppend({ ts: now(), project: slug, agent: a.by || 'hubd', kind: 'card', card: cardTrace(text, rot.text, rot.moved.map(m => m.section), 'compact'),
       text: `card compacted: ${rot.moved.map(m => `${m.section} (${m.entries} entries)`).join(', ')} moved to projects/history/${slug}.md` });
     cards.push({ slug, before, after: Buffer.byteLength(rot.text, 'utf8'), moved: rot.moved });
   }
@@ -152,7 +152,7 @@ export function runCardsMergeSections(a = {}) {
     const r = mergeCardSections(text, slug, by);
     const rot = rotateCardOverflow(r.text, slug, by);
     atomicWrite(path.join(PROJ, f), rot.text);
-    if (r.merged.length) journalAppend({ ts: now(), project: slug, agent: by, kind: 'card',
+    if (r.merged.length) cardLogAppend({ ts: now(), project: slug, agent: by, kind: 'card',
       card: cardTrace(text, rot.text, r.merged.map(m => m.section), 'merge-sections', rot.moved),
       text: `card sections merged: ${r.merged.map(m => `${m.from.map(h => '## ' + h).join(' + ')} into ## ${m.section}`).join('; ')}` });
     cards.push({ slug, issues, merged: r.merged, ...(rot.moved.length ? { rotated: rot.moved } : {}) });

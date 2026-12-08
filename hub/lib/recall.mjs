@@ -2,7 +2,7 @@
 
 import {
   cardStamp, digestOf, escRe, isPlaceholder, journalTail, loadTasks, now, parseTs, projectCards, projectFilter,
-  sectionBody, sectionsConfig, slugify,
+  sectionBody, sectionsConfig, slugify, reflectLocalEntries, cardLogEntries,
 } from './core.mjs';
 import { entryReflect, isExampleRule, isNoRule, splitReflect } from './reflect.mjs';
 
@@ -105,7 +105,8 @@ export function runRecall(a = {}) {
    * and showed its first lines. The journal hit keeps the rest of the text, goal and instead
    * included, so no word stops being found. A rule that holds the fragment's example is not a
    * finding of the hub's, so it is no hit. */
-  for (const e of journalTail(null, 4000)) {
+  // the card log too (task 387): a section added to a card was found through its journal entry
+  for (const e of [...journalTail(null, 4000), ...cardLogEntries().slice(-2000), ...reflectLocalEntries()]) {
     const where = `journal ${e.ts} [${e.project || '?'}/${e.agent || '?'}]`;
     const rf = entryReflect(e);
     const text = !rf ? e.text || '' : [splitReflect(e.text).body, rf.goal && 'goal: ' + rf.goal, rf.instead && 'instead: ' + rf.instead,

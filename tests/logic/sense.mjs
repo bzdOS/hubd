@@ -244,4 +244,20 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok(!Object.keys(st.pending).some(k => /^(nobody|deadlock):/.test(k)), 'sense: once the task is given to someone, the case is gone from the sensor state');
 }
 
+
+// ── a worker's reflection stays on its machine and is joined back to its report for the head (task 387) ──
+{
+  const RH = mktmp(); core.setHubBase(RH); core.ensureHubDirs();
+  core.runReport({ project: 'p9', agent: 'w9', text: 'built the package: exit 0\nREFLECT\ngoal: build it\nresult: done\nobstacle: none\ninstead: n/a\nrule: none' });
+  core.runReport({ project: 'p9', agent: 'w8', text: '', reflect: { goal: 'take an order', result: 'no', obstacle: 'none', instead: 'wait for one', rule: 'none' } });
+  const shared = core.journalTail('p9', 10);
+  const senseM = await import(path.join(REPO, 'hub/lib/sense.mjs'));
+  const win = senseM.journalWindow(1).filter(e => e.project === 'p9');
+  ok(shared.length === 1 && !/REFLECT/.test(shared[0].text) &&
+    win.some(e => e.agent === 'w9' && /^built the package: exit 0 · REFLECT · goal: build it · result: done/.test(e.text)) &&
+    win.some(e => e.agent === 'w8' && /^REFLECT · goal: take an order/.test(e.text)),
+    `sense: the shared journal holds the report without its reflection; the head's window on this node has both (${win.map(e => e.agent + ': ' + e.text.slice(0, 40)).join(' | ')})`);
+  core.setHubBase(T0); core.ensureHubDirs();
+}
+
 done();

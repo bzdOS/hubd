@@ -985,6 +985,33 @@ export function journalAppendPrivate(entry) {
   return target;
 }
 
+/* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the
+ * shared journal they were a third of a day's 2000 entries, read by every node and every
+ * whatsnew, and what they are for is a role's own loop and its head's digest (hub reflect, the
+ * law candidates, recall), which read them here. Gitignored, never mesh-synced, and not a journal
+ * file, so whatsnew, brief and the cards do not see them. */
+export const reflectLocalFile = () => path.join(HUB, 'reflect.local.jsonl');
+export function reflectAppendLocal(entry) {
+  const target = reflectLocalFile();
+  if (!ensureLocalIgnores()) ensureGitignored('reflect.local.jsonl');
+  withLock(target, () => { fs.appendFileSync(target, JSON.stringify(entry) + '\n'); });
+  return target;
+}
+/** The journal's entries and this machine's reflections, since `sinceMs`: what reflection readers read. */
+export function* reflectEntries(sinceMs = -Infinity) {
+  yield* journalEntries(sinceMs);
+  yield* reflectLocalEntries(sinceMs);
+}
+/** This machine's reflections alone. */
+export function* reflectLocalEntries(sinceMs = -Infinity) {
+  let text = ''; try { text = fs.readFileSync(reflectLocalFile(), 'utf8'); } catch { return; }
+  for (const l of text.split('\n')) {
+    if (!l) continue;
+    let e; try { e = JSON.parse(l); } catch { continue; }
+    if (parseTs(e.ts).getTime() >= sinceMs) yield e;
+  }
+}
+
 /* The one human in the fleet was the only member of it who did not exist in `hub presence`.
  * Agents heartbeat because the protocol tells them to; nobody tells the owner anything, so a
  * board could show buttons waiting twelve days with no way to tell "away" from "here and not
@@ -1020,6 +1047,32 @@ export function journalAppend(entry) {
     fs.appendFileSync(JOURNAL, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n');
     shareMode(JOURNAL);
   });
+}
+
+/* The card log: what each write did to a card (cardTrace), one file per node, mesh-synced like the
+ * journal and NOT a journal file (task 387). As journal entries, card patches and sections were a
+ * tenth of a day's entries, read by every whatsnew and brief while saying nothing a reader acts
+ * on; the trace still answers "did my write land" (hub log shows it). A handoff, a decision or a
+ * report's own entry keeps its trace on itself. */
+export const cardLogFile = () => path.join(HUB, `cards.${JOURNAL_NODE}.jsonl`);
+export function cardLogAppend(entry) {
+  const f = cardLogFile();
+  withLock(f, () => { fs.appendFileSync(f, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n'); shareMode(f); });
+}
+/** The card log's entries, of one project or all, since `sinceMs`, oldest first. */
+export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = null } = {}) {
+  let files = []; try { files = fs.readdirSync(HUB).filter(f => /^cards\..+\.jsonl$/.test(f)).map(f => path.join(HUB, f)); } catch {}
+  const set = project ? projectSlugSet(project) : null;
+  const out = [];
+  for (const f of files) {
+    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    for (const l of text.split('\n')) {
+      if (!l) continue;
+      let e; try { e = JSON.parse(l); } catch { continue; }
+      if ((!set || set.has(e.project)) && (!agent || e.agent === agent) && parseTs(e.ts).getTime() >= sinceMs) out.push(e);
+    }
+  }
+  return out.sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0));
 }
 
 /* A month archive is rotated out of the live log DURING its month (journalAppend names it by the
@@ -2569,7 +2622,7 @@ export function staleEnvSessions({ days = 7, apply = false } = {}) {
  * stops both syncs. Locks, tmp files and the task cache are here because `git add -A` would
  * otherwise commit a live lock with everything else. */
 export const HUB_GITIGNORE = ['.qstate/', 'HUBD.md', 'presence/', '.env-state.json', '.checkins.json', '.mesh-freeze', '.sense/', '.watch/', '.reactions/',
-  'journal.life.jsonl', 'tasks.json', 'claims.json', '*.lock', '*.tmp.*', '.cache/'];
+  'journal.life.jsonl', 'reflect.local.jsonl', 'tasks.json', 'claims.json', '*.lock', '*.tmp.*', '.cache/'];
 
 /* `hub freeze`: the node-local marker scripts/mesh-sync.sh checks before every run. */
 export const freezeFile = () => path.join(HUB, '.mesh-freeze');
@@ -2803,7 +2856,7 @@ export function runCardSet(a) {
     (ownerBody ? ownerBody + '\n' : '');
   const rot = rotateCardOverflow(card, slug, author, lim);
   atomicWrite(cardPath(pname), rot.text);
-  journalAppend({ ts: now(), project: slug, agent: author, kind: 'note',
+  cardLogAppend({ ts: now(), project: slug, agent: author, kind: 'note',
     text: (patched ? 'card patched: ' + patched.applied.map(p => p.appendLine ? '+ ' + p.appendLine.slice(0, 40) : `"${p.from.slice(0, 30)}" -> "${p.to.slice(0, 30)}"`).join('; ')
                    : 'card set: ' + digest.split('\n')[0].slice(0, 80)).slice(0, 160),
     card: cardTrace(prev, rot.text, ['Digest'], patched ? 'patch' : 'set', rot.moved) });
@@ -3237,6 +3290,11 @@ function parseNextStep(body) {
   return { text: texts.join(' · '), by, at };
 }
 
+/* How a report reaches a role's queue. lib/queue.mjs imports this module, so it registers the
+ * transport here rather than being imported (see runAudit for the same cycle). */
+let reportDelivery = null;
+export function setReportDelivery(fn) { reportDelivery = fn; }
+
 export function runReport(a) {
   const project = a.project || 'general';
   const slug = slugify(project);
@@ -3371,7 +3429,7 @@ export function runReport(a) {
   }
   const doneTasks = b.done.length ? knownTasks() : [];
   // A DONE: line closes on the ground the rest of the report gives: its facts, decisions, notes.
-  const reportGround = String(a.text || '').split('\n').filter(l => l.trim() && !/^\s*(DONE|TASK|NEXT|TO)\s*:/i.test(l))
+  const reportGround = splitReflect(String(a.text || '')).body.split('\n').filter(l => l.trim() && !/^\s*(DONE|TASK|NEXT|TO)\s*:/i.test(l))
     .map(l => l.replace(/^\s*[A-Za-z]+\s*:\s*/, m => REPORT_PREFIX[m.replace(/[\s:]/g, '').toUpperCase()] ? '' : m).trim()).join('; ');
   for (const list of b.done) for (const part of list.split(',')) {
     // id may be a bare number OR a node-scoped string (task #194); resolveDoneId reads "#" and a node left out
@@ -3420,20 +3478,31 @@ export function runReport(a) {
    * well: the field is what a digest counts, the text what the head's order and every grep read. */
   if (b.note.length || rf) {
     const to = b.to.length ? b.to.join(',') : (a.to || undefined);
-    const lines = rf ? [...b.note, ...renderReflect(rf).split('\n')] : b.note;
-    const entry = { ts: now(), project: slug, agent: by, kind: a.kind || 'note', text: lines.join(' · ') };
-    if (to) entry.to = to;
-    if (rf) entry.reflect = rf;
-    if (trace) { entry.card = trace; trace = null; }
-    if (a.private) { journalAppendPrivate(entry); summary.private = true; }
-    else journalAppend(entry);
+    // The reflection, as a field or as a block ending the text, goes to this machine's reflections;
+    // the rest of the note goes to the journal as before (task 387).
+    const split = rf ? { body: b.note.join('\n'), reflect: renderReflect(rf) } : splitReflect(b.note.join('\n'));
+    const shared = split.body.split('\n').filter(l => l.trim());
+    if (split.reflect) {
+      reflectAppendLocal({ ts: now(), project: slug, agent: by, kind: 'reflect', of: a.kind || 'note', text: split.reflect,
+        ...(rf ? { reflect: rf } : {}), ...(a.task ? { task: a.task } : {}) });
+      summary.reflectLocal = true;
+    }
+    if (shared.length || !split.reflect) {
+      const entry = { ts: now(), project: slug, agent: by, kind: a.kind || 'note', text: shared.join(' · ') };
+      if (to) entry.to = to;
+      if (trace) { entry.card = trace; trace = null; }
+      if (a.private) { journalAppendPrivate(entry); summary.private = true; }
+      else journalAppend(entry);
+    }
     summary.note = true;
   }
   if (trace) {
     const tags = [['FACT', b.fact], ['HYPO', b.hypo], ['COMM', b.comm], ['NEXT', b.next]].filter(([, l]) => l.length)
       .map(([t, l]) => l.length > 1 ? `${t} ×${l.length}` : t).join(' · ');
     const first = [...b.fact, ...b.hypo, ...b.comm, ...b.next][0];
-    journalAppend({ ts: now(), project: slug, agent: by, kind: 'card', card: trace, text: `card reported: ${tags} — ${first.slice(0, 100)}` });
+    // addressed to someone it is a message, and stays in the journal with its addressee (task 383)
+    const to = b.to.length ? b.to.join(',') : (a.to || undefined);
+    (to ? journalAppend : cardLogAppend)({ ts: now(), project: slug, agent: by, kind: 'card', card: trace, ...(to ? { to } : {}), text: `card reported: ${tags} — ${first.slice(0, 100)}` });
   }
   /* The writer hears at once what a digest would make of its reflection: a block off the list is
    * still filed (a refusal would lose the report), and the reply says what was off. */
@@ -3465,8 +3534,25 @@ export function runReport(a) {
     // No cache rebuild here (keeps task cache/mtimes untouched; dossier reads fold on next claim).
     fs.appendFileSync(TASK_EVENTS, JSON.stringify({ ts: now(), node: origin.node, ev: 'retro', id: origin.id, keyed: 'origin', r: rec }) + '\n');
     shareMode(TASK_EVENTS);
-    journalAppend({ ts: now(), project: tObj.project || slug, agent: by, kind: 'retro', task: rtask.id, text: `lesson #${rtask.id}: ${rec.learned}` });
+    reflectAppendLocal({ ts: now(), project: tObj.project || slug, agent: by, kind: 'retro', task: rtask.id, text: `lesson #${rtask.id}: ${rec.learned}` });
     summary.retro = { task: rtask.id, by, trigger: rec.trigger };
+  }
+  /* A report addressed to someone (to, or TO: lines) reaches that role's queue (task 383). It was
+   * written to the card and the journal with the addressee on it, and no reader takes either: a
+   * head's question that held up a live step sat there unread. */
+  const toList = (b.to.length ? b.to.join(',') : String(a.to || '')).split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+  if (toList.length && !a.private) {
+    const body = [...b.comm, ...b.handoff, ...b.note];
+    const lines = body.length ? body : String(a.text || '').split('\n').filter(l => l.trim() && !/^\s*TO\s*:/i.test(l));
+    const text = `report by ${by} on ${slug} (journal ${now()}):\n` + lines.join('\n');
+    for (const to of new Set(toList)) {
+      if (/^(fleet|all|everyone)$/i.test(to)) continue;   // a public addressee: every reader filters the journal for it
+      const r = reportDelivery ? reportDelivery(to, text, { from: by, task: a.task }) : { ok: false, why: 'no queue transport in this process' };
+      if (r.ok) (summary.delivered ||= []).push({ to: r.role, ...(r.role !== to ? { asGiven: to } : {}) });
+      else (summary.undelivered ||= []).push({ to, why: r.why });
+    }
+    if (summary.undelivered) summary.undeliveredNote = `not delivered: ${summary.undelivered.map(x => `${x.to} (${x.why})`).join('; ')} — ` +
+      'the lines are in the card and the journal, which no reader takes; send it with hub_queue_send to a role with a queue.';
   }
   // A report whose every line missed (a DONE: that matched nothing) writes nowhere, so the choke
   // point inside journalAppend misses it — and filing one is unmistakably somebody acting.
@@ -3511,7 +3597,7 @@ export function runReflect(a = {}) {
   const sinceMs = sinceToMs(a.since ?? '7d');
   const set = projectSlugSet(a.project);
   const entries = [];
-  for (const e of journalEntries(sinceMs)) if (set.has(e.project) && parseTs(e.ts).getTime() >= sinceMs) entries.push(e);
+  for (const e of reflectEntries(sinceMs)) if (set.has(e.project) && parseTs(e.ts).getTime() >= sinceMs) entries.push(e);
   entries.sort((x, y) => parseTs(x.ts) - parseTs(y.ts));
   return { project: canonProject(a.project), since: new Date(sinceMs).toISOString().slice(0, 16).replace('T', ' '),
     ...reflectDigest(entries, { level: a.level ?? null }) };
@@ -3565,7 +3651,7 @@ export function runPromote(a = {}) {
   const sinceMs = sinceToMs(a.since ?? '7d');
   const set = projectSlugSet(a.project);
   const entries = [];
-  for (const e of journalEntries(sinceMs)) {
+  for (const e of reflectEntries(sinceMs)) {
     const ms = set.has(e.project) ? parseTs(e.ts).getTime() : NaN;
     if (ms >= sinceMs) entries.push({ e, ms });
   }
@@ -3848,7 +3934,7 @@ export function runSectionAdd(a = {}) {
   /* A "## Handoff <agent>" line is a handoff whichever tool wrote it, and its entry keeps the whole
    * text: the section is replaced on the next write, so the journal is the only place it survives. */
   const ho = handoffAgent(heading);
-  journalAppend({ ts: now(), project: slug, agent: by, kind: ho ? 'handoff' : 'note',
+  (ho ? journalAppend : cardLogAppend)({ ts: now(), project: slug, agent: by, kind: ho ? 'handoff' : 'note',
     text: ho ? (ho.toLowerCase() === by.toLowerCase() ? raw : `${heading}: ${raw}`) : `${heading}: ${raw.slice(0, 100)}`,
     card: cardTrace(prevCard, rot.text, [heading], 'section', rot.moved) });
   return { ok: true, project: slug, section: heading, created, card: cardPath(project),
@@ -4384,7 +4470,10 @@ function checkCloser(t, by, a) {
   if (heads.some(h => sameAuthor(by, h))) return;
   const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
   if (me && me.rank === 'fleet') return;
-  const e = new Error(`task #${t.id} is assigned to ${t.assignee}: ${by} may not close it. Name it as #${t.id} in your report; ${t.assignee} closes it (or its author, its project's head, a fleet role)`);
+  // Said by name, a close by someone else goes through, and the ground says whose task it was (task 386).
+  if (a && a.force === true) return `closed by ${by}, not by its assignee ${t.assignee}: `;
+  const e = new Error(`task #${t.id} is assigned to ${t.assignee}: ${by} may not close it. Name it as #${t.id} in your report; ${t.assignee} closes it (or its author, its project's head, a fleet role). ` +
+    `If what you finished was a dispatch of your own, close that task's id. To close this one anyway, say so: force: true (CLI: --force), and the ground then says it was not the assignee's close.`);
   e.notYours = t.assignee;
   throw e;
 }
@@ -5009,7 +5098,7 @@ export function runTaskUpdate(a) {
      * still worth a line in the journal: it says two sessions believed they owned it. */
     const reclose = a.status === 'done' && t.status === 'done';
     if (reclose) delete patch.status;
-    else if (a.status === 'done') { checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id); }
+    else if (a.status === 'done') { const foreign = checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id); if (foreign) patch.why = foreign + patch.why; }
     else if (a.status != null && t.status === 'done') patch.why = null;   // reopened: the old ground no longer holds
     if (reclose && !Object.keys(patch).length) {
       journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',

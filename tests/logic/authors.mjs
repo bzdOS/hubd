@@ -754,4 +754,40 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok(!wn.isError && !au.isError, `heavy: hub_whatsnew and hub_audit answer from the child (${wn.isError ? wn.content[0].text : au.content[0].text.slice(0, 80)})`);
 }
 
+
+/* ── a server whose install moved on under it says so ──
+ * A self-update replaces the files, not the running process. A head's server ran a build from
+ * before the close guard for five days and closed another project's task through it (task 386). */
+await (async () => {
+  const P = mktmp();
+  fs.cpSync(path.join(REPO, 'hub'), path.join(P, 'hub'), { recursive: true });
+  fs.cpSync(path.join(REPO, 'prompts'), path.join(P, 'prompts'), { recursive: true });
+  const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.0-old' }));
+  const HH = mktmp();
+  const child = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH, HUBD_AGENT: 'dev-t' }, stdio: ['pipe', 'pipe', 'ignore'] }));
+  let buf = ''; const waiters = new Map();
+  child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); waiters.get(m.id)?.(m); } });
+  let n = 10;
+  const ask = (name) => new Promise(res => { const id = ++n; waiters.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {} } }) + '\n'); });
+  const footer = (m) => (m.result?.content || []).slice(1).map(c => c.text).join('\n');
+  const first = footer(await ask('hub_presence'));
+  ok(!/this hubd server runs/.test(first), `stale server: a server that runs what is installed says nothing of it (${first.slice(0, 80)})`);
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.1-new' }));
+  // the check is throttled with the environment notes; a fresh process sees the change at its first call
+  child.kill();
+  const c2 = reap(spawn('node', [path.join(P, 'hub/index.mjs')], { env: { ...process.env, HUBD_DIR: HH, HUBD_TEAM_DIR: HH, HUBD_AGENT: 'dev-t' }, stdio: ['pipe', 'pipe', 'ignore'] }));
+  let b2 = '';
+  const seen = (id) => new Promise(res => { const f = () => (b2.includes(`"id":${id}`) ? res(b2) : setTimeout(f, 20)); f(); });
+  c2.stdout.on('data', d => { b2 += d; });
+  c2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '1' } } }) + '\n');
+  await seen(1);   // the server has loaded its code, as 1.0.1-new
+  fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.2-newer' }));
+  c2.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'hub_presence', arguments: {} } }) + '\n');
+  const out = await seen(2);
+  c2.kill();
+  ok(/this hubd server runs 1\.0\.1-new, and 1\.0\.2-newer is installed under it/.test(out) && /Restart/.test(out),
+    'stale server: once the install under it moves on, every answer says to restart it');
+})();
+
 done();

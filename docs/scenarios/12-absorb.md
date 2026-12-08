@@ -55,12 +55,11 @@ lost hub queue send worker "Take pine-2 next." --from head-shop
 Card set: shop → /tmp/hub-s12-home/.hubd/projects/shop.md
 Task #pine-1 added: Fix the slow cart query the load test found
 → worker.pine.queue.md delivered
-## 2026-11-21 05:33 · from head-shop · id pine-1
+## 2026-12-08 05:16 · from head-shop · id pine-1
 Run the checkout load test again once pine-1 is in; report the p95.
 Reported to shop: 1 fact, closed #pine-1
 Task #pine-2 added: Cache the shipping rates: 40% of the cart time now
 → worker.pine.queue.md delivered
-  note: This role reads its queue but has never acked a block: the 1 unacked are its whole history, not a backlog. Delivery is the read mark above; ask its runner to ack what it has handled.
 ```
 
 The head and the worker talked, the slow query was fixed and its task closed, and the
@@ -94,8 +93,8 @@ hub base:
   resources:0
   tasks:    1 open
   claims:   0 active, 0 expired
-  journal:  1 file(s), 5 entries
-  writers:  pine 0.9.60
+  journal:  1 file(s), 3 entries
+  writers:  pine 0.9.92-dev
   fleet:    pine (here, 0)
 ```
 
@@ -116,12 +115,13 @@ hub absorb /tmp/hub-s12-home/.hubd --as pine-stray
 Would absorb /tmp/hub-s12-home/.hubd as node pine-stray  (dry run - add --apply --by <you>)
   tasks:    2 added in 3 event(s) from tasks.pine.events.jsonl
   ids:      pine-1 -> pine-stray-1, pine-2 -> pine-stray-2
-  journal:  5 entr(y/ies) from journal.pine.jsonl
+  journal:  3 entr(y/ies) from journal.pine.jsonl
+  card log: 2 entr(y/ies)
   queues:   1 file(s) kept under absorbed/pine-stray/queues/ - never re-delivered
     UNREAD  worker.pine.queue.md: 1 block(s), 70 B  -> re-send on purpose if it still matters
   card      shop -> absorbed/pine-stray/projects/shop.md  (slug exists here; fold the digest by hand)
   not absorbed (node-local or generated): presence/, .qstate/, tasks.json, HUBD.md
-Would write 5 new file(s); nothing here is rewritten.
+Would write 6 new file(s); nothing here is rewritten.
 ```
 
 The source becomes a node of the team hub, named by `--as`: its logs become the
@@ -145,20 +145,21 @@ hub log shop | grep pine-stray
 Absorbed /tmp/hub-s12-home/.hubd as node pine-stray
   tasks:    2 added in 3 event(s) from tasks.pine.events.jsonl  -> 2 visible after fold
   ids:      pine-1 -> pine-stray-1, pine-2 -> pine-stray-2
-  journal:  5 entr(y/ies) from journal.pine.jsonl
+  journal:  3 entr(y/ies) from journal.pine.jsonl
+  card log: 2 entr(y/ies)
   queues:   1 file(s) kept under absorbed/pine-stray/queues/ - never re-delivered
     UNREAD  worker.pine.queue.md: 1 block(s), 70 B  -> re-send on purpose if it still matters
   card      shop -> absorbed/pine-stray/projects/shop.md  (slug exists here; fold the digest by hand)
   not absorbed (node-local or generated): presence/, .qstate/, tasks.json, HUBD.md
-Wrote 5 new file(s); nothing here is rewritten. Next mesh-sync carries them to every peer. Move the source away so nothing falls back to it.
+Wrote 6 new file(s); nothing here is rewritten. Next mesh-sync carries them to every peer. Move the source away so nothing falls back to it.
   #pine-1 [shop] Load test checkout at 200 orders a minute
   #pine-2 [shop] Rotate the payment webhook secret
   #pine-stray-2 [shop] Cache the shipping rates: 40% of the cart time now
 (3 tasks)
-2026-11-21 12:28 [shop/head-shop] task: + task #pine-stray-1: Fix the slow cart query the load test found
-2026-11-21 12:28 [shop/worker] done: #pine-stray-1 Fix the slow cart query the load test found — why: with pine-stray-1 in, checkout p95 is 310 ms at 200 orders a minute (840 ms before)
-2026-11-21 12:28 [shop/worker] card: card reported: FACT — with pine-stray-1 in, checkout p95 is 310 ms at 200 orders a minute (840 ms before) [card Facts & hypotheses: 606 B, +26]
-2026-11-21 12:28 [shop/head-shop] task: + task #pine-stray-2: Cache the shipping rates: 40% of the cart time now
+2026-12-08 05:16 [shop/head-shop] task: + task #pine-stray-1: Fix the slow cart query the load test found
+2026-12-08 05:16 [shop/worker] done: #pine-stray-1 Fix the slow cart query the load test found — why: with pine-stray-1 in, checkout p95 is 310 ms at 200 orders a minute (840 ms before)
+2026-12-08 05:16 [shop/head-shop] task: + task #pine-stray-2: Cache the shipping rates: 40% of the cart time now
+2026-12-08 05:16 [shop/worker] card: card reported: FACT — with pine-stray-1 in, checkout p95 is 310 ms at 200 orders a minute (840 ms before) [card Facts & hypotheses: 606 B, +26]
 ```
 
 The three days are in the team hub's history, under their own ids: `pine-1` is the

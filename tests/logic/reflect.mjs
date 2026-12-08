@@ -83,14 +83,19 @@ const GOOD = { goal: 'build the package', result: 'partial', obstacle: 'permissi
 // ── written by a report ──
 const P = 'rfdemo';
 const tail = () => core.journalTail(P, 1000);
+const local = () => [...core.reflectLocalEntries()].filter(e => e.project === P);
 {
   const r = core.runReport({ project: P, agent: 'dev-a', text: 'built it: exit 0', reflect: GOOD });
-  const e = tail().at(-1);
-  ok(r.reflect && r.reflect.source === 'field' && e.reflect && e.reflect.rule === GOOD.rule, 'report: the field is stored on the report\'s entry');
-  ok(/^built it: exit 0 · REFLECT · goal: build the package · result: partial · obstacle: permissions — read refused/.test(e.text),
-    `report: and written into its text as the block (${e.text.slice(0, 80)})`);
+  const e = tail().at(-1), l = local().at(-1);
+  // task 387: the reflection stays on this machine; the shared journal keeps the report without it
+  ok(r.reflect && r.reflect.source === 'field' && r.reflectLocal && l.reflect && l.reflect.rule === GOOD.rule && l.kind === 'reflect' && l.agent === 'dev-a',
+    'report: the field is stored in this machine\'s reflections');
+  ok(e.text === 'built it: exit 0' && !e.reflect && /^REFLECT\ngoal: build the package\nresult: partial\nobstacle: permissions — read refused/.test(l.text),
+    `report: the journal entry is the report without its block, which is written with the reflection (${e.text.slice(0, 80)})`);
+  const nShared = tail().length;
   const r2 = core.runReport({ project: P, agent: 'dev-a', text: '', reflect: { ...GOOD, obstacle: 'none', obstacle_fact: '' } });
-  ok(r2.note && tail().at(-1).reflect.obstacle === 'none' && !('obstacle_fact' in tail().at(-1).reflect), 'report: a reflection alone is a report');
+  ok(r2.note && local().at(-1).reflect.obstacle === 'none' && !('obstacle_fact' in local().at(-1).reflect) && tail().length === nShared,
+    'report: a reflection alone is a report, and writes nothing to the shared journal');
   const task = core.runTaskAdd({ project: P, text: 'a task to close', by: 'dev-a' }).task.id;
   const before = tail().length;
   ok(throws(() => core.runReport({ project: P, agent: 'dev-a', text: `DONE: ${task}\nFACT: a fact`, reflect: { ...GOOD, result: 'great' } }), /result "great"/),
@@ -100,10 +105,11 @@ const tail = () => core.journalTail(P, 1000);
   ok(throws(() => core.runReport({ project: P, agent: 'dev-a', text: 'x\nREFLECT\nresult: done\nobstacle: none', reflect: GOOD }), /given twice/),
     'report: a field and a block in one report is an error');
   const t = core.runReport({ project: P, agent: 'dev-b', text: 'x\nREFLECT\ngoal: g\nresult: success\nobstacle: none\ninstead: i\nrule: none' });
-  ok(t.reflect && t.reflect.source === 'text' && t.reflect.problems.length === 1 && /success/.test(t.reflect.problems[0]) && !tail().at(-1).reflect,
-    'report: a block in the text is filed, read, its problems in the reply, and no field invented for it');
+  ok(t.reflect && t.reflect.source === 'text' && t.reflect.problems.length === 1 && /success/.test(t.reflect.problems[0]) && !local().at(-1).reflect &&
+    /^REFLECT\ngoal: g/.test(local().at(-1).text) && tail().at(-1).text === 'x',
+    'report: a block in the text is filed with the reflections, read, its problems in the reply, and no field invented for it');
   const c = cli(['report', '-p', P, '--agent', 'dev-b', '-m', 'did it', '--reflect', JSON.stringify(GOOD)]);
-  ok(c.code === 0 && /reflection \(turn\)/.test(c.stdout) && tail().at(-1).reflect, 'CLI: hub report --reflect <json> files the field');
+  ok(c.code === 0 && /reflection \(turn\)/.test(c.stdout) && local().at(-1).reflect, 'CLI: hub report --reflect <json> files the field');
   const bad = cli(['report', '-p', P, '--agent', 'dev-b', '--reflect', '{"goal":"g"}']);
   ok(bad.code !== 0 && /result null is not one of|instead is required/.test(bad.stderr), `CLI: and a bad one is refused (${bad.stderr.trim().slice(0, 80)})`);
 }

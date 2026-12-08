@@ -65,8 +65,7 @@ hub queue status worker
 
 ```text
 worker: 1 message(s) — 1 delivered, 0 pending
-  read but not handled: 1 — this role has never acked a block, so that is its whole history, not a backlog; its runner acks a block once its turn is done: hub queue ack worker <id>
-    unacked: oak-1
+  read: 1 (a block read counts as handled; one whose reader's session ended mid-turn goes to the next reader)
     oak: 1 total, 1 delivered, 0 pending   read to 133/133B here
 ```
 
@@ -84,7 +83,6 @@ hub queue send worker "rerun the load test with the batched query; compare p95" 
 
 ```text
 → worker.oak.queue.md delivered  (about task #oak-4)
-  note: This role reads its queue but has never acked a block: the 1 unacked are its whole history, not a backlog. Delivery is the read mark above; ask its runner to ack what it has handled.
 ```
 
 Over MCP, the worker's `hub_queue_wait` returns the block with its id and the tasks
@@ -111,9 +109,11 @@ When the work is done, not when it is read, it acks the block:
 }
 ```
 
-A session that reads a block and dies looks, from the queue, exactly like one that
-did the work. The ack is the difference: the sender's next `hub_queue_send` answers
-with `unacked`, the count of blocks read and never confirmed.
+For a sender, a block read is a block handled: `hub_queue_send` answers with `pending`,
+what nobody has read, and nothing about acks. A session that reads a block and dies
+mid-turn is the one case where reading is not enough: the block is leased to that
+session, and the next wait for the role hands it out again. The ack ends the lease
+early.
 
 ## Tasks as a queue
 

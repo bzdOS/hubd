@@ -6,6 +6,35 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **Less noise in what every node reads.** A day of a fleet hub was 2000 journal entries: a third of
+  them reflections, lessons and proposed rules, a tenth card patches. Now:
+  - a reflection (the `reflect` field or a `REFLECT` block) and a task's lesson stay on the node that
+    wrote them, in `reflect.local.jsonl`; the report's other lines go to the journal as before.
+    `hub reflect`, the law candidates, recall and the head's sensor on that node read them there,
+    and the sensor joins a worker's reflection back to its report. A `DONE:` close no longer copies
+    the reflection into the task's ground;
+  - what a write did to a card (card set and patch, a section, a report of FACT/COMM/NEXT lines
+    alone, a compaction) goes to the card log, `cards.<node>.jsonl`, mesh-synced and out of the
+    journal; `hub log` shows both, and `hub absorb` carries it. A handoff, a decision, and a report
+    addressed to someone stay in the journal;
+  - a queue message about a task is 600 characters at most: the task holds the text, the message
+    the order (`too-long` otherwise, with what to do);
+  - for a sender, a block read is a block handled: `hub_queue_send` says what is `pending`, not what
+    is unacked, and `hub queue status` counts what was read. A block whose session ended mid-turn
+    still goes to the next reader;
+  - `hub noise [--since 24h]`: entries a day by kind against a goal of 250, the share of decisions,
+    and the card log, local reflections and queue messages apart.
+- **A report addressed to a role reaches it.** `hub_report` with `to` (or a `TO:` line) wrote the
+  addressee into the card and the journal, where no reader takes it. Its COMM, HANDOFF and note
+  lines now go to that role's queue too, from the report's author; a short name stands for the one
+  fleet role that ends in it. An addressee with no role card and no queue comes back as
+  `undelivered`, with what to do, and nothing is queued.
+- **Closing someone else's task, said by name.** The close guard refused a close by a role that is
+  not the assignee, the author or the project's head; its refusal now says to close one's own
+  dispatch instead, and `force: true` (`--force`) closes it anyway with a ground that says whose task
+  it was. A task was closed past the guard by a session whose MCP server ran a build from before the
+  guard: a server now says, on every answer, when the hubd installed under it is newer than the one
+  it runs, and to restart it.
 - **A task's text is added to, not replaced by accident.** `hub_task_update {text}` replaced the
   whole text without a word: a project's head meaning to add a decision wiped the requirement and its
   fallback plan, and believed the original lost (it was only in the event log, which nothing pointed

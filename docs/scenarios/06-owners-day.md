@@ -158,20 +158,19 @@ hub audit --days 7 --apply --by owner
 ```
 
 ```text
-
 ## BLOCKED (1)
-  2026-10-07 15:16 [relay/relay-dev] pine-2: the staging key server rejects the new signing key (401 on every request since the rotation); the delivery test cannot run
+  2026-12-08 04:06 [relay/relay-dev] pine-2: the staging key server rejects the new signing key (401 on every request since the rotation); the delivery test cannot run
 
 ## UNASSIGNED (2)
   #fir-5 [atlas] normal — Audit third-party scripts on the landing page
   #pine-4 [relay] normal — Rate-limit headers on the public API
-── AUDIT · 2026-10-07 16:26 · window 7d ──
+── AUDIT · 2026-12-08 05:16 · window 7d ──
   note: report-at-end-only: traces are journal lines + task creations + claims + presence records; heartbeats keep no history, so a session is approximated by the calendar day.
   note: work-without-journal checked nothing: no card records a local `- path:` with a git checkout on this node.
 
 NUMBERS (a thermometer, not a verdict):
-  journal entries: 49 · open tasks: 9
-  attention share: atlas 43% · relay 27% · infra 22% · mail 8%
+  journal entries: 48 · open tasks: 9
+  attention share: atlas 44% · relay 27% · infra 21% · mail 8%
   closed by category: none 5
   closed by assignee: owner 2 · atlas-dev 1 · relay-dev 1 · atlas-qa 1
 
