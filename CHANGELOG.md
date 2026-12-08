@@ -18,9 +18,11 @@ a version here never migrates or deletes data.
   (512 KB), read as before; a card's history, which every node appends to, goes to
   `projects/history/<slug>/<YYYY-MM-DD>.md`, a file a day, union-merged; the single file it had is
   kept and read first.
-- **A defect closes with its class fixed.** Closing a task tagged `defect`, `bug`, `regression` or
-  `<word>-defect` asks for four lines in its ground: `class:`, `sites:`, `refactor:` (a commit or
-  branch) and `guard:` (the test or check). Every close path is held to it: `hub task done`,
+- **A defect closes with its class fixed, in the code and in the tests.** Closing a task tagged
+  `defect`, `bug`, `regression` or `<word>-defect` asks for five lines in its ground: `class:`,
+  `sites:`, `refactor code:` (a commit or branch), `refactor tests:` and `guard:` (the test or
+  check); a single `refactor:` line is refused by the two fields' names. The audit judges a close by
+  the rule it was made under. Every close path is held to it: `hub task done`,
   `hub_task_update`, a report's `DONE:` (`doneDefectBare`), a sweep. `force: true` / `--force`
   goes past it with a journal line of its own; `hub audit` lists a bypass (low) and a defect closed
   without the fields since the guard (high), and counts them in `numbers.defects`. Which task is a

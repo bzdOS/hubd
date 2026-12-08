@@ -7,7 +7,7 @@ import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingT
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
 import { signTaskEvent } from './keys.mjs';
-import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect } from './defect.mjs';
+import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
 // materialised protocol matches the code actually running there).
@@ -1767,8 +1767,9 @@ export function runLint(a = {}) {
  * as [audit:<key>]; applying skips a key that is already open. Otherwise the fifth run has filed
  * the same five incidents five times and the backlog is the noise it was meant to remove. */
 const DEFECT_GUARD_SINCE = '2026-12-08T08:00:00Z';   // when the class guard reached the fleet (task 396)
+const DEFECT_TWO_REFACTORS_SINCE = '2026-12-08T12:30:00Z';   // when code and tests were asked apart (task 402)
 const AUDIT_DEFAULTS = {
-  'defect-closed-bare': 'A bug is fixed by generalising its class of error and refactoring: a defect closes with its class, its sites, the refactor and the guard named.',
+  'defect-closed-bare': 'A bug is fixed by generalising its class of error and refactoring the code and the tests: a defect closes with its class, its sites, both refactors and the guard named.',
   'defect-bypass': 'A defect closed past the class guard is allowed and seen.',
   'gate-expired': 'A money bet whose gate date has passed without a verdict goes to background; coming back needs a DECIDE with a new date.',
   'attention-vs-mode': 'A card declares what a project IS; where the journal goes declares what it is really getting. When they disagree, one of the two is a lie.',
@@ -1984,7 +1985,9 @@ export function runAudit(a = {}) {
     parseTs(t.done).getTime() >= Math.max(nowMs - days * 86400000, Date.parse(a.defectSince || DEFECT_GUARD_SINCE)));
   const defectNumbers = { closed: defectsClosed.length, bare: 0, bypassed: 0 };
   for (const t of defectsClosed) {
-    const { missing } = defectFields(t.why);
+    // judged by the rule in force when it was closed: one "refactor:" line until task 402
+    let { missing } = defectFields(t.why);
+    if (missing.length && parseTs(t.done).getTime() < Date.parse(a.defectTwoSince || DEFECT_TWO_REFACTORS_SINCE)) missing = defectFields(t.why, DEFECT_FIELDS_396).missing;
     if (!missing.length) continue;
     const bypass = isDefectBypass(t.why);
     defectNumbers[bypass ? 'bypassed' : 'bare']++;
@@ -3532,7 +3535,7 @@ export function runReport(a) {
   }
   if (summary.doneMissed.length) summary.doneForm = DONE_FORM;
   if (summary.doneNotYours) summary.doneNotYoursNote = `not closed: ${summary.doneNotYours.map(x => `#${x.id} is ${x.assignee}'s`).join(', ')} — a task assigned to another role is closed by that role; naming it in your report is enough.`;
-  if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add lines "class: ...", "sites: ...", "refactor: <commit or branch>", "guard: <test or check>" to the report, or close it with hub task done <id> --force.`;
+  if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add the lines ${DEFECT_LINES} to the report, or close it with hub task done <id> --force.`;
   if (summary.doneNoGround) summary.doneGround = `not closed: ${summary.doneNoGround.join(', ')} — a DONE: line closes on the ground the report gives; add a FACT: line with what was checked and what it showed.`;
   for (const t of b.task) { try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {} }
   /* A verdict is its own entry, filed under the task's project: the stats read the outcome of an
@@ -4730,7 +4733,7 @@ export function runTaskAdd(a) {
     const out = { ok: true, task: t };
     const warns = [...((guard && guard.warnings) || []), ...hints];
     // reads like a bug report and carries no defect tag: the class guard will not hold it (task 396)
-    if (looksLikeDefect(t)) warns.push(`#${id} reads like a defect and has no defect tag: a defect closes only with its class fixed (class, sites, refactor, guard in the ground). ` +
+    if (looksLikeDefect(t)) warns.push(`#${id} reads like a defect and has no defect tag: a defect closes only with its class fixed (class, sites, refactor code, refactor tests, guard in the ground). ` +
       `If it is one, tag it defect (tags: ["defect"], CLI --tag defect); if not, tag it not-defect and hub lint stops listing it.`);
     if (warns.length) out.warnings = warns;
     return out;

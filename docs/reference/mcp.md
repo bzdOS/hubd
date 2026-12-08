@@ -309,7 +309,7 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `importance` | one of `high`, `med`, `normal` |  |  |
 | `text` | string |  | the whole new text. To add, send the old text whole with the addition after it; a text that does not continue the old one is refused unless replace is true |
 | `replace` | boolean |  | true: the text replaces the old one, which stays on the task as previousText |
-| `force` | boolean |  | with status=done: close a task assigned to someone else (not its author, not its project's head), or a defect (tag defect, bug, regression, &lt;word>-defect) whose why lacks the lines class:, sites:, refactor: &lt;commit or branch>, guard: &lt;test or check>; the ground then says so, and a defect bypass is journaled and listed by hub_audit |
+| `force` | boolean |  | with status=done: close a task assigned to someone else (not its author, not its project's head), or a defect (tag defect, bug, regression, &lt;word>-defect) whose why lacks the lines class:, sites:, refactor code: &lt;commit or branch>, refactor tests:, guard: &lt;test or check>; the ground then says so, and a defect bypass is journaled and listed by hub_audit |
 | `deadline` | string |  | YYYY-MM-DD, or +Nd for N days from today (UTC) |
 | `cat` | string |  | technical \| communicative \| decision \| chore — anything else is kept as a tag instead |
 | `tags` | string[] |  | free-form labels; replaces the task's tag list |

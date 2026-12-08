@@ -2,10 +2,12 @@
  *
  * The owner's word: every bug is fixed by generalising its class of error and refactoring, not by
  * patching the one place it showed. A rule a role reads and no tool checks was a wish, so closing a
- * defect asks for four fields in its ground:
+ * defect asks for five fields in its ground:
  *   class:    the general mechanism of the error, not the symptom;
  *   sites:    how many instances were found and where (a list, or a path to one);
- *   refactor: the commit or branch after which the class cannot recur;
+ *   refactor code:  the commit or branch after which the code cannot repeat it;
+ *   refactor tests: what in the tests was refactored for the class (task 402, the owner's word:
+ *                   what went red is refactored in the code and in the tests both);
  *   guard:    the test, lint or schema check that goes red on a new instance of the class.
  * Each is a line (or a `;`-separated part of one) that starts with its label and a colon. The labels
  * are read in English and in Russian, the language the fleet writes its grounds in; the Russian
@@ -19,10 +21,20 @@
  * close in three for nothing, so the guess only suggests: `hub task add` warns, `hub lint` lists
  * the open candidates, and `not-defect` as a tag says it was looked at. */
 
-export const DEFECT_FIELDS = [
+/* The single "refactor:" of 396, as the ground of a close before task 402 asked for code and tests
+ * apart; the audit judges such a close by the rule it was made under. */
+export const DEFECT_FIELDS_396 = [
   { key: 'class', labels: ['class', '\u043a\u043b\u0430\u0441\u0441'] },
   { key: 'sites', labels: ['sites', 'places', '\u043c\u0435\u0441\u0442\u0430'] },
   { key: 'refactor', labels: ['refactor', 'refactoring', '\u0440\u0435\u0444\u0430\u043a\u0442\u043e\u0440\u0438\u043d\u0433'] },
+  { key: 'guard', labels: ['guard', '\u0441\u0442\u0440\u0430\u0436'] },
+];
+export const DEFECT_FIELDS = [
+  { key: 'class', labels: ['class', '\u043a\u043b\u0430\u0441\u0441'] },
+  { key: 'sites', labels: ['sites', 'places', '\u043c\u0435\u0441\u0442\u0430'] },
+  // the owner's word (task 402): what went red is refactored in the code and in the tests both
+  { key: 'refactor-code', labels: ['refactor code', 'code refactor', 'refactoring of code', '\u0440\u0435\u0444\u0430\u043a\u0442\u043e\u0440\u0438\u043d\u0433 \u043a\u043e\u0434\u0430'] },
+  { key: 'refactor-tests', labels: ['refactor tests', 'tests refactor', 'refactoring of tests', '\u0440\u0435\u0444\u0430\u043a\u0442\u043e\u0440\u0438\u043d\u0433 \u0442\u0435\u0441\u0442\u043e\u0432'] },
   { key: 'guard', labels: ['guard', '\u0441\u0442\u0440\u0430\u0436'] },
 ];
 
@@ -34,31 +46,33 @@ const SHA_OR_BRANCH = /\b[0-9a-f]{7,40}\b|[\w.-]+\/[\w./-]+/i;
 
 /** The fields a ground has, each with its value, and the keys it lacks. A ground is stored with its
  * line breaks folded to spaces, so a field is read from its label to the next label, not per line. */
-export function defectFields(why) {
+export function defectFields(why, fields = DEFECT_FIELDS) {
   const text = String(why || '');
-  const all = DEFECT_FIELDS.flatMap(f => f.labels.map(l => [l, f.key]));
-  const re = new RegExp(`(?:^|[\\s;(])(${all.map(x => x[0]).join('|')})\\s*:`, 'giu');
+  // the longer label first: "refactor code" is not "refactor" followed by text
+  const all = fields.flatMap(f => f.labels.map(l => [l, f.key])).sort((x, y) => y[0].length - x[0].length);
+  const re = new RegExp(`(?:^|[\\s;(])(${all.map(x => x[0].replace(/ /g, '\\s+')).join('|')})\\s*:`, 'giu');
   const hits = [];
-  for (let m; (m = re.exec(text));) hits.push({ key: all.find(x => x[0] === m[1].toLowerCase())[1], from: m.index + m[0].length, at: m.index });
+  for (let m; (m = re.exec(text));) hits.push({ key: all.find(x => x[0] === m[1].toLowerCase().replace(/\s+/g, ' '))[1], from: m.index + m[0].length, at: m.index });
   const found = {};
   hits.forEach((h, i) => {
     const v = text.slice(h.from, i + 1 < hits.length ? hits[i + 1].at : text.length).replace(/[\s;]+$/, '').trim();
     if (found[h.key] || v.length < 3) return;
-    if (h.key === 'refactor' && !SHA_OR_BRANCH.test(v)) return;
+    if ((h.key === 'refactor' || h.key === 'refactor-code') && !SHA_OR_BRANCH.test(v)) return;
     found[h.key] = v;
   });
-  return { found, missing: DEFECT_FIELDS.map(f => f.key).filter(k => !found[k]) };
+  return { found, missing: fields.map(f => f.key).filter(k => !found[k]) };
 }
 
 /** The opening of a ground closed past the guard with force: what the audit reads a bypass by. */
 export const DEFECT_BYPASS = 'defect closed without its class fields (force), missing ';
 export const isDefectBypass = (why) => String(why || '').includes(DEFECT_BYPASS);
 
+export const DEFECT_LINES = '"class: <the mechanism, not the symptom>", "sites: <how many found, and where>", ' +
+  '"refactor code: <commit or branch after which the code cannot repeat it>", "refactor tests: <the tests refactored for the class, not one case added>", ' +
+  '"guard: <the test or check that goes red on a new instance>" (Russian labels read too)';
 export const defectRefusal = (id, missing) =>
-  `task #${id} is a defect, and a defect is closed by fixing its class: its ground needs four lines, ` +
-  `"class: <the mechanism, not the symptom>", "sites: <how many found, and where>", ` +
-  `"refactor: <commit or branch after which it cannot recur>", "guard: <the test or check that goes red on a new instance>" ` +
-  `(the Russian labels read too). Missing: ${missing.join(', ')}. ` +
+  `task #${id} is a defect, and a defect is closed by fixing its class: its ground needs five lines, ${DEFECT_LINES}. ` +
+  `Missing: ${missing.join(', ')}` + (missing.some(k => k.startsWith('refactor-')) ? ' (one "refactor:" line no longer does: the code and the tests are refactored both)' : '') + '. ' +
   `To close it without them, say so: force: true (CLI: --force); the bypass is journaled and hub audit lists it.`;
 
 /* The guess: words a bug report is written in, English and Russian. Used to suggest a tag only. */

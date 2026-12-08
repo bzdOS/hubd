@@ -103,15 +103,18 @@ held back goes with its context. The quoted `'EOF'` keeps `$` and backticks in t
   report instead; if what you finished was a dispatch of your own, close that one. A close by
   someone else said by name (`force: true`, `--force`) goes through and its ground says whose task
   it was. A task with no assignee closes as before.
-- **A defect closes with its class fixed.** A task tagged `defect` (or `bug`,
-  `regression`, `<word>-defect`) closes only when its ground has four lines:
-  `class:` the mechanism, not the symptom; `sites:` how many instances and
-  where; `refactor:` the commit or branch after which it cannot recur; `guard:`
-  the test or check that goes red on a new instance. Without them it stays open
-  (`doneDefectBare` in a report); `force: true` closes it anyway, journaled as a
-  bypass and listed by `hub audit`. File a bug with the `defect` tag; a task that
-  reads like one without it is warned at add and listed by `hub lint` until it
-  is tagged `defect` or `not-defect`.
+- **A defect closes with its class fixed, in the code and in the tests.** A task
+  tagged `defect` (or `bug`, `regression`, `<word>-defect`) closes only when its
+  ground has five lines: `class:` the mechanism, not the symptom; `sites:` how
+  many instances and where; `refactor code:` the commit or branch after which the
+  code cannot repeat it; `refactor tests:` what in the tests was refactored for
+  the class, not one case added; `guard:` the test or check that goes red on a
+  new instance. The same labels in Russian read too; one `refactor:` line no
+  longer does.
+  Without them it stays open (`doneDefectBare` in a report); `force: true` closes
+  it anyway, journaled as a bypass and listed by `hub audit`. File a bug with the
+  `defect` tag; a task that reads like one without it is warned at add and listed
+  by `hub lint` until it is tagged `defect` or `not-defect`.
 - **An accept command is its last stage's exit code.** `git log A..B | head -1`
   exits 0 with no branch at all, so an accept ending in a filter (head, tail,
   cat, wc, sort, ...) is refused, and a sweep does not run one on record. End it

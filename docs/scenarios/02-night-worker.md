@@ -91,7 +91,8 @@ hub report -p wiki --agent night <<'EOF'
 FACT: search.spec.ts flaked because the index rebuilds on a timer; the test now waits for the index-ready event. 200 runs, 0 failures (was 19 of 200)
 class: a test reads the index before the timer's rebuild has finished
 sites: 3 specs read the index after a write: search, suggest, tags (grep -l "index." tests/)
-refactor: task/index-ready - all three wait on one helper, waitIndexReady()
+refactor code: task/index-ready - all three wait on one helper, waitIndexReady()
+refactor tests: the three specs share one fixture that waits for the index, no sleep in any of them
 guard: lint rule no-index-read-without-ready, red on a spec that reads the index unwaited
 DONE: oak-2
 EOF
@@ -108,7 +109,8 @@ recorded for night [wiki] #oak-2: 2950s, 954000 tokens, $3.3
 ```
 
 oak-2 is tagged `defect`, so `DONE:` closes it only with its class fixed: the `class:`, `sites:`,
-`refactor:` and `guard:` lines are part of the report's ground, and without them it stays open.
+`refactor code:`, `refactor tests:` and `guard:` lines are part of the report's ground, and without
+them it stays open.
 The evidence is on the card, so `hub recall "search.spec"` finds it next month. The
 claim says the task is taken: a second worker on the role would not be offered it,
 and if this session dies, the claim lapses and the task is offered again.
