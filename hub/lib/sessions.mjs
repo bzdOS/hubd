@@ -27,8 +27,9 @@ import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock } from '.
 export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 /* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
  * branches and commits a step touched, the role from the loop's marker, orders read from a queue
- * call), and its session is read again when its database is next taken in. */
-export const READER = 2;
+ * call; 3: those orders read from the JSON the hub's server answers with), and its session is read
+ * again when its database is next taken in. */
+export const READER = 3;
 export function ledgerFile() { return path.join(HUB, `ledger.${JOURNAL_NODE}.jsonl`); }
 export function ledgerFiles() {
   try { return fs.readdirSync(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f)); }
@@ -128,10 +129,17 @@ export function thinTool(p, { tool, input, output, ok, end }) {
     if (ht === 'task_update' && inp.status === 'done' && o.ok) p.closed = [String((o.task && o.task.id) || inp.id)];
     if (end) p.at = num(end);
     // a role that reads its own queue is handed its orders in the call's answer
-    if (ht === 'queue_wait' || ht === 'queue_wait_all') { const q = ordersIn(out); if (q.length) p.orders = q; }
+    // (the server answers with JSON: the blocks are in its strings, not in its escaped text)
+    if (ht === 'queue_wait' || ht === 'queue_wait_all') { const q = ordersIn(stringsIn(o).join('\n') || out); if (q.length) p.orders = q; }
   }
   return p;
 }
+const stringsIn = (v, out = []) => {
+  if (typeof v === 'string') out.push(v);
+  else if (Array.isArray(v)) for (const x of v) stringsIn(x, out);
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) stringsIn(x, out);
+  return out;
+};
 export function thinText(p, text) {
   p.type = 'text';
   const o = ordersIn(text);

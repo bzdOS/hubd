@@ -18,7 +18,7 @@ a version here never migrates or deletes data.
   or commit an attempt worked on, or else a close by someone other than the role (a role closing
   its own task is no acceptance). `hub stats --group model` gives per accepted task its tokens,
   hours from the order, attempts and notional cost, and apart the attempts whose outcome is
-  unknown. Sessions read before (`rd` < 2) are read again on the next ingest.
+  unknown. Sessions read by an older reader (`rd` < 3) are read again on the next ingest.
 - **A sync carries what changed, not what the files have grown to.** A node fell out of the mesh: its
   fetch took a pack of 194988 objects where 646 were new, and stalled on its link. Measured: the
   hub repository had `fetch.negotiationAlgorithm=skipping`, under which the fetch skipped from its

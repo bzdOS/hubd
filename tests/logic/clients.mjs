@@ -92,7 +92,8 @@ fs.writeFileSync(path.join(ccDir, sid + '.jsonl'), [
   L({ type: 'assistant', timestamp: iso(41), message: { id: 'msg_1', model: 'claude-test-1', role: 'assistant',
     content: [{ type: 'text', text: 'waiting' }], usage: usage(3, 40, 1000, 10) } }),
   L({ type: 'user', timestamp: iso(42), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1',
-    content: [{ type: 'text', text: `${hdr('10:42', 'cedar-15', 'cedar-3')}\n\nbuild the gamma thing` }] }] } }),
+    // the answer as the hub's server gives it: JSON, the block's lines escaped inside its text
+    content: [{ type: 'text', text: JSON.stringify({ changed: true, text: `${hdr('10:42', 'cedar-15', 'cedar-3')}\n\nbuild the gamma thing` }, null, 2) }] }] } }),
   L({ type: 'assistant', timestamp: iso(43), gitBranch: 'task/gamma', message: { id: 'msg_2', model: 'claude-test-1', role: 'assistant',
     content: [{ type: 'tool_use', id: 'tu2', name: 'Bash', input: { command: 'git commit -am gamma' } }], usage: usage(5, 60, 2000, 0) } }),
   L({ type: 'user', timestamp: iso(44), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu2', content: '[task/gamma 9f8e7d6] gamma\n 2 files changed\n' + 'x'.repeat(9 << 20) }] } }),   // longer than the 4 MB read buffer
