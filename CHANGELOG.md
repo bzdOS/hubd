@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A task's text is added to, not replaced by accident.** `hub_task_update {text}` replaced the
+  whole text without a word: a project's head meaning to add a decision wiped the requirement and its
+  fallback plan, and believed the original lost (it was only in the event log, which nothing pointed
+  at). A new text that does not continue the old one is now refused unless `replace: true`
+  (`--replace` on the CLI), and the refusal says how to append. A replacement said by name keeps the
+  old text on the task as `previousText`; `hub_task_get` returns it and `hub task get` prints it.
 - **An old block acked in one node's file no longer hides the same id waiting in another's.** Before
   0.9.54 block ids ran per file, so two nodes' files of one role can each hold an `id 1`. `queue ack`
   stopped at the first file where `1` was acked and never reached the file where it still waited:

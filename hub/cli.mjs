@@ -948,6 +948,7 @@ command('task', () => {
     if (t.note) console.log('note: ' + t.note);
     console.log(`created ${t.created || '?'} by ${t.by || '?'}${t.done ? ' · closed ' + t.done : ''}`);
     if (t.done && t.why) console.log(`why closed: ${t.why}`);
+    if (t.previousText) console.log(`text before the last replacement:\n${t.previousText}`);
     if (r.holding && r.holding.length) {
       console.log(`held by (${r.holding.length} open):`);
       for (const x of r.holding) console.log(`  #${x.id} ${x.assignee ? '@' + x.assignee : 'NOBODY'} · last moved ${x.lastMoved || 'never'} · ${x.text}`);
@@ -961,8 +962,8 @@ command('task', () => {
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
-    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>"] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'] }); } catch (e) { die(e.message + '\n' + UU); }
+    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'], booleans: ['--replace'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
@@ -971,7 +972,7 @@ command('task', () => {
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
       accept: str('--accept') };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
-    let r; try { r = runTaskUpdate({ id, ...patch, why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     const t = r.task || {};
     console.log(`Task #${id} updated` + (patch.assignee != null ? ` → @${t.assignee || patch.assignee}` : ''));
     for (const w of r.warnings || []) console.log('  warning: ' + w);
@@ -2639,7 +2640,7 @@ const HELP = [
   ['decide "<what>" --why "<why>" -p <proj>', 'append a decision to ## Decisions'],
   ['next "<the one next action>" -p <proj>', 'set ## Next step'],
   ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>', 'a new task; --accept: the check that closes it (hub sweep)'],
-  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)'],
+  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)'],
   ['sweep [--force] [--dry] [--json]', "run the open tasks' accept commands here; exit 0 closes the task"],
   ['task done <id> --why "<ground>" --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],

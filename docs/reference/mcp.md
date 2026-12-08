@@ -307,7 +307,8 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `status` | one of `open`, `done` |  |  |
 | `why` | string |  | required with status=done: the ground for closing, what was checked and what it showed ("5 of 5 frames in showcase/, check_frames OK"). Kept on the task and in the journal. |
 | `importance` | one of `high`, `med`, `normal` |  |  |
-| `text` | string |  |  |
+| `text` | string |  | the whole new text. To add, send the old text whole with the addition after it; a text that does not continue the old one is refused unless replace is true |
+| `replace` | boolean |  | true: the text replaces the old one, which stays on the task as previousText |
 | `deadline` | string |  | YYYY-MM-DD, or +Nd for N days from today (UTC) |
 | `cat` | string |  | technical \| communicative \| decision \| chore — anything else is kept as a tag instead |
 | `tags` | string[] |  | free-form labels; replaces the task's tag list |

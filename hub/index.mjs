@@ -168,7 +168,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' }, status: { type: 'string', enum: ['open', 'done'] }, why: { type: 'string', description: 'required with status=done: the ground for closing, what was checked and what it showed ("5 of 5 frames in showcase/, check_frames OK"). Kept on the task and in the journal.' },
       importance: { type: 'string', enum: ['high', 'med', 'normal'] },
-      text: { type: 'string' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
+      text: { type: 'string', description: 'the whole new text. To add, send the old text whole with the addition after it; a text that does not continue the old one is refused unless replace is true' },
+      replace: { type: 'boolean', description: 'true: the text replaces the old one, which stays on the task as previousText' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
       cat: { type: 'string', description: 'technical | communicative | decision | chore — anything else is kept as a tag instead' },
       tags: { type: 'array', items: { type: 'string' }, description: 'free-form labels; replaces the task\'s tag list' },
       assignee: { type: 'string' }, by: { type: 'string' },

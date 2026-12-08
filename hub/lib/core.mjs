@@ -4958,7 +4958,21 @@ export function runTaskUpdate(a) {
     // given a priority at creation and never change it again, while `deadline` right
     // next to it was editable. Passing it to update returned ok and silently did nothing.
     for (const k of ['status', 'importance', 'text', 'deadline', 'assignee']) if (a[k] != null) patch[k] = a[k];
-    if (a.text != null && a.text !== t.text) checkTextOwner(t, a.text, author);
+    if (a.text != null && a.text !== t.text) {
+      checkTextOwner(t, a.text, author);
+      /* A task's text is appended to, not replaced (task 370: a head meaning to add a decision wiped
+       * the requirement and its fallback plan, and believed the original lost). A text that does
+       * not continue the old one is a replacement: refused unless asked for by name, and then the
+       * old text stays on the task as previousText. */
+      const old = String(t.text || '').replace(/\s+$/, '');
+      if (!String(a.text).startsWith(old)) {
+        if (a.replace !== true)
+          throw Object.assign(new Error(`the new text of #${t.id} does not continue the old one, so it would replace it. ` +
+            `To add to it, send the old text whole and the addition after it (hub_task_get gives the old text). ` +
+            `To replace it, say so: replace: true (CLI: --replace); the old text is then kept as previousText.`), { code: 'text-replace' });
+        patch.previousText = t.text;
+      }
+    }
     if (patch.deadline) patch.deadline = resolveDeadline(patch.deadline);
     if (a.accept != null) {
       const c = checkAccept(a.accept, t.project, author);

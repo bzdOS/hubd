@@ -171,7 +171,7 @@ Also: `hub where`
 ## task
 
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
-- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
+- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
 - `hub task done <id> --why "<ground>" --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts
@@ -433,7 +433,7 @@ The commands each flag appears with, in their usage lines.
 | `--reflect` | [report](#report) |
 | `--reject` | [reflect](#reflect) |
 | `--remove` | [card](#card) |
-| `--replace` | [card](#card) |
+| `--replace` | [task](#task), [card](#card) |
 | `--resource` | [task](#task) |
 | `--result` | [attempt](#attempt) |
 | `--retire` | [reflect](#reflect) |
