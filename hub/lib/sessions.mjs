@@ -27,9 +27,9 @@ import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock } from '.
 export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 /* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
  * branches and commits a step touched, the role from the loop's marker, orders read from a queue
- * call; 3: those orders read from the JSON the hub's server answers with), and its session is read
- * again when its database is next taken in. */
-export const READER = 3;
+ * call; 3: those orders read from the JSON the hub's server answers with; 4: the tasks a step's hub
+ * calls named), and its session is read again when its database is next taken in. */
+export const READER = 4;
 export function ledgerFile() { return path.join(HUB, `ledger.${JOURNAL_NODE}.jsonl`); }
 export function ledgerFiles() {
   try { return fs.readdirSync(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f)); }
@@ -131,8 +131,23 @@ export function thinTool(p, { tool, input, output, ok, end }) {
     // a role that reads its own queue is handed its orders in the call's answer
     // (the server answers with JSON: the blocks are in its strings, not in its escaped text)
     if (ht === 'queue_wait' || ht === 'queue_wait_all') { const q = ordersIn(stringsIn(o).join('\n') || out); if (q.length) p.orders = q; }
+    const t = touched(ht, inp);
+    if (t.length) p.touch = t;
   }
   return p;
+}
+/* The tasks a hub call works on, as the caller named them: a head reviewing, a role claiming
+ * work or reporting on it is working on that task whether or not an order said so (task 409: two
+ * thirds of the fleet's tokens were bound to no task, most of them a head's or a long session's). */
+const TOUCH_FIELD = { task_get: 'id', task_update: 'id', attempt: 'task', claim: 'task', heartbeat: 'task_id', queue_send: 'task', release: 'task' };
+const REPORT_REF = /^\s*(?:DONE|VERDICT|ACCEPT|REJECT)\s*:?\s*#?((?:[a-z][a-z0-9]*-)*\d+)\b/gim;
+function touched(ht, inp) {
+  const out = new Set();
+  const f = TOUCH_FIELD[ht];
+  if (f && (typeof inp[f] === 'string' || typeof inp[f] === 'number') && String(inp[f]).trim()) out.add(String(inp[f]).replace(/^#/, '').trim());
+  if (ht === 'claim' && typeof inp.area === 'string' && /^task:/.test(inp.area)) out.add(inp.area.slice(5));
+  if (ht === 'report' && typeof inp.text === 'string') for (const m of inp.text.matchAll(REPORT_REF)) out.add(m[1]);
+  return [...out].slice(0, CAP);
 }
 const stringsIn = (v, out = []) => {
   if (typeof v === 'string') out.push(v);
@@ -182,6 +197,7 @@ export function summarizeSession(s, msgs, parts, { node, db, role: given = null 
       const { work, ...g } = seg;
       if (work && work.br.size) g.br = [...work.br].sort().slice(0, 2 * CAP);
       if (work && work.sha.size) g.sha = [...work.sha].sort().slice(0, 2 * CAP);
+      if (work && work.touch.size) g.touch = [...work.touch].sort().slice(0, 2 * CAP);
       log.push({ seg: g });
     }
     seg = null;
@@ -191,7 +207,7 @@ export function summarizeSession(s, msgs, parts, { node, db, role: given = null 
       flush();
       seg = { model, t0: at, t1: at, steps: 0, tools: 0, invalid: 0, repeats: 0, errors: 0, tok: [0, 0, 0, 0, 0], paid: 0 };
     }
-    if (!seg.work) seg.work = { br: new Set(), sha: new Set() };
+    if (!seg.work) seg.work = { br: new Set(), sha: new Set(), touch: new Set() };
     if (at > seg.t1) seg.t1 = at;
     return seg;
   };
@@ -236,6 +252,7 @@ export function summarizeSession(s, msgs, parts, { node, db, role: given = null 
         g.tools++; toolCalls++;
         for (const b of p.br || []) g.work.br.add(b);
         for (const h of p.sha || []) g.work.sha.add(h);
+        for (const t of p.touch || []) g.work.touch.add(t);
         if (p.tool === 'invalid') g.invalid++;
         // a run of the same call with the same result: from the third on, each one is waste,
         // and the second with it

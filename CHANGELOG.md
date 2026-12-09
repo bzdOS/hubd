@@ -6,6 +6,23 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A turn with no order and an attempt with no verdict are states, not debts.** Measured on the
+  fleet: two thirds of the tokens bound to no task, half the attempts with no outcome. Steps a
+  role took with no order now go to the tasks its hub calls in them named (`task_get`,
+  `task_update`, `attempt`, `claim`, `heartbeat`, `queue_send`, a report's DONE/VERDICT line), as a
+  review: tokens to the task, no attempt. An attempt no head judged ends as `done` (its own role
+  closed the task), `dropped` (an order moved the role to other work; accepted after all if the
+  task is closed by someone else and nobody took it up later) or `abandoned` (a day idle).
+  `hub stats` says so per model (`notJudged`). Ledger reader version 4.
+- **A card has a ceiling as a whole.** Cards grew by the number of their sections, each under
+  its own 8 KB cap: one was 107 KB, another 70 KB, and every session of their roles reads them
+  whole. A write now brings a card under `card.cardBytes` (24 KB, `limits.json`): the oldest
+  entries of its logs (decisions, facts, communication, owner decisions) go to
+  `projects/history/<slug>/`, the largest section first, and a hand-written section gives lines
+  only after them; laws, digest, next step and handoffs are never moved. A handoff under a name
+  the role registry does not declare, or declares retired, goes to history whole once a week old.
+  `hub cards compact` plans and applies it for every card, and `hub lint` names a card still over
+  the cap (`card-too-big`), which is a card its laws keep over.
 - **Stats by model see every client and read outcomes the way heads write them.** `hub stats` knew
   opencode only, and an attempt's outcome only from a decision naming exactly one task id: of 2233
   ACCEPT/REJECT decisions since 01.11, 346 named one; most name the task branch or the commit. Now
@@ -18,7 +35,7 @@ a version here never migrates or deletes data.
   or commit an attempt worked on, or else a close by someone other than the role (a role closing
   its own task is no acceptance). `hub stats --group model` gives per accepted task its tokens,
   hours from the order, attempts and notional cost, and apart the attempts whose outcome is
-  unknown. Sessions read by an older reader (`rd` < 3) are read again on the next ingest.
+  unknown. Sessions read by an older reader (`rd` < 4) are read again on the next ingest.
 - **A sync carries what changed, not what the files have grown to.** A node fell out of the mesh: its
   fetch took a pack of 194988 objects where 646 were new, and stalled on its link. Measured: the
   hub repository had `fetch.negotiationAlgorithm=skipping`, under which the fetch skipped from its

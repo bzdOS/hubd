@@ -34,8 +34,12 @@ export function runCardsCompact(a = {}) {
       const bytes = Buffer.byteLength(body, 'utf8');
       if (bytes > lim.sectionBytes) planned.push({ section: m[1].trim(), bytes, over: bytes - lim.sectionBytes });
     }
+    // the whole card over its cap, or a handoff of a role the fleet does not declare: measured by
+    // the real pass on a copy whose history goes nowhere
+    const trial = rotateCardOverflow(text, slug, a.by || 'hubd', lim, { dry: true });
+    for (const m of trial.moved) if (!planned.some(p => p.section === m.section)) planned.push({ section: m.section, entries: m.entries, bytes: m.bytes, why: m.why });
     if (!planned.length) continue;
-    if (!a.apply) { cards.push({ slug, before, sections: planned }); continue; }
+    if (!a.apply) { cards.push({ slug, before, after: Buffer.byteLength(trial.text, 'utf8'), sections: planned }); continue; }
     const rot = rotateCardOverflow(text, slug, a.by || 'hubd', lim);
     if (!rot.moved.length) continue;
     atomicWrite(path.join(PROJ, f), rot.text);

@@ -340,7 +340,7 @@ const FILES = [
     ['card-template.md', 'A free-form card template. Deprecated: `hub doctor` says to fold it into `sections.json`.', 'you'],
     ['reactions.json', 'The event -> action rules the MCP server runs, and the only commands they may run (docs/recipes.md, section 10).', 'the owner, a fleet role, a project\'s head'],
     ['rules.json', 'Which checks refuse instead of warn (`strict`), the wording and date of the rules behind `hub lint` and `hub audit` findings (`laws`), and the projects that are money bets (`money`).', 'you'],
-    ['limits.json', 'Size limits: a card\'s digest and section (`card.digestBytes`, `card.sectionBytes`), a queue\'s unread messages and bytes (`queue.msgs`, `queue.bytes`, `queue.exempt`).', 'you'],
+    ['limits.json', 'Size limits: a card\'s digest, section and whole (`card.digestBytes`, `card.sectionBytes`, `card.cardBytes`), a queue\'s unread messages and bytes (`queue.msgs`, `queue.bytes`, `queue.exempt`).', 'you'],
     ['private-words', 'Words `hubd commons` refuses to send to a public commons, besides the names it reads from the hub, one a line; `-<word>` lets a word through.', 'you'],
     ['owner-roles.json', 'The roles a person answers in: their queues are buttons, and a next step they set is not replaced without `force`.', 'you'],
     ['sense.json', 'The sensors\' configuration, including what counts as private.', 'you'],
@@ -511,7 +511,11 @@ function reportPage(tmp, mcp, problems) {
       '- **The reply** says how old the card\'s digest is (`digestAgeDays`) and, once it trails the project\'s ' +
         'journal by `staleDays` (7 by default), says so (`digestStale`) with the command that fixes it.',
       '- **A section over its size limit** (`limits.json`, `card.sectionBytes`) moves its oldest entries to ' +
-        '`projects/history/<slug>/<YYYY-MM-DD>.md` on the write that grew it.',
+        '`projects/history/<slug>/<YYYY-MM-DD>.md` on the write that grew it. A whole card over its cap ' +
+        '(`card.cardBytes`, 24 KB) gives its oldest log entries (decisions, facts, communication, owner decisions) ' +
+        'there too, the largest section first, never its laws, digest, next step or handoffs; a handoff of a role ' +
+        'the role registry does not declare, or declares retired, goes there whole once it is a week old. ' +
+        '`hub lint` names a card still over the cap (`card-too-big`).',
       '- **The card write** is recorded on a journal entry the report files anyway: its last decision, else its note. ' +
         'A report with neither files an entry of kind `card` for it (`card reported: FACT ×2 · NEXT — <the first line>`). ' +
         'The entry\'s `card` field names the sections written, the size of the card file after the write in bytes, ' +

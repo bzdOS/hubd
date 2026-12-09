@@ -1,6 +1,6 @@
 // clients.mjs — every client a role runs in is read into the same ledger, and every attempt's
 // outcome is read from the hub's journal whatever the client: opencode (a database several roles
-// share), omp and Claude Code (a JSONL file per session). The guard of task macbook-pro-1: a model's
+// share), omp and Claude Code (a JSONL file per session). The guard of the per-model stats: a model's
 // numbers came only from the clients the reader knew, and only from verdicts naming a task id.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -136,21 +136,21 @@ ok(row('cedar-1').outcome === 'accept' && row('cedar-1').outcomeFrom === 'commit
 ok(row('cedar-2').outcome === 'reject' && row('cedar-2').outcomeFrom === 'branch', 'omp: rejected by a decision naming the branch the attempt worked on');
 ok(row('cedar-3').outcome === 'accept' && row('cedar-3').outcomeFrom === 'commit', 'Claude Code: accepted by a decision naming its commit');
 ok(row('cedar-4').outcome === 'accept' && row('cedar-4').outcomeFrom === 'close', 'a close by the head, with no verdict, is an acceptance');
-ok(row('cedar-5').outcome === null, 'a role closing its own task: the outcome is unknown, not accepted');
+ok(row('cedar-5').outcome === null, 'a role closing its own task: not accepted, no head judged it');
 const V = S.summary.verdicts, A = S.summary.attempts;
 ok(V.byWork === 3 && V.byWorkLost === 1 && V.unreadable === 1 && V.byClose === 1, 'verdicts: three by their work, one naming work no attempt touched, one naming nothing');
-ok(A.accepted === 3 && A.rejected === 1 && A.unknown === 1 && A.outcomeFrom.commit === 2 && A.outcomeFrom.branch === 1 && A.outcomeFrom.close === 1,
+ok(A.accepted === 3 && A.rejected === 1 && A.done === 1 && A.unknown === 0 && A.outcomeFrom['own close'] === 1 && A.outcomeFrom.commit === 2 && A.outcomeFrom.branch === 1 && A.outcomeFrom.close === 1,
   'attempts: where each outcome came from');
 
 /* ── By model: per accepted task, and what has no outcome apart ── */
 const M = Object.fromEntries(stats.runStats({ group: 'model' }).rows.map(r => [r.model, r]));
 ok(M['prov/oc-model'].perAcceptedTask.tasks === 2 && M['prov/oc-model'].perAcceptedTask.tokens === 125 && M['prov/oc-model'].perAcceptedTask.attempts === 1,
   'by model: per accepted task, the tokens the model spent on it and its attempts');
-ok(M['prov/oc-model'].outcomeUnknown.attempts === 1 && M['prov/oc-model'].outcomeUnknown.tokens === 40, 'by model: attempts with no outcome, apart');
+ok(M['prov/oc-model'].notJudged.attempts === 1 && M['prov/oc-model'].notJudged.done === 1 && M['prov/oc-model'].notJudged.tokens === 40, 'by model: attempts no head judged, apart, by how they ended');
 ok(M['zz/omp-model'].perAcceptedTask === null && M['zz/omp-model'].rejected === 1, 'by model: a model with only a rejection has no per-accepted row');
 ok(M['anthropic/claude-test-1'].perAcceptedTask.tasks === 1 && M['anthropic/claude-test-1'].perAcceptedTask.hours === 0.2,
   'by model: the time from the order to the acceptance');
 const txt = cli(['stats', '--group', 'model'], { env }).out;
-ok(/per accepted task \(2\)/.test(txt) && /outcome unknown: 1 attempt/.test(txt) && /close by another/.test(txt), 'hub stats: the text view says both');
+ok(/per accepted task \(2\)/.test(txt) && /not judged: 1 attempt/.test(txt) && /close by another/.test(txt), 'hub stats: the text view says both');
 
 done();

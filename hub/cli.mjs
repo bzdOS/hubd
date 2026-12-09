@@ -1976,8 +1976,9 @@ command('stats', () => {
   console.log(`  probes    ${costLine(S.probes)}`);
   const A = S.attempts;
   const V = S.verdicts, F = A.outcomeFrom || {};
-  console.log(`MEASURED  ${A.total} attempt(s): ${A.accepted} accepted, ${A.rejected} rejected, ${A.open} open, ${A.unknown} outcome unknown (${A.abandoned} abandoned)`);
-  console.log(`  outcomes from: ${F.verdict || 0} VERDICT, ${F.decision || 0} decision naming the task, ${(F.branch || 0) + (F.commit || 0)} decision naming its branch or commit, ${F.close || 0} close by another` +
+  console.log(`MEASURED  ${A.total} attempt(s): ${A.accepted} accepted, ${A.rejected} rejected · not judged: ${A.done} closed by their role, ${A.dropped} dropped for other work, ${A.abandoned} abandoned · ${A.open} open` +
+    (A.unknown ? ` · ${A.unknown} outcome unknown` : ''));
+  console.log(`  judged by: ${F.verdict || 0} VERDICT, ${F.decision || 0} decision naming the task, ${(F.branch || 0) + (F.commit || 0)} decision naming its branch or commit, ${F.close || 0} close by another` +
     ` \u00b7 ${V.unreadable} decision(s) naming no work, ${V.byWorkLost} naming work no attempt touched, ${V.noAttempt} without an attempt`);
   if (S.waste.attempts) console.log(`  rejected work: ${costLine(S.waste)}`);
   const E = S.empty;
@@ -1989,7 +1990,7 @@ command('stats', () => {
     console.log(`  ${costLine(t)} · order ${fmtTok(t.order)} / carried ${fmtTok(t.carried)}` + (t.outcome ? ` · ${t.outcome}ed` : '') + (t.hours !== null ? ` · ${t.hours}h order to verdict` : ''));
     for (const x of t.attemptList) {
       console.log(`  ${x.start} ${x.role}${x.from ? ' (from ' + x.from + ')' : ''}: ${fmtTok(x.tokens)} tok, ${x.steps} steps, ${x.models.join(', ') || 'no model'}` +
-        ` \u2192 ${x.outcome || (x.abandoned ? 'abandoned' : x.end ? 'closed, no verdict' : 'open')}`);
+        ` \u2192 ${x.outcome || (x.end ? 'closed, no verdict' : 'open')}`);
     }
   } else {
     const key = r.group;
@@ -2004,7 +2005,7 @@ command('stats', () => {
         const P = x.perAcceptedTask;
         console.log(`    per accepted task (${P.tasks}): ${fmtTok(P.tokens)} tok \u00b7 ${P.hours}h \u00b7 ${P.attempts} attempt(s) \u00b7 notional ${fmtUsd(P.notional)}` + (P.paid ? ` \u00b7 paid $${P.paid}` : ''));
       }
-      if (x.outcomeUnknown && x.outcomeUnknown.attempts) console.log(`    outcome unknown: ${x.outcomeUnknown.attempts} attempt(s), ${fmtTok(x.outcomeUnknown.tokens)} tok`);
+      if (x.notJudged && x.notJudged.attempts) console.log(`    not judged: ${x.notJudged.attempts} attempt(s), ${fmtTok(x.notJudged.tokens)} tok (${x.notJudged.done} closed by their role, ${x.notJudged.dropped} dropped, ${x.notJudged.abandoned} abandoned)`);
     }
     if (r.rows.length > n) console.log(`  … ${r.rows.length - n} more (-n ${r.rows.length})`);
   }

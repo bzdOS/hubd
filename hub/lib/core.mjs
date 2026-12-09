@@ -1669,6 +1669,14 @@ export function runLint(a = {}) {
         what: `${c.slug} has ${laws.length} laws, ${(lawBytes / 1024).toFixed(1)} KB, over ${+(limit.bytes / 1024).toFixed(1)} KB (${limit.source}): every role reads them at the start of every session`,
         fix: `hub reflect --laws --project ${c.slug} --json lists them with ids; retire what no longer holds: hub reflect --retire <id> --reason "<why>" --project ${c.slug} --by <head>` });
     }
+    // The whole card over its cap (task 410). A write brings a card under it; one still over it
+    // has not been written since, or is over by what is never moved (its laws, its digest).
+    const cardCap = cardLimits().cardBytes, cardBytes = Buffer.byteLength(c.text, 'utf8');
+    if (cardCap && cardBytes > cardCap) {
+      findings.push({ id: 'card-too-big', severity: 'med', project: c.slug,
+        what: `${c.slug}.md is ${(cardBytes / 1024).toFixed(1)} KB, over the card cap of ${+(cardCap / 1024).toFixed(1)} KB: every session of its roles reads it whole`,
+        fix: `hub cards compact --apply --by <you> moves the oldest entries to projects/history/${c.slug}/; if laws keep it over, retire laws (laws-too-long)` });
+    }
   }
 
   // (5) Duplicate project cards: two slugs for the same repo or working directory.
@@ -1733,6 +1741,7 @@ export function runLint(a = {}) {
     'card-empty': 'A card is what a session reads before it acts; a title is not a card.',
     'card-without-digest': 'A card no check can read is unchecked, however well it reads to a person.',
     'laws-too-long': 'A law every role reads at the start of every session costs every session; one that no longer holds is retired.',
+    'card-too-big': 'A card is read whole at the start of every session; its history is what the session does not read.',
     'duplicate-project': 'Two slugs for the same project split its history and tasks between two cards — a worker was seen entering an empty loop.',
     'assignee-outside-roster': 'The role registry is the only source of role names; work assigned to any other name is nobody\'s.',
     'private-check-undeclared': 'What counts as private is data the owner declares; a check that has none passes nothing.',
@@ -3280,14 +3289,15 @@ function assertDigestSize(digest, lim = cardLimits()) {
 }
 
 export function cardLimits() {
-  const def = { digestBytes: 8192, sectionBytes: 8192 };
+  // cardBytes: the whole card. A card grew by the number of its sections, each under its own cap
+  // (one was 107 KB with every section but its laws under 8 KB), and every session of every role
+  // reads it whole (task 410). 24 KB is the owner's measure of a card a session can afford.
+  const def = { digestBytes: 8192, sectionBytes: 8192, cardBytes: 24576 };
   try {
     const j = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8'));
     const c = (j && j.card) || {};
-    return {
-      digestBytes: Number.isFinite(c.digestBytes) && c.digestBytes > 0 ? c.digestBytes : def.digestBytes,
-      sectionBytes: Number.isFinite(c.sectionBytes) && c.sectionBytes > 0 ? c.sectionBytes : def.sectionBytes,
-    };
+    const pick = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : def[k]);
+    return { digestBytes: pick('digestBytes'), sectionBytes: pick('sectionBytes'), cardBytes: pick('cardBytes') };
   } catch { return def; }
 }
 
@@ -3314,10 +3324,13 @@ function sectionEntries(body) {
   return out.filter(e => e.join('\n').trim());
 }
 
+const appendHistoryFile = (slug, text) => appendHistory(slug, text);
+
 /** Rotate every over-cap section of a card into its history file. Returns the new text and what
  *  moved; writes history itself, because the caller has a card to save either way. */
-export function rotateCardOverflow(text, slug, by, limits = cardLimits()) {
+export function rotateCardOverflow(text, slug, by, limits = cardLimits(), { dry = false } = {}) {
   const moved = [];
+  const appendHistory = dry ? () => {} : appendHistoryFile;
   if (!text || CONFLICT_RE.test(text)) return { text, moved };   // a half-merged card is not ours to rewrite
   const histRel = path.join('projects', 'history', slug) + '/';
   const parts = String(text).split(/(?=^## )/m);
@@ -3346,7 +3359,85 @@ export function rotateCardOverflow(text, slug, by, limits = cardLimits()) {
     } catch { return part; }                                  // could not archive → keep the card whole
     return head + '\n\n' + MOVED_MARK + histRel + '\n' + keep.map(e => e.join('\n')).join('\n') + '\n';
   });
-  return { text: outParts.join(''), moved };
+  let out = outParts.join('');
+  out = retireHandoffs(out, slug, by, moved, appendHistory);
+  if (limits.cardBytes && Buffer.byteLength(out, 'utf8') > limits.cardBytes) out = shrinkToCap(out, slug, by, limits.cardBytes, moved, appendHistory);
+  return { text: out, moved };
+}
+
+/* A handoff is where a role's work stands for whoever takes it up. One written under a name the
+ * fleet does not declare (no role card, or a retired one), and a week old, has nobody to take it
+ * up: it goes to history whole. A hub with no role registry keeps every handoff, and so does a
+ * fresh one, whoever wrote it (an owner's own handoff has no role card either). */
+const STALE_HANDOFF_HOURS = 7 * 24;
+function retireHandoffs(text, slug, by, moved, appendHistory) {
+  const reg = roleRegistry();
+  if (!reg.size) return text;
+  const gone = new Set();
+  for (const h of cardHandoffs(text)) {
+    const r = reg.get(slugify(h.agent));
+    if (r && r.status !== 'retired') continue;
+    if (h.ageHours === null || h.ageHours === undefined || h.ageHours < STALE_HANDOFF_HOURS) continue;
+    gone.add(h.agent.toLowerCase());
+  }
+  if (!gone.size) return text;
+  const keep = [];
+  for (const part of String(text).split(/(?=^## )/m)) {
+    const m = /^## (.+?)[ \t]*$/m.exec(part);
+    const hm = m && HANDOFF_HEADING.exec(m[1].trim());
+    if (!hm || !gone.has(hm[1].trim().toLowerCase())) { keep.push(part); continue; }
+    const body = part.slice(m.index + m[0].length).trim();
+    try {
+      appendHistory(slug, `\n---\n### until ${now()} (${m[1].trim()} — a role the fleet does not declare, by ${by || 'hubd'})\n${body}\n`);
+    } catch { keep.push(part); continue; }
+    moved.push({ section: m[1].trim(), entries: 1, bytes: Buffer.byteLength(body, 'utf8'), why: 'role not in the fleet' });
+  }
+  return keep.join('');
+}
+
+/* The whole card over its cap: the oldest entries go to history, one at a time, from whichever
+ * section is largest then, until the card fits. Never moved: what keptWhole keeps (the digest, the
+ * laws), a handoff (a snapshot, not a log), the next step, and the newest entry of any section.
+ * A card still over the cap after that is over by its laws or its digest, and hub lint names it. */
+function shrinkToCap(text, slug, by, cap, moved, appendHistory) {
+  const histRel = path.join('projects', 'history', slug) + '/';
+  const fixed = new Set(sectionHeadings('next').map(h => h.toLowerCase()));
+  // the logs go first (decisions, facts, communication, the owner's answers): their entries are
+  // dated and stand alone; a hand-written section (a runbook, a checklist) loses its oldest lines
+  // only when the logs have nothing left to give
+  const logs = new Set(['decisions', 'facts', 'communication', 'owner-decisions'].flatMap(k => sectionHeadings(k)).map(h => h.toLowerCase()));
+  const parts = String(text).split(/(?=^## )/m).map(part => {
+    const m = /^## (.+?)[ \t]*$/m.exec(part);
+    if (!m) return { part };
+    const heading = m[1].trim();
+    if (keptWhole(heading) || HANDOFF_HEADING.test(heading) || fixed.has(heading.toLowerCase())) return { part };
+    const body = part.slice(m.index + m[0].length);
+    const entries = sectionEntries(body).filter(e => !e.join('\n').startsWith(MOVED_MARK));
+    return { part, heading, head: part.slice(0, m.index + m[0].length), entries, out: [], tier: logs.has(heading.toLowerCase()) ? 0 : 1 };
+  });
+  const render = (x) => (!x.out || (!x.out.length) ? x.part
+    : x.head + '\n\n' + MOVED_MARK + histRel + '\n' + x.entries.map(e => e.join('\n').replace(/\s+$/, '')).join('\n') + '\n\n');
+  const size = () => parts.reduce((n, x) => n + Buffer.byteLength(render(x), 'utf8'), 0);
+  let total = size();
+  while (total > cap) {
+    let pick = null, pickBytes = -1;
+    for (const x of parts) {
+      if (!x.entries || x.entries.length < 2) continue;
+      const b = Buffer.byteLength(render(x), 'utf8');
+      if (!pick || x.tier < pick.tier || (x.tier === pick.tier && b > pickBytes)) { pick = x; pickBytes = b; }
+    }
+    if (!pick) break;
+    pick.out.push(pick.entries.shift());
+    total = size();
+  }
+  for (const x of parts) {
+    if (!x.out || !x.out.length) continue;
+    try {
+      appendHistory(slug, `\n---\n### until ${now()} (${x.heading} — card past ${cap}B, by ${by || 'hubd'})\n` + x.out.map(e => e.join('\n')).join('\n') + '\n');
+    } catch { return text; }                                  // could not archive → keep the card whole
+    moved.push({ section: x.heading, entries: x.out.length, bytes: Buffer.byteLength(x.out.map(e => e.join('\n')).join('\n'), 'utf8'), why: 'card cap' });
+  }
+  return parts.map(render).join('');
 }
 
 /* The current step of a "## Next step" body: its text, and who set it when, read back from the
