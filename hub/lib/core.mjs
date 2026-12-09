@@ -6,7 +6,7 @@ import { execSync, execFileSync } from 'node:child_process';
 import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingTurn, promoteCandidates, readReflect, reflectDigest,
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
-import { signTaskEvent } from './keys.mjs';
+import { signTaskEvent, privilegedTaskEvent } from './keys.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
@@ -1777,9 +1777,13 @@ export function runLint(a = {}) {
  * the same five incidents five times and the backlog is the noise it was meant to remove. */
 const DEFECT_GUARD_SINCE = '2026-12-08T08:00:00Z';   // when the class guard reached the fleet (task 396)
 const DEFECT_TWO_REFACTORS_SINCE = '2026-12-08T12:30:00Z';   // when code and tests were asked apart (task 402)
+// from 940d65b on every close, text edit and accept carries its author (signTaskEvent);
+// one without is written by an older install still being run on its node
+const AUTHORED_SINCE = '2026-12-08T05:30:00Z';   // when it reached the fleet
 const AUDIT_DEFAULTS = {
   'defect-closed-bare': 'A bug is fixed by generalising its class of error and refactoring the code and the tests: a defect closes with its class, its sites, both refactors and the guard named.',
   'defect-bypass': 'A defect closed past the class guard is allowed and seen.',
+  'old-writer': 'A rule the hub enforces holds only where the hub that enforces it runs: every hubd a node runs is the current one.',
   'gate-expired': 'A money bet whose gate date has passed without a verdict goes to background; coming back needs a DECIDE with a new date.',
   'attention-vs-mode': 'A card declares what a project IS; where the journal goes declares what it is really getting. When they disagree, one of the two is a lie.',
   'button-stale': 'A package waiting on the owner is either decided or withdrawn — an unanswered button is a decision made by default.',
@@ -2007,6 +2011,26 @@ export function runAudit(a = {}) {
         : 'reopen it, or file the class fix as its own task; it was closed by a hubd older than the guard: if that session still runs, it needs one restart' });
   }
 
+  /* (11) A write by an old hubd (task 396, its class). A guard holds only in the code that has it: a
+   * node with a second copy of hubd (a toolchain prefix, a user's own npm prefix), which no rollout
+   * reaches, runs it whenever a role calls it by its path, and every close, task and text it
+   * writes passes guards it predates (09.12: a hubd of September closed a defect bare and filed
+   * eight tasks whose text was another task's id). The hub cannot stop old code; it sees what the
+   * code wrote: a close, a text edit or an accept with no author on it. */
+  const oldWrites = new Map();
+  const owSince = Math.max(nowMs - days * 86400000, Date.parse(a.authoredSince || AUTHORED_SINCE));
+  for (const e of readTaskEvents()) {
+    if (e.by || !privilegedTaskEvent(e) || parseTs(e.ts).getTime() < owSince) continue;
+    const n = e.node || e._file;
+    const g = oldWrites.get(n) || (oldWrites.set(n, { n: 0, ids: [], last: '' }), oldWrites.get(n));
+    g.n++; if (g.ids.length < 8 && !g.ids.includes(e.id)) g.ids.push(e.id); if (String(e.ts) > g.last) g.last = String(e.ts);
+  }
+  for (const [n, g] of oldWrites) {
+    findings.push({ id: 'old-writer', key: `old-writer:${n}`, severity: 'high', node: n,
+      what: `${n}: ${g.n} task change(s) written by a hubd older than the one rolled out (a close, a text or an accept with no author), last ${g.last}: ${g.ids.map(i => '#' + i).join(' ')}`,
+      fix: `a process on ${n} runs a second copy of hubd: \`hub self-update\` there names every copy besides the install; remove each, point what called it at the install, and restart what held one` });
+  }
+
   // The thermometer: reported, never filed. A rate is not a violation, and dressing one up as an
   // incident is how an audit loses the reader it needs.
   const closedInWindow = tasks.filter(t => t.status === 'done' && t.done && parseTs(t.done).getTime() >= nowMs - days * 86400000);
@@ -2029,6 +2053,7 @@ export function runAudit(a = {}) {
     }, {})).sort((x, y) => y[1] - x[1]).slice(0, 10),
     openTasks: open.length,
     defects: defectNumbers,
+    oldWrites: [...oldWrites.values()].reduce((x, g) => x + g.n, 0),
   };
 
   for (const f of findings) {

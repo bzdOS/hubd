@@ -6,6 +6,14 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A node has one install of hubd.** A defect was closed with no ground and eight tasks were filed
+  whose text was another task's id, a day after both were refused: a role called `hub` by the path
+  of a toolchain prefix that held a hubd of September, a copy no rollout reached. A guard holds only
+  in the code that has it. Everything that runs hub or hubd (a client's MCP config, a timer, a
+  wrapper) points at the one install. `hub self-update` names every other copy it finds on the
+  node, to be removed (`second copy <prefix> <version>`; roots from `HUBD_INSTALL_ROOTS`). And
+  `hub audit` sees what old code writes: a close, a text edit or an accept with no author on it
+  (every one carries one from 0.9.92) is `old-writer`, high, naming the node and the tasks.
 - **A turn with no order and an attempt with no verdict are states, not debts.** Measured on the
   fleet: two thirds of the tokens bound to no task, half the attempts with no outcome. Steps a
   role took with no order now go to the tasks its hub calls in them named (`task_get`,

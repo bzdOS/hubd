@@ -462,6 +462,7 @@ command('self-update', async () => {
   else {
     console.log(trunk ? `hubd ${r.version} from ${r.url}\n  commit ${r.commit}` : `hubd ${r.version} from ${r.url}\n  sha256 ${r.sha} (as SHA256SUMS lists)`);
     for (const p of r.prefixes) console.log(`  ${p.status.padEnd(13)} ${p.prefix}  ${p.from || 'none'} → ${p.to}${p.error ? '  ' + p.error : ''}`);
+    for (const o of r.others || []) console.log(`  ${'second copy'.padEnd(13)} ${o.prefix}  ${o.version}  (a node has one install: remove this copy and point what calls it at the install)`);
   }
   done(r.prefixes.some(p => p.status === 'failed') ? 1 : 0);
 });

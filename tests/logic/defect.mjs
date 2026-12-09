@@ -86,6 +86,21 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   ok(f && f.severity === 'high' && /without class, sites, refactor-code, refactor-tests, guard/.test(f.what), `audit: a defect closed without the fields is a high finding (${f && f.what})`);
 }
 
+// the class of the bare close: a node that still runs an old hubd. What that code writes carries
+// no author (a close, a text, an accept); the audit names the node, and an author-signed close is
+// no such write
+{
+  const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const dir = path.dirname(core.taskEventFiles()[0]);
+  fs.appendFileSync(path.join(dir, 'tasks.oldnode.events.jsonl'),
+    JSON.stringify({ ts: now, node: 'oldnode', ev: 'add', id: 'oldnode-1', t: { id: 'oldnode-1', project: 'app', text: 'oldnode-0', status: 'open', created: now, by: 'app-p2', tags: [] } }) + '\n' +
+    JSON.stringify({ ts: now, node: 'oldnode', ev: 'set', id: 'oldnode-1', keyed: 'origin', patch: { status: 'done', done: now } }) + '\n');
+  const A = core.runAudit({ authoredSince: '2000-01-01T00:00:00Z' });
+  const f = A.findings.filter(x => x.id === 'old-writer');
+  ok(f.length === 1 && f[0].node === 'oldnode' && f[0].severity === 'high' && /#oldnode-1/.test(f[0].what) && /self-update/.test(f[0].fix) && A.numbers.oldWrites === 1,
+    `audit: a close with no author names the node that runs an old hubd, and only that node (${JSON.stringify(f.map(x => x.what))})`);
+}
+
 // the guess: a warning at add, a lint candidate, silenced by not-defect
 {
   const a = core.runTaskAdd({ project: 'app', text: 'the client crashes on sign-in', by: 'app-head' });

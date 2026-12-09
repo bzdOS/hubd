@@ -67,6 +67,31 @@ export function pickAsset(sums, want) {
 /** Fetch, check, install. Returns { version, sha, url, prefixes: [{ prefix, from, to, status, error? }] };
  *  status is installed | already | would install | failed. Throws before installing anything when
  *  the release, its sums, or the tarball's sha256 is wrong. */
+/* Every other copy of hubd on this node. A node has one install, and everything that runs hub or
+ * hubd (a client's MCP config, a timer, a wrapper) points at it. A second copy is code no rollout
+ * reaches: a role that calls it by its path runs what was there before every guard since (09.12: a
+ * September hubd under a toolchain prefix closed a defect bare and filed eight tasks whose text was
+ * a task id). So an update names every other copy it finds, to be removed. Looked for under
+ * HUBD_INSTALL_ROOTS (":"-separated) or the usual roots, a few folders deep, past node_modules. */
+const DEFAULT_ROOTS = ['/usr/local', '/usr', '/opt', '/srv', '/root', '/home', os.homedir()];
+const SKIP_DIR = new Set(['node_modules', '.git', 'proc', 'sys', 'dev', '.cache', '.npm', 'tmp']);
+export function otherInstalls(targets = [], { roots = process.env.HUBD_INSTALL_ROOTS ? process.env.HUBD_INSTALL_ROOTS.split(':').filter(Boolean) : DEFAULT_ROOTS, depth = 4, budget = 20000 } = {}) {
+  const skip = new Set(targets.map(t => path.resolve(t)));
+  const found = new Map();
+  let left = budget;
+  const walk = (dir, d) => {
+    if (left-- <= 0 || found.has(dir)) return;
+    const v = installedAt(dir);
+    if (v && !skip.has(dir)) { let real = dir; try { real = fs.realpathSync(dir); } catch {} if (!skip.has(real)) found.set(dir, { prefix: dir, version: v }); }
+    if (d >= depth) return;
+    let ents; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) if (e.isDirectory() && !SKIP_DIR.has(e.name) && e.name !== 'lib') walk(path.join(dir, e.name), d + 1);
+  };
+  for (const r of [...new Set(roots.map(x => path.resolve(x)))]) walk(r, 0);
+  const real = new Set([...skip].map(t => { try { return fs.realpathSync(t); } catch { return t; } }));
+  return [...found.values()].filter(x => { try { return !real.has(fs.realpathSync(x.prefix)); } catch { return true; } });
+}
+
 export async function selfUpdate({ version = 'latest', prefixes = [], dry = false, force = false,
   runningFile = fileURLToPath(import.meta.url), npm = process.platform === 'win32' ? 'npm.cmd' : 'npm' } = {}) {
   const want = version === 'latest' ? null : String(version).replace(/^v/, '');
@@ -87,6 +112,7 @@ export async function selfUpdate({ version = 'latest', prefixes = [], dry = fals
     fs.writeFileSync(tgz, buf);
     out.prefixes = installInto(tgz, asset.version, targets, { dry, force, npm });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  out.others = otherInstalls(targets).filter(x => x.version !== out.version);
   return out;
 }
 
@@ -141,12 +167,14 @@ export async function selfUpdateTrunk({ ref = 'main', prefixes = [], dry = false
     const out = { version, commit, url, prefixes: [] };
     if (dry || targets.every(p => installedAt(p) === version && !force)) {
       out.prefixes = installInto(null, version, targets, { dry: true, force, npm });
+      out.others = otherInstalls(targets).filter(x => x.version !== version);
       return out;
     }
     const pk = spawnSync(npm, ['pack', '--silent', '--pack-destination', tmp], { cwd: src, encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1' } });
     const name = String(pk.stdout || '').trim().split('\n').pop();
     if (pk.status !== 0 || !name || !fs.existsSync(path.join(tmp, name))) throw new Error(`npm pack of ${commit.slice(0, 7)} failed: ${String(pk.stderr || '').trim().slice(-200)}`);
     out.prefixes = installInto(path.join(tmp, name), version, targets, { dry, force, npm });
+    out.others = otherInstalls(targets).filter(x => x.version !== version);
     return out;
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

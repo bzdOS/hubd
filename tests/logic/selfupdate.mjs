@@ -30,6 +30,13 @@ ok(prefixOf('/opt/x/lib/node_modules/@bzdos/hubd/hub/cli.mjs') === '/opt/x' && p
 ok(/not bzdos-hubd-1.0.0/.test((() => { try { pickAsset(`${'a'.repeat(64)}  bzdos-hubd-0.9.0.tgz`, '1.0.0'); } catch (e) { return e.message; } })()), 'sums: a version asked for must be the one listed');
 
 const P = mktmp(), Q = mktmp();
+// the node's other copies: a toolchain prefix with a September hubd; a link to P is P, no copy
+const ROOTS = mktmp();
+const OLD = path.join(ROOTS, 'fleet', 'node');
+fs.mkdirSync(path.join(OLD, 'lib', 'node_modules', '@bzdos', 'hubd'), { recursive: true });
+fs.writeFileSync(path.join(OLD, 'lib', 'node_modules', '@bzdos', 'hubd', 'package.json'), JSON.stringify({ name: '@bzdos/hubd', version: '0.9.17' }));
+fs.symlinkSync(P, path.join(ROOTS, 'p-link'));
+process.env.HUBD_INSTALL_ROOTS = ROOTS;
 const err = async (f) => { try { await f(); return ''; } catch (e) { return e.message; } };
 ok(/no npm install of @bzdos\/hubd: name the prefix/.test(await err(() => selfUpdate({ runningFile: '/src/hubd/hub/cli.mjs' }))), 'from a checkout: --prefix is asked for');
 
@@ -41,6 +48,8 @@ ok(a.prefixes.every(p => p.status === 'installed') && installedAt(P) === '9.9.1'
 ok((await selfUpdate({ version: '9.9.1', prefixes: [P] })).prefixes[0].status === 'already', 'the same version again: already, nothing run');
 const l = await selfUpdate({ prefixes: [P] });
 ok(l.version === '9.9.2' && l.prefixes[0].from === '9.9.1' && installedAt(P) === '9.9.2', 'latest: the newest release, over the old one');
+ok(l.others.length === 1 && l.others[0].prefix === OLD && l.others[0].version === '0.9.17',
+  `another install on the node, not named, is reported as left as it was; the one installed into, by a link too, is not (${JSON.stringify(l.others)})`);
 
 // a tarball that is not the one listed is refused before anything is installed
 fs.appendFileSync(path.join(R, 'download', 'v9.9.1', 'bzdos-hubd-9.9.1.tgz'), 'x');
@@ -50,6 +59,7 @@ ok(/HTTP|not found/.test(await err(() => selfUpdate({ version: '9.9.7', prefixes
 
 const c = cli(['self-update', '9.9.2', '--prefix', Q], { env: { HUBD_RELEASES_URL: process.env.HUBD_RELEASES_URL } });
 ok(c.code === 0 && /installed\s+\S+\s+9\.9\.1 → 9\.9\.2/.test(c.out) && /sha256 [0-9a-f]{64}/.test(c.out), `CLI: hub self-update (${c.out.trim().split('\n').pop()})`);
+ok(new RegExp(`second copy\\s+${OLD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+0\\.9\\.17.*remove this copy`).test(c.out), 'CLI: names the second copy, to be removed');
 
 // the main line: GitHub's archive of a commit, packed here, its version marked with the commit
 const T = mktmp(), commit = 'ab12cd3' + '4'.repeat(33);

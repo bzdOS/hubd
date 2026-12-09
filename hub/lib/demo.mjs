@@ -108,7 +108,7 @@ export function writeDemo(dir, { nowMs = Date.now(), version = '' } = {}) {
     say(node, created, project, by, 'task', `+ task #${id}: ${text}`);
     if (more.done) {
       const [when, who] = more.done;
-      events.get(node).push({ min: when, line: { ts: at(when), node, ev: 'set', id, keyed: 'origin', patch: { status: 'done', done: at(when) } } });
+      events.get(node).push({ min: when, line: { ts: at(when), node, ev: 'set', id, keyed: 'origin', patch: { status: 'done', done: at(when) }, by: who } });
       say(node, when, project, who, 'done', `#${id} ${text}`);
     }
   }

@@ -23,6 +23,7 @@ Every variable hubd reads, from the code the package ships. Set them in the envi
 | `HUBD_RELEASES_URL` | `https://github.com/bzdOS/hubd/releases` | Where `hub self-update` takes releases from: `<url>/download/v<version>/` and `<url>/latest/download/`, each holding the tarball and `SHA256SUMS`. A mirror, or a `file://` tree. |
 | `HUBD_TRUNK_URL` | `https://codeload.github.com/bzdOS/hubd/tar.gz` | Where `hub self-update --trunk` takes a commit's archive from: `<url>/<commit>`, a tar.gz with one folder holding the package. |
 | `HUBD_TRUNK_API` | `https://api.github.com/repos/bzdOS/hubd/commits` | Where `hub self-update --trunk <branch>` resolves a branch or tag to a commit: `<url>/<ref>` answering JSON with `sha`. |
+| `HUBD_INSTALL_ROOTS` | `/usr/local:/usr:/opt:/srv:/root:/home:~` | Where `hub self-update` looks for other copies of hubd on the node (`:`-separated, four folders deep): a node has one install, and every other copy is named, to be removed. |
 | `HUBD_TASK` | — | Set by `hub sweep` for the acceptance command it runs: the id of the task the command checks. Read by nothing else. |
 | `HUBD_SESSION` | the client's process and its start time | This session's id: the suffix above, and a reader name for queue cursors. Set it when a wrapper knows the session better than the process tree does. |
 | `HUBD_SUBSCRIBER` | — | The reader name for queue cursors, so a reader that restarts goes on where it stopped; else `HUBD_SESSION`, else `HUBD_AGENT`, else the client's process. `hub watch` takes it as its cursor when `--as` is left out. |
