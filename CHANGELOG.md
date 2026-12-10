@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **mesh-sync: one run at a time, no forced-update check, a slow fetch said.** On a hub of 1.9 GB
+  git spent over seven minutes checking forced updates after a fetch, an answer the script never
+  reads, and a run beside it then failed on `cannot lock ref ... expected`: that node's mesh stood
+  still for half an hour. Every git the script runs now has `fetch.showForcedUpdates=false`; a
+  second run beside a live one leaves the hub to it and says so (a lock whose run is gone is taken
+  over); a fetch over `HUBD_SYNC_SLOW` seconds (60) is a line in the log.
 - **`HUBD_SYNC_VIA`: a carrier first, origin behind it.** `mesh-sync.sh` can sync through another
   remote first (a transport that carries git between nodes); when its fetch or its push fails, the
   same run goes through `origin` and the ok line says so. Direct git is never switched off. Off by

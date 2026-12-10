@@ -729,6 +729,27 @@ HUBD_SYNC_VIA=nosuch HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out54" 
 ok "$([ $rc -eq 0 ] && grep -q 'HUBD_SYNC_VIA=nosuch is not a remote of this hub; syncing through origin' "$TMP/out54" && echo 1 || echo 0)" \
   "via: a carrier that is not a remote here is said, and origin is used (got $rc)"
 
+# A fetch: no forced-update check on any node, and a slow one is said. One run at a time.
+mkhub "$TMP/lkorigin"; git -C "$TMP/lkorigin" config receive.denyCurrentBranch ignore
+git clone -q "$TMP/lkorigin" "$TMP/lk"
+# git's own trace says which value of the setting each git it ran read
+printf '{"ts":"2026-10-10 09:00","kind":"note","text":"lk"}\n' >> "$TMP/lk/journal.lk.jsonl"
+GIT_TRACE2_EVENT="$TMP/t2" GIT_TRACE2_CONFIG_PARAMS=fetch.showForcedUpdates HUBD_SYNC_SLOW=0 HUBD_NODE=lk HUBD_DIR="$TMP/lk" sh "$SCRIPT" >"$TMP/out60" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && [ "$(grep '"event":"cmd_name".*"name":"fetch"' "$TMP/t2" | sed 's/.*"sid":"\([^"]*\)".*/\1/' | while read -r sid; do grep "\"sid\":\"$sid\"" "$TMP/t2" | grep -q '"param":"fetch.showforcedupdates","value":"false"' || echo no; done | wc -l | tr -d ' ')" = 0 ] && grep -q '"event":"cmd_name".*"name":"fetch"' "$TMP/t2"  && echo 1 || echo 0)" \
+  "fetch: every fetch runs with fetch.showForcedUpdates=false, set by the script, not by hand (got $rc)"
+ok "$(grep -q 'mesh-sync: fetch through origin took [0-9]*s (over 0s)' "$TMP/out60" && echo 1 || echo 0)" "fetch: a fetch over HUBD_SYNC_SLOW seconds is said"
+ok "$([ ! -e "$TMP/lk/.git/hubd-sync.lock" ] && echo 1 || echo 0)" "lock: a run leaves no lock behind"
+sleep 300 & LIVE=$!
+mkdir "$TMP/lk/.git/hubd-sync.lock"; echo "$LIVE" > "$TMP/lk/.git/hubd-sync.lock/pid"; echo "2026-10-10 09:01" > "$TMP/lk/.git/hubd-sync.lock/since"
+printf '{"ts":"2026-10-10 09:02","kind":"note","text":"while locked"}\n' >> "$TMP/lk/journal.lk.jsonl"
+HUBD_NODE=lk HUBD_DIR="$TMP/lk" sh "$SCRIPT" >"$TMP/out61" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q "another run (pid $LIVE, since 2026-10-10 09:01) is syncing this hub; this one leaves it" "$TMP/out61" && ! git -C "$TMP/lkorigin" show main:journal.lk.jsonl | grep -q 'while locked' && [ -d "$TMP/lk/.git/hubd-sync.lock" ] && echo 1 || echo 0)" \
+  "lock: a second run beside a live one leaves the hub alone, and the holder's lock stays (got $rc)"
+kill "$LIVE" 2>/dev/null; wait "$LIVE" 2>/dev/null
+HUBD_NODE=lk HUBD_DIR="$TMP/lk" sh "$SCRIPT" >"$TMP/out62" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'left its lock; taking it over' "$TMP/out62" && git -C "$TMP/lkorigin" show main:journal.lk.jsonl | grep -q 'while locked' && [ ! -e "$TMP/lk/.git/hubd-sync.lock" ] && echo 1 || echo 0)" \
+  "lock: the lock of a run that is gone is taken over and the sync goes through (got $rc)"
+
 echo ""
 echo "$pass pass, $fail fail"
 [ "$fail" -eq 0 ] || exit 1

@@ -104,6 +104,11 @@
 #     transport that carries git, such as a remote helper over a chat network); when its fetch or
 #     its push fails, the same run goes through origin, and says so. Direct git is never switched
 #     off: the carrier only goes first. Unset (the default), origin alone, as always.
+#   * ONE RUN AT A TIME, AND A SLOW FETCH SAID. A run beside another (by hand next to the timer)
+#     fetched into the same refs and failed on "cannot lock ref ... expected": the second run now
+#     leaves the hub to the first and says so (a lock left by a run that is gone is taken over). A
+#     fetch over HUBD_SYNC_SLOW seconds (60) is a line in the log, not silence; and git's check of
+#     forced updates, minutes on a large hub for an answer this script never reads, is off.
 #   * BOUND THE NETWORK STEPS. Unattended on a timer, a git that blocks forever leaves a
 #     process nothing will clean up and no line in the log to say so. BatchMode and
 #     ConnectTimeout cover ssh, not git. HUBD_SYNC_TIMEOUT (default 300s) caps fetch and
@@ -138,8 +143,12 @@ export LC_ALL=C   # the case below reads git's messages; a translated one fell t
 # of 194988 objects where 646 were new (task 397). The same fetch with consecutive sent 8 haves and
 # took 4 s. A failed half of such a pack stayed behind as .git/objects/pack/tmp_pack_*: 64 of them,
 # 472 MB, on that node in six days.
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
-  GIT_CONFIG_KEY_1=fetch.negotiationAlgorithm GIT_CONFIG_VALUE_1=consecutive
+# And no check of forced updates after a fetch: on a hub of 1.9 GB it took git over seven minutes
+# to report "forced updates" this script never reads, a run held that long with the node's mesh
+# standing still; set by hand on one node, it was off there only.
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false \
+  GIT_CONFIG_KEY_1=fetch.negotiationAlgorithm GIT_CONFIG_VALUE_1=consecutive \
+  GIT_CONFIG_KEY_2=fetch.showForcedUpdates GIT_CONFIG_VALUE_2=false
 
 # Bound the network steps. This runs unattended on a timer, and a git that blocks forever -- a
 # wedged fetch, an unresponsive peer, a filesystem that stops answering -- leaves a process nothing
@@ -210,7 +219,22 @@ sync_exit() {
     [ "$n" = "$after" ] || [ $(( n % 60 )) = 0 ] && alarm_cmd "$msg"
   fi
 }
-trap 'sync_exit $?' EXIT
+# ONE RUN AT A TIME. A run started by hand beside the timer's (or a timer whose run outlived its
+# interval) fetched into the same refs: git refused one with "cannot lock ref ... expected", and
+# that run counted as a failed sync. The second run says who holds the hub and leaves it; a lock
+# whose run is gone (killed, the machine rebooted) is taken over.
+LOCK=".git/hubd-sync.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  holder="$(cat "$LOCK/pid" 2>/dev/null)"
+  if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+    echo "mesh-sync: another run (pid $holder, since $(cat "$LOCK/since" 2>/dev/null)) is syncing this hub; this one leaves it"
+    exit 0
+  fi
+  echo "mesh-sync: a run that is gone (pid ${holder:-?}) left its lock; taking it over" >&2
+  rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { echo "mesh-sync: could not take the lock $DIR/$LOCK" >&2; exit 1; }
+fi
+echo "$$" > "$LOCK/pid"; echo "$STAMP" > "$LOCK/since"
+trap 'rc=$?; rm -rf "$LOCK"; sync_exit $rc' EXIT
 journal_alarm() {   # journal_alarm <kind> <text> -> one line in this node's own journal
   t="$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   printf '{"ts":"%s","project":"general","agent":"mesh-sync-%s","kind":"%s","text":"%s"}\n' "$STAMP" "$NODE" "$1" "$t" >> "journal.$NODE.jsonl"
@@ -542,7 +566,12 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     HEAD_BEFORE="$(git rev-parse HEAD 2>/dev/null)"
     # The branch first, so FETCH_HEAD's first line, the one merged below, is it; then every node's
     # own ref (see the push), into refs/hubd-nodes/, to carry the commits of a node that lost the race.
-    if ! FETCH_OUT="$(g fetch -q "$R" "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)"; then
+    FETCH_T0="$(date +%s)"
+    FETCH_OK=1; FETCH_OUT="$(g fetch -q "$R" "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)" || FETCH_OK=""
+    # a fetch that takes long is said, not only one that fails: the node's mesh stands still meanwhile
+    FETCH_S=$(( $(date +%s) - FETCH_T0 ))
+    [ "$FETCH_S" -lt "${HUBD_SYNC_SLOW:-60}" ] || echo "mesh-sync: fetch through $R took ${FETCH_S}s (over ${HUBD_SYNC_SLOW:-60}s)" >&2
+    if [ -z "$FETCH_OK" ]; then
       [ -n "$FETCH_OUT" ] && printf '%s\n' "$FETCH_OUT" >&2
       fall_back fetch && continue
       echo "mesh-sync: fetch failed on $BR (output above) — nothing was merged." >&2
