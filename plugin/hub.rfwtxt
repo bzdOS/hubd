@@ -1,0 +1,327 @@
+// hub.rfwtxt -- the hub view, "the whole hub" screen of design 0.9, as a Remote Flutter Widgets
+// library (rfw 2.0 text format). The client draws it with its own widget set (widgets.json lists
+// what this file asks of it) and the core widgets; no code here runs. Everything it shows comes
+// from `data`, the map project.mjs makes from the hub's MCP tools; every label from data.t, the
+// strings of the reader's language. Events are reads only: open a task, open a project, open
+// the morning report or what's new. No write leaves this view (writes wait for the replicated
+// write path).
+//
+// Two entry widgets: HubWhole (desktop, the content column beside the client's rail and list)
+// and HubWholePhone (a phone tab).
+
+import core.widgets;
+import ui.widgets;
+
+// ---------------------------------------------------------------- desktop
+
+widget HubWhole = Row(
+  crossAxisAlignment: "start",
+  children: [
+    ProjectRail(),
+    Expanded(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: [22.0, 20.0, 22.0, 20.0],
+          child: Column(
+            crossAxisAlignment: "stretch",
+            children: [
+              HubHeader(),
+              SizedBox(height: 14.0),
+              PresenceLine(),
+              SizedBox(height: 14.0),
+              Board(),
+              SizedBox(height: 16.0),
+              Row(
+                crossAxisAlignment: "start",
+                children: [
+                  Expanded(flex: 3, child: GraphPanel()),
+                  SizedBox(width: 14.0),
+                  Expanded(
+                    flex: 2,
+                    child: Column(
+                      crossAxisAlignment: "stretch",
+                      children: [
+                        LawsPanel(),
+                        SizedBox(height: 12.0),
+                        JournalPanel(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  ],
+);
+
+widget ProjectRail = SizedBox(
+  width: 232.0,
+  child: Surface(
+    tone: "rail",
+    child: Padding(
+      padding: [10.0, 18.0, 10.0, 18.0],
+      child: Column(
+        crossAxisAlignment: "stretch",
+        children: [
+          TokenText(text: data.t.projects, style: "section"),
+          SizedBox(height: 8.0),
+          ...for p in data.projects:
+            NavRow(
+              icon: "hub",
+              label: p.slug,
+              trailing: p.open,
+              selected: p.current,
+              onTap: event "hub.open_project" { project: p.slug },
+            ),
+        ],
+      ),
+    ),
+  ),
+);
+
+widget HubHeader = Wrap(
+  spacing: 10.0,
+  runSpacing: 8.0,
+  crossAxisAlignment: "center",
+  children: [
+    TokenText(text: data.project.title, style: "h1"),
+    ActionButton(
+      icon: "sun",
+      label: data.morning.label,
+      kind: "secondary",
+      onTap: event "hub.open_report" { project: data.project.slug },
+    ),
+    ActionButton(
+      icon: "bell",
+      label: data.whatsnew.label,
+      kind: "secondary",
+      onTap: event "hub.open_whatsnew" { project: data.project.slug },
+    ),
+    TokenText(text: data.graph.progress, style: "muted"),
+  ],
+);
+
+widget PresenceLine = Wrap(
+  spacing: 18.0,
+  runSpacing: 6.0,
+  crossAxisAlignment: "center",
+  children: [
+    TokenText(text: data.t.presence.title, style: "section"),
+    switch data.presenceEmpty {
+      true: TokenText(text: data.t.presence.none, style: "muted"),
+      default: Wrap(
+        spacing: 18.0,
+        runSpacing: 6.0,
+        children: [
+          ...for a in data.presence:
+            PresenceBadge(name: a.name, kind: a.kind, state: a.state, note: a.note),
+        ],
+      ),
+    },
+  ],
+);
+
+widget Board = Row(
+  crossAxisAlignment: "start",
+  children: [
+    Expanded(child: BoardColumn(col: data.board.open)),
+    SizedBox(width: 12.0),
+    Expanded(child: BoardColumn(col: data.board.work)),
+    SizedBox(width: 12.0),
+    Expanded(child: BoardColumn(col: data.board.review)),
+    SizedBox(width: 12.0),
+    Expanded(child: BoardColumn(col: data.board.done)),
+  ],
+);
+
+// one column of the board: its cards, and how many more than it shows
+widget BoardColumn = KanbanColumn(
+  title: args.col.title,
+  count: args.col.count,
+  tone: args.col.tone,
+  more: args.col.more,
+  moreLabel: data.t.board.more,
+  children: [
+    ...for c in args.col.cards:
+      TaskCardView(c: c),
+  ],
+);
+
+widget TaskCardView = TaskCard(
+  id: args.c.id,
+  title: args.c.title,
+  importance: args.c.importance,
+  who: args.c.who,
+  live: args.c.live,
+  critical: args.c.critical,
+  reviews: args.c.reviews,
+  showReviews: args.c.showReviews,
+  dep: args.c.dep,
+  onTap: event "hub.open_task" { id: args.c.id },
+);
+
+widget GraphPanel = Surface(
+  title: data.t.graph.title,
+  subtitle: data.t.graph.sub,
+  icon: "graph",
+  trailing: data.graph.critical,
+  child: switch data.graph.empty {
+    true: TokenText(text: data.t.graph.none, style: "muted"),
+    default: Column(
+      crossAxisAlignment: "stretch",
+      children: [
+        DepGraph(
+          nodes: data.graph.nodes,
+          edges: data.graph.edges,
+          onNode: event "hub.open_task" { },
+        ),
+        SizedBox(height: 8.0),
+        Wrap(
+          spacing: 16.0,
+          children: [
+            Legend(kind: "critical", label: data.t.graph.critical),
+            Legend(kind: "wait", label: data.t.graph.waits),
+          ],
+        ),
+      ],
+    ),
+  },
+);
+
+widget LawsPanel = Surface(
+  title: data.t.laws.title,
+  icon: "scale",
+  trailing: data.lawsCount,
+  child: Column(
+    crossAxisAlignment: "stretch",
+    children: [
+      ...for l in data.laws:
+        LawRow(n: l.n, text: l.text),
+    ],
+  ),
+);
+
+widget JournalPanel = Surface(
+  title: data.t.journal.title,
+  icon: "book",
+  trailing: data.journalCount,
+  child: Column(
+    crossAxisAlignment: "stretch",
+    children: [
+      ...for j in data.journal:
+        JournalRow(kind: j.kind, tone: j.tone, text: j.text, time: j.time),
+    ],
+  ),
+);
+
+// the morning report, as the runtime shows it on hub.open_report (a sheet or a popover)
+widget MorningReport = Surface(
+  title: data.morning.label,
+  icon: "sun",
+  child: Column(
+    crossAxisAlignment: "stretch",
+    children: [
+      ...for r in data.report:
+        StatRow(label: r.label, value: r.value, tone: r.tone),
+    ],
+  ),
+);
+
+// ---------------------------------------------------------------- phone
+
+widget HubWholePhone { col: "work" } = SingleChildScrollView(
+  child: Padding(
+    padding: [20.0, 16.0, 20.0, 16.0],
+    child: Column(
+      crossAxisAlignment: "stretch",
+      children: [
+        TokenText(text: data.project.title, style: "h2"),
+        SizedBox(height: 10.0),
+        Wrap(
+          spacing: 8.0,
+          runSpacing: 8.0,
+          children: [
+            ActionButton(icon: "sun", label: data.t.report.title, kind: "secondary",
+              onTap: event "hub.open_report" { project: data.project.slug }),
+            ActionButton(icon: "bell", label: data.whatsnew.label, kind: "secondary",
+              onTap: event "hub.open_whatsnew" { project: data.project.slug }),
+          ],
+        ),
+        SizedBox(height: 12.0),
+        Wrap(
+          spacing: 14.0,
+          runSpacing: 6.0,
+          children: [
+            ...for a in data.presence:
+              PresenceBadge(name: a.name, kind: a.kind, state: a.state, note: a.note, compact: true),
+          ],
+        ),
+        SizedBox(height: 12.0),
+        Wrap(
+          spacing: 8.0,
+          runSpacing: 8.0,
+          children: [
+            PhoneTab(col: data.board.open, selected: switch state.col { "open": true, default: false }, onTap: set state.col = "open"),
+            PhoneTab(col: data.board.work, selected: switch state.col { "work": true, default: false }, onTap: set state.col = "work"),
+            PhoneTab(col: data.board.review, selected: switch state.col { "review": true, default: false }, onTap: set state.col = "review"),
+            PhoneTab(col: data.board.done, selected: switch state.col { "done": true, default: false }, onTap: set state.col = "done"),
+          ],
+        ),
+        SizedBox(height: 12.0),
+        switch state.col {
+          "open": CardList(col: data.board.open),
+          "review": CardList(col: data.board.review),
+          "done": CardList(col: data.board.done),
+          default: CardList(col: data.board.work),
+        },
+        SizedBox(height: 14.0),
+        Surface(
+          title: data.graph.critical,
+          icon: "graph",
+          child: Column(
+            crossAxisAlignment: "stretch",
+            children: [
+              Wrap(
+                spacing: 6.0,
+                runSpacing: 6.0,
+                children: [
+                  ...for id in data.graph.chain:
+                    Chip(label: id, tone: "acc", mono: true),
+                ],
+              ),
+              SizedBox(height: 8.0),
+              TokenText(text: data.graph.progress, style: "muted"),
+            ],
+          ),
+        ),
+      ],
+    ),
+  ),
+);
+
+widget PhoneTab = StatusTab(
+  label: args.col.title,
+  count: args.col.count,
+  tone: args.col.tone,
+  selected: args.selected,
+  onTap: args.onTap,
+);
+
+widget CardList = Column(
+  crossAxisAlignment: "stretch",
+  children: [
+    ...for c in args.col.cards:
+      Padding(padding: [0.0, 0.0, 0.0, 10.0], child: TaskCardView(c: c)),
+  ],
+);
+
+// ---------------------------------------------------------------- fallback
+
+// what a client without the widget set this view needs shows instead of an empty screen
+widget HubFallback = Padding(
+  padding: [20.0, 20.0, 20.0, 20.0],
+  child: Text(text: data.t.fallback),
+);

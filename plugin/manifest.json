@@ -1,0 +1,49 @@
+{
+ "name": "hubd",
+ "version": "0.1.0",
+ "status": "draft: the package format follows the seam ADR; until then this file says what the plugin is",
+ "kind": "mcp",
+ "server": {
+  "command": "hubd",
+  "transport": "stdio"
+ },
+ "readOnly": true,
+ "view": {
+  "library": "hub.rfwtxt",
+  "name": "hubd.view",
+  "widgetSet": {
+   "library": "ui.widgets",
+   "min": 1
+  },
+  "entries": {
+   "desktop": "HubWhole",
+   "phone": "HubWholePhone",
+   "report": "MorningReport",
+   "fallback": "HubFallback"
+  },
+  "events": [
+   "hub.open_task",
+   "hub.open_project",
+   "hub.open_report",
+   "hub.open_whatsnew"
+  ]
+ },
+ "data": {
+  "module": "project.mjs",
+  "tools": [
+   "hub_status",
+   "hub_task_list",
+   "hub_kanban",
+   "hub_trajectory",
+   "hub_agenda",
+   "hub_presence",
+   "hub_reflect"
+  ],
+  "strings": "strings/",
+  "fixture": "fixtures/demo.json"
+ },
+ "rooms": {
+  "space": "fleet",
+  "perProject": "#proj-<slug>"
+ }
+}

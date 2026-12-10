@@ -1,0 +1,58 @@
+{
+ "board": {
+  "open": "Open",
+  "work": "In work",
+  "review": "Review",
+  "done": "Done",
+  "waits": "waits on",
+  "more": "more"
+ },
+ "report": {
+  "title": "Morning report",
+  "closed": "Closed in a day",
+  "dead": "Dead ends, with reasons",
+  "critical": "Critical path",
+  "waiting": "Waiting for you"
+ },
+ "whatsnew": "What's new",
+ "presence": {
+  "title": "Presence",
+  "live": "in a turn",
+  "waiting": "waits on",
+  "gone": "left",
+  "none": "nobody is on this project's tasks"
+ },
+ "graph": {
+  "title": "Dependency graph",
+  "sub": "what waits on what",
+  "critical": "critical path",
+  "waits": "waits",
+  "ready": "ready",
+  "blocked": "waiting",
+  "open": "open",
+  "none": "no task of the project waits on another"
+ },
+ "laws": {
+  "title": "Project laws",
+  "none": "no laws yet"
+ },
+ "journal": {
+  "title": "Project journal"
+ },
+ "kind": {
+  "decision": "decision",
+  "note": "fact",
+  "lesson": "lesson",
+  "done": "done",
+  "attempt": "attempt",
+  "dead": "dead end",
+  "task": "task"
+ },
+ "projects": "Projects",
+ "unit": {
+  "h": "h",
+  "min": "min",
+  "d": "d"
+ },
+ "fallback": "This hub view needs a newer widget set than this client has. The hub's data is in the project's rooms."
+}

@@ -700,6 +700,35 @@ ok "$([ $rc -eq 0 ] && grep -q 'writes landed during the sync; committed them, m
   "late write: a write between the commit and the merge is committed and merged in the same run, both sides kept (got $rc)"
 rm -f "$TMP/late/.git/hooks/post-commit"
 
+# HUBD_SYNC_VIA: a carrier remote goes first, origin stays behind it; unset, nothing changes.
+mkhub "$TMP/viaorigin"; git -C "$TMP/viaorigin" config receive.denyCurrentBranch ignore
+git clone -q --bare "$TMP/viaorigin" "$TMP/carrier.git"
+git clone -q "$TMP/viaorigin" "$TMP/vn"
+git -C "$TMP/vn" remote add carrier "$TMP/carrier.git"
+printf '{"ts":"2026-10-09 09:00","kind":"note","text":"through the carrier"}\n' >> "$TMP/vn/journal.vn.jsonl"
+HUBD_SYNC_VIA=carrier HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out50" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && git -C "$TMP/carrier.git" show main:journal.vn.jsonl 2>/dev/null | grep -q 'through the carrier' && ! git -C "$TMP/viaorigin" show main:journal.vn.jsonl >/dev/null 2>&1 && grep -q 'through carrier)' "$TMP/out50" && echo 1 || echo 0)" \
+  "via: with HUBD_SYNC_VIA the run goes through the carrier, not origin, and says so (got $rc)"
+git -C "$TMP/vn" remote set-url carrier "$TMP/no-such-carrier.git"
+printf '{"ts":"2026-10-09 09:01","kind":"note","text":"carrier down"}\n' >> "$TMP/vn/journal.vn.jsonl"
+HUBD_SYNC_VIA=carrier HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out51" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && git -C "$TMP/viaorigin" show main:journal.vn.jsonl 2>/dev/null | grep -q 'carrier down' && grep -q 'fetch through carrier failed; going through origin' "$TMP/out51" && grep -q 'through origin: carrier failed' "$TMP/out51" && echo 1 || echo 0)" \
+  "via: a carrier whose fetch fails falls back to origin in the same run, nothing lost (got $rc)"
+git clone -q --bare "$TMP/viaorigin" "$TMP/ro.git"; chmod -R a-w "$TMP/ro.git/refs" "$TMP/ro.git/objects"
+git -C "$TMP/vn" remote set-url carrier "$TMP/ro.git"
+printf '{"ts":"2026-10-09 09:02","kind":"note","text":"carrier refuses push"}\n' >> "$TMP/vn/journal.vn.jsonl"
+HUBD_SYNC_VIA=carrier HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out52" 2>&1; rc=$?
+chmod -R u+w "$TMP/ro.git"
+ok "$([ $rc -eq 0 ] && git -C "$TMP/viaorigin" show main:journal.vn.jsonl 2>/dev/null | grep -q 'carrier refuses push' && grep -q 'push through carrier failed; going through origin' "$TMP/out52" && echo 1 || echo 0)" \
+  "via: a carrier whose push fails falls back to origin in the same run (got $rc)"
+printf '{"ts":"2026-10-09 09:03","kind":"note","text":"no flag"}\n' >> "$TMP/vn/journal.vn.jsonl"
+HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out53" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && git -C "$TMP/viaorigin" show main:journal.vn.jsonl | grep -q 'no flag' && ! grep -q 'carrier' "$TMP/out53" && grep -q 'mesh-sync: ok (vn [^,]*, main)$' "$TMP/out53" && echo 1 || echo 0)" \
+  "via: unset, origin alone, as before, the carrier remote untouched (got $rc)"
+HUBD_SYNC_VIA=nosuch HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out54" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && grep -q 'HUBD_SYNC_VIA=nosuch is not a remote of this hub; syncing through origin' "$TMP/out54" && echo 1 || echo 0)" \
+  "via: a carrier that is not a remote here is said, and origin is used (got $rc)"
+
 echo ""
 echo "$pass pass, $fail fail"
 [ "$fail" -eq 0 ] || exit 1

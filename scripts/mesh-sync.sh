@@ -100,6 +100,10 @@
 #     hours. So each push also puts the same commit on refs/nodes/<node>, which only that node
 #     writes and which therefore never loses a race; every node fetches refs/nodes/* and merges
 #     what is not in the branch yet. A node that lost all its tries says so and exits 0.
+#   * ANOTHER CARRIER, AND ORIGIN BEHIND IT. HUBD_SYNC_VIA names a remote to sync through first (a
+#     transport that carries git, such as a remote helper over a chat network); when its fetch or
+#     its push fails, the same run goes through origin, and says so. Direct git is never switched
+#     off: the carrier only goes first. Unset (the default), origin alone, as always.
 #   * BOUND THE NETWORK STEPS. Unattended on a timer, a git that blocks forever leaves a
 #     process nothing will clean up and no line in the log to say so. BatchMode and
 #     ConnectTimeout cover ssh, not git. HUBD_SYNC_TIMEOUT (default 300s) caps fetch and
@@ -515,7 +519,19 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 
 # 2. exchange with upstream, if one is configured (the always-on hub has none)
-if git remote | grep -qx origin; then
+# R is the remote this run exchanges with: HUBD_SYNC_VIA's when it names one here, else origin.
+VIA="${HUBD_SYNC_VIA:-}"
+if [ -n "$VIA" ] && ! git remote | grep -qx "$VIA"; then
+  echo "mesh-sync: HUBD_SYNC_VIA=$VIA is not a remote of this hub; syncing through origin" >&2; VIA=""
+fi
+R="${VIA:-origin}"
+# fall_back <what failed> -> switches R to origin when there is one to fall back to; 1 when not
+fall_back() {
+  [ "$R" != origin ] && git remote | grep -qx origin || return 1
+  echo "mesh-sync: $1 through $R failed; going through origin instead" >&2
+  SYNC_FELL_BACK="$R"; R=origin
+}
+if git remote | grep -qx origin || [ -n "$VIA" ]; then
   # What a fetch cut off leaves behind: git removes a temporary pack only in a prune two weeks on,
   # and a node whose fetches kept failing collected half a gigabyte of them. Two hours is past any
   # fetch this script lets run (HUBD_SYNC_TIMEOUT), so a file that old is no live fetch's.
@@ -526,8 +542,9 @@ if git remote | grep -qx origin; then
     HEAD_BEFORE="$(git rev-parse HEAD 2>/dev/null)"
     # The branch first, so FETCH_HEAD's first line, the one merged below, is it; then every node's
     # own ref (see the push), into refs/hubd-nodes/, to carry the commits of a node that lost the race.
-    if ! FETCH_OUT="$(g fetch -q origin "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)"; then
+    if ! FETCH_OUT="$(g fetch -q "$R" "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)"; then
       [ -n "$FETCH_OUT" ] && printf '%s\n' "$FETCH_OUT" >&2
+      fall_back fetch && continue
       echo "mesh-sync: fetch failed on $BR (output above) — nothing was merged." >&2
       SYNC_WHY="fetch failed: $(printf '%s' "$FETCH_OUT" | tail -1 | cut -c1-120)"
       share_perms; exit 2
@@ -605,7 +622,7 @@ if git remote | grep -qx origin; then
     # The branch, and the same commit onto this node's own ref, which only this node writes: that
     # one cannot lose a race, so a node that loses the branch every time still gets its commits out,
     # and the next peer to sync merges them (above).
-    PUSH_OUT="$(g push -q --porcelain origin "refs/heads/$BR:refs/heads/$BR" ${NODE_REF:+"+refs/heads/$BR:$NODE_REF"} 2>&1)" && break
+    PUSH_OUT="$(g push -q --porcelain "$R" "refs/heads/$BR:refs/heads/$BR" ${NODE_REF:+"+refs/heads/$BR:$NODE_REF"} 2>&1)" && break
     # Another node's push landed after our fetch: fetch it and try again, a bounded number of times.
     case "$PUSH_OUT" in
       *"fetch first"*|*"non-fast-forward"*|*"cannot lock ref"*|*"failed to update ref"*)
@@ -621,6 +638,8 @@ if git remote | grep -qx origin; then
         fi ;;
     esac
     [ -n "$PUSH_OUT" ] && printf '%s\n' "$PUSH_OUT" >&2
+    # the carrier's push failed: what it fetched is merged already; fetch and push through origin
+    fall_back push && continue
     PUSH_FAILED=1; break
   done
 fi
@@ -660,4 +679,7 @@ if [ -n "$LEFT_OUT" ]; then
   SYNC_WHY="changed files stay out of the commit"
   exit 7
 fi
-echo "mesh-sync: ok ($NODE $STAMP, $BR)"
+THROUGH=""
+[ -n "${VIA:-}" ] && THROUGH=", through $VIA"
+[ -n "${SYNC_FELL_BACK:-}" ] && THROUGH=", through origin: $SYNC_FELL_BACK failed"
+echo "mesh-sync: ok ($NODE $STAMP, $BR$THROUGH)"

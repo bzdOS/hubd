@@ -16,10 +16,22 @@
  * Over HTTP, for `hubd commons`, or with HUBD_NO_SHELL=1, the engine runs in this process as before.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sessionId, subscriberId } from './lib/session.mjs';
+
+// `hubd --embed <dir>`: the host names the hub's folder; the engine begins a hub there if it is empty
+{
+  const i = process.argv.indexOf('--embed');
+  if (i !== -1) {
+    const dir = process.argv[i + 1];
+    if (!dir || dir.startsWith('--')) { process.stderr.write('hubd: --embed needs the folder of the hub\n'); process.exit(2); }
+    process.env.HUBD_DIR = path.resolve(dir); process.env.HUBD_EMBED = '1';
+    process.argv.splice(i, 2);
+  }
+}
 
 const direct = process.env.HUBD_ENGINE === '1' || process.env.HUBD_NO_SHELL === '1' || process.argv.includes('--http') ||
   !!process.env.HUBD_HTTP_PORT || process.argv[2] === 'commons';

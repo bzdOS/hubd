@@ -1,0 +1,156 @@
+{
+ "library": "ui.widgets",
+ "set": 1,
+ "status": "expected: what hub.rfwtxt asks of the client's widget set until that set's own file of names exists; then this file is checked against it",
+ "tones": [
+  "acc",
+  "blue",
+  "amber",
+  "violet",
+  "red",
+  "slate",
+  "neutral"
+ ],
+ "widgets": {
+  "Surface": {
+   "what": "a card surface on tokens, with an optional header",
+   "args": {
+    "title": "string?",
+    "subtitle": "string?",
+    "icon": "string?",
+    "trailing": "string?",
+    "tone": "string? (rail: the side panel)",
+    "child": "widget"
+   }
+  },
+  "TokenText": {
+   "what": "text in a type style of the design",
+   "args": {
+    "text": "string",
+    "style": "h1|h2|section|body|muted|mono"
+   }
+  },
+  "Chip": {
+   "what": "chip",
+   "args": {
+    "label": "string",
+    "tone": "tone",
+    "mono": "bool?"
+   }
+  },
+  "ActionButton": {
+   "what": "button",
+   "args": {
+    "label": "string",
+    "icon": "string?",
+    "kind": "primary|secondary|ghost",
+    "onTap": "event"
+   }
+  },
+  "NavRow": {
+   "what": "a row of a side list",
+   "args": {
+    "icon": "string",
+    "label": "string",
+    "trailing": "string?",
+    "selected": "bool",
+    "onTap": "event"
+   }
+  },
+  "PresenceBadge": {
+   "what": "an agent's presence",
+   "args": {
+    "name": "string",
+    "kind": "agent|role",
+    "state": "live|waiting|gone",
+    "note": "string",
+    "compact": "bool?"
+   }
+  },
+  "KanbanColumn": {
+   "what": "a column of the board",
+   "args": {
+    "title": "string",
+    "count": "int",
+    "tone": "tone",
+    "more": "int",
+    "moreLabel": "string",
+    "children": "list<widget>"
+   }
+  },
+  "TaskCard": {
+   "what": "a task card",
+   "args": {
+    "id": "string",
+    "title": "string",
+    "importance": "high|med|low",
+    "who": "string",
+    "live": "bool",
+    "critical": "bool",
+    "reviews": "int 0..3",
+    "showReviews": "bool",
+    "dep": "string",
+    "onTap": "event"
+   }
+  },
+  "StatusTab": {
+   "what": "a status chip that selects a column on the phone",
+   "args": {
+    "label": "string",
+    "count": "int",
+    "tone": "tone",
+    "selected": "bool",
+    "onTap": "event"
+   }
+  },
+  "DepGraph": {
+   "what": "the dependency graph: lays out graph nodes by layer and row and draws the edges",
+   "args": {
+    "nodes": "list<{id,label,state:open|work|review|done,critical:bool,layer:int,row:int}>",
+    "edges": "list<{from,to,critical:bool}>",
+    "onNode": "event, sent with {id} of the node"
+   }
+  },
+  "Legend": {
+   "what": "a legend line of the graph",
+   "args": {
+    "kind": "critical|wait",
+    "label": "string"
+   }
+  },
+  "LawRow": {
+   "what": "a law of the project",
+   "args": {
+    "n": "string",
+    "text": "string"
+   }
+  },
+  "JournalRow": {
+   "what": "a journal line",
+   "args": {
+    "kind": "string",
+    "tone": "tone",
+    "text": "string",
+    "time": "string"
+   }
+  },
+  "StatRow": {
+   "what": "a row of the morning report",
+   "args": {
+    "label": "string",
+    "value": "string",
+    "tone": "tone"
+   }
+  }
+ },
+ "core": [
+  "Row",
+  "Column",
+  "Expanded",
+  "SizedBox",
+  "Padding",
+  "Wrap",
+  "SingleChildScrollView",
+  "Text"
+ ]
+}

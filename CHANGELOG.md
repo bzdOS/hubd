@@ -6,6 +6,25 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **`HUBD_SYNC_VIA`: a carrier first, origin behind it.** `mesh-sync.sh` can sync through another
+  remote first (a transport that carries git between nodes); when its fetch or its push fails, the
+  same run goes through `origin` and the ok line says so. Direct git is never switched off. Off by
+  default: unset, a node syncs through `origin` alone, as before.
+- **`hubd --embed <dir>`: a hub inside another application.** A host (a chat client on a desktop)
+  starts the MCP server on a folder it names, with no CLI installed and no init step: an empty
+  folder becomes a hub on the first start, the team files, a git repository and a first commit
+  (under the hub's own identity on a machine that has none), with nothing on stdout but the
+  protocol. A folder that holds anything is never touched; without git the hub begins unsynced and
+  says why on stderr. `HUBD_EMBED=1` with `HUBD_DIR` is the same. The team files `hub init` writes
+  now live in one place (`hub/lib/scaffold.mjs`) for both.
+- **The hub view as a plugin (`plugin/`).** The hub's "whole hub" screen as a Remote Flutter
+  Widgets description a client draws with its own widget set: board, dependency graph with the
+  critical path, presence, laws, journal, the morning report, on desktop and phone. Its data is a
+  read-only projection of the hub through the MCP tools it already has (`plugin/project.mjs`); the
+  widgets it asks of a client are listed in `plugin/widgets.json`; `plugin/manifest.json` is a draft
+  of the package. `node plugin/project.mjs --demo` prints the view's data over the demo hub, and
+  `tests/logic/plugin.mjs` checks that the description parses, asks only for listed widgets and
+  reads only data the projection makes, and that the projection writes nothing.
 - **The session ledger and the queues are segments too.** A day of the fleet's sync was 9 GB of new
   blobs: the ledger, one file of 129 MB appended to after every role's turn, was a new blob of
   the whole file 78 times a day (7.3 GB), and a role's queue file of 2.8 MB, sent to a hundred

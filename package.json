@@ -25,6 +25,7 @@
     "scripts/card-merge.mjs",
     "scripts/state-merge.mjs",
     "contrib/",
+    "plugin/",
     "examples/",
     "README.md",
     "LICENSE",

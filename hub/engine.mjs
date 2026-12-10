@@ -22,6 +22,17 @@ import { sessionId, subscriberId } from './lib/session.mjs';
 import { runHeavy } from './lib/heavy.mjs';
 import { promptList, renderPrompt, templateNames } from './lib/prompts.mjs';
 import { LEVELS, OBSTACLES, RESULTS, VERDICTS } from './lib/reflect.mjs';
+import { beginEmbedded } from './lib/scaffold.mjs';
+import { JOURNAL_NODE } from './lib/core.mjs';
+
+/* An embedded hub (task 498): a host application starts this server on a folder it names
+ * (`hubd --embed <dir>`, or HUBD_EMBED=1 with HUBD_DIR) and an empty folder becomes a hub here,
+ * before anything else is written into it: the team files, a git repository, a first commit.
+ * Silent: stdout is the MCP channel; what the host should know goes to stderr. */
+if (process.env.HUBD_EMBED === '1') {
+  const r = beginEmbedded(HUB, { node: JOURNAL_NODE });
+  if (r.reason && r.begun) process.stderr.write('hubd: embedded hub begun without sync: ' + r.reason + '\n');
+}
 
 /* The default views' sizes, here once, because a tool's description quotes them: under
  * HUBD_PRESET=small (see lib/core.mjs) they are shorter, and a description quoting the usual
