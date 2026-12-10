@@ -94,10 +94,12 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   const dir = path.dirname(core.taskEventFiles()[0]);
   fs.appendFileSync(path.join(dir, 'tasks.oldnode.events.jsonl'),
     JSON.stringify({ ts: now, node: 'oldnode', ev: 'add', id: 'oldnode-1', t: { id: 'oldnode-1', project: 'app', text: 'oldnode-0', status: 'open', created: now, by: 'app-p2', tags: [] } }) + '\n' +
-    JSON.stringify({ ts: now, node: 'oldnode', ev: 'set', id: 'oldnode-1', keyed: 'origin', patch: { status: 'done', done: now } }) + '\n');
+    JSON.stringify({ ts: now, node: 'oldnode', ev: 'set', id: 'oldnode-1', keyed: 'origin', patch: { status: 'done', done: now } }) + '\n' +
+    // a close written on oldnode of a task another node began: the writer is the log's node
+    JSON.stringify({ ts: now, node: 'farnode', ev: 'set', id: 'farnode-7', keyed: 'origin', patch: { status: 'done', done: now } }) + '\n');
   const A = core.runAudit({ authoredSince: '2000-01-01T00:00:00Z' });
   const f = A.findings.filter(x => x.id === 'old-writer');
-  ok(f.length === 1 && f[0].node === 'oldnode' && f[0].severity === 'high' && /#oldnode-1/.test(f[0].what) && /self-update/.test(f[0].fix) && A.numbers.oldWrites === 1,
+  ok(f.length === 1 && f[0].node === 'oldnode' && f[0].severity === 'high' && /#oldnode-1/.test(f[0].what) && /self-update/.test(f[0].fix) && A.numbers.oldWrites === 2 && /#farnode-7/.test(f[0].what),
     `audit: a close with no author names the node that runs an old hubd, and only that node (${JSON.stringify(f.map(x => x.what))})`);
 }
 

@@ -32,6 +32,57 @@ const jsegs = ls(new RegExp(`^journal\\.${node}-\\d{4}-\\d{2}(\\.\\d+)?\\.jsonl$
 ok(jsegs.length >= 2, `journal: moved aside in month segments (${jsegs.length})`);
 ok([...core.journalEntries()].filter(e => /^entry \d+ /.test(e.text)).length === 60, 'journal: every entry still read');
 
+// the session ledger: the same rule; a session taken in again is read in its newest version
+{
+  const sessions = await import(path.join(REPO, 'hub/lib/sessions.mjs'));
+  const rowsFor = (i, tok) => [
+    { table: 'session', row: { id: `s${i}`, parent_id: null, directory: '/w', time_created: 1e12 + i * 6e4, time_updated: 1e12 + i * 6e4 + tok, agent: 'worker-a',
+      cost: 0, tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0 } },
+    { table: 'message', row: { id: `m${i}`, session_id: `s${i}`, time_created: 1e12 + i * 6e4, data: JSON.stringify({ role: 'assistant', agent: 'worker-a', providerID: 'p', modelID: 'm' }) } },
+    { table: 'part', row: { id: `p${i}`, message_id: `m${i}`, session_id: `s${i}`, time_created: 1e12 + i * 6e4,
+      data: JSON.stringify({ type: 'step-finish', tokens: { input: tok, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, cost: 0 }) } }];
+  const R = path.join(mktmp(), 'rows.jsonl');
+  for (let i = 0; i < 30; i++) {
+    fs.writeFileSync(R, rowsFor(i, 10).map(r => JSON.stringify(r)).join('\n') + '\n');
+    await sessions.runSessionsIngest({ rows: R, db: 'a' });
+  }
+  fs.writeFileSync(R, rowsFor(0, 99).map(r => JSON.stringify(r)).join('\n') + '\n');
+  await sessions.runSessionsIngest({ rows: R, db: 'a' });
+  const lsegs = ls(new RegExp(`^ledger\\.${node}-\\d{4}-\\d{2}(\\.\\d+)?\\.jsonl$`));
+  const L = sessions.readLedger();
+  ok(lsegs.length >= 2 && fs.statSync(path.join(H, `ledger.${node}.jsonl`)).size <= 4000 + 3000, `ledger: moved aside in month segments, the live file about a segment (${lsegs.length})`);
+  ok(L.length === 30 && L.find(x => /s0$/.test(x.id)).t1 === 1e12 + 99, 'ledger: every session read across segments, a session taken in again in its newest version');
+}
+
+// a queue file: moved to the archive once read through and past the segment size; every block is
+// delivered once, ids go on, and a file with a block unread stays where it is
+{
+  const queueLib = await import(path.join(REPO, 'hub/lib/queue.mjs'));
+  const QR = mktmp();
+  fs.mkdirSync(path.join(QR, 'queues'), { recursive: true }); fs.mkdirSync(path.join(QR, '.qstate'), { recursive: true });
+  const send = (i) => queueLib.queueSend('w', `message ${String(i).padStart(3, '0')} ${'z'.repeat(300)}`, { from: 'alice', root: QR, node: 'n1' });
+  const got = [];
+  const read = async () => { const r = await queueLib.queueWait('w', { timeout: 0, root: QR }); if (r.changed) got.push(...[...r.text.matchAll(/message (\d{3})/g)].map(m => m[1])); };
+  for (let i = 0; i < 30; i++) { send(i); await read(); }
+  const arch = () => { try { return fs.readdirSync(path.join(QR, 'queues', 'archive')).filter(f => /\.queue\.md$/.test(f)); } catch { return []; } };
+  const live = path.join(QR, 'queues', 'w.n1.queue.md');
+  const ids = (t) => [...t.matchAll(/ · id (n1-\d+)/g)].map(m => m[1]);
+  const allIds = [...arch().map(f => fs.readFileSync(path.join(QR, 'queues', 'archive', f), 'utf8')), fs.readFileSync(live, 'utf8')].flatMap(ids);
+  ok(arch().length >= 2 && fs.statSync(live).size <= 4000 + 1000, `queue: a file read through moves to the archive past the segment size (${arch().length} archived)`);
+  ok(got.length === 30 && new Set(got).size === 30, `queue: every block delivered once across the moves (${got.length}, ${new Set(got).size} distinct)`);
+  ok(allIds.length === 30 && new Set(allIds).size === 30 && Math.max(...allIds.map(x => +x.split('-')[1])) - Math.min(...allIds.map(x => +x.split('-')[1])) === 29, 'queue: ids go on past a move, none taken twice');
+  const before = arch().length;
+  for (let i = 30; i < 45; i++) send(i);
+  ok(arch().length === before && fs.statSync(live).size > 4000, 'queue: a file with blocks unread is not moved, however large');
+  await read();
+  ok(got.length === 45 && new Set(got).size === 45, 'queue: and they are all read from it');
+  // a fresh clone without the counter: ids still go on, the archive scanned
+  fs.rmSync(path.join(QR, '.qstate', 'ids.n1'), { force: true });
+  send(45);
+  const last = ids(fs.readFileSync(live, 'utf8')).pop();
+  ok(Number(last.split('-')[1]) > Math.max(...allIds.map(x => Number(x.split('-')[1]))), `queue: without its counter, a node's next id is past the archive's (${last})`);
+}
+
 // history: a file a day, read as one
 const hist = path.join(H, 'projects', 'history');
 fs.writeFileSync(path.join(hist, 'app.md'), '\n---\n### until 2026-11-30 00:00 (Facts — overflow past 10B, by x)\n- old line\n');

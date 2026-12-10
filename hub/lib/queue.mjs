@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startToken } from './session.mjs';
+import { segmentBytes } from './core.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
   roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
@@ -877,6 +878,14 @@ function nextBlockN(root, nk, floor) {
       try { n = Math.max(n, highestOwnN(fs.readFileSync(full, 'utf8'), nk)); } catch {}
       for (const a of readAcks(acksPath(full))) n = Math.max(n, ownN(a.id, nk));
     }
+    // a file read through moves to the archive (rotateReadQueue); its ids are still this node's
+    const adir = path.join(qdir, 'archive');
+    let arch = []; try { arch = fs.readdirSync(adir); } catch {}
+    for (const f of arch) {
+      const full = path.join(adir, f);
+      if (/\.queue\.md$/.test(f)) { try { n = Math.max(n, highestOwnN(fs.readFileSync(full, 'utf8'), nk)); } catch {} }
+      else if (/\.acks$/.test(f)) for (const a of readAcks(full)) n = Math.max(n, ownN(a.id, nk));
+    }
     return n;
   };
   try {
@@ -893,6 +902,22 @@ function nextBlockN(root, nk, floor) {
     try { fs.rmSync(counter, { force: true }); } catch {}
     return Math.max(scan(), floor) + 1;
   }
+}
+
+/* A queue file is a segment, not a lifetime (task 397). Git stores a new blob of the whole file on
+ * each commit that touches it: a role's file of 2.8 MB, sent to a hundred times a day, was 275 MB a
+ * day of a sync. Past the segment size, and only once its reader has read every block in it, the
+ * sender's file moves to queues/archive/ (with its ack log and cursor, as gc moves one) and the next
+ * block starts a new file. A reader whose mark is in the old file finds the new one shorter and
+ * resumes after the last block it was handed (offsetAfterShrink); ids go on from the node's
+ * counter, the archive included. A file with a block unread stays where it is. */
+function rotateReadQueue(root, role, qfile) {
+  try {
+    if (fs.statSync(qfile).size <= segmentBytes()) return null;
+    const name = path.basename(qfile);
+    if ((unreadLoad(role, { root }).files || []).some(w => w.file === name)) return null;
+    return archiveQueueFile(root, name);
+  } catch { return null; }
 }
 
 export function queueSend(role, text, { from, root, node, task } = {}) {
@@ -921,6 +946,7 @@ export function queueSend(role, text, { from, root, node, task } = {}) {
   try { floor = highestOwnN(fs.readFileSync(qfile, 'utf8'), nk); } catch {}
   for (const a of readAcks(acksPath(qfile))) floor = Math.max(floor, ownN(a.id, nk));
   const blockId = `${nk}-${nextBlockN(r, nk, floor)}`;
+  rotateReadQueue(r, role, qfile);
   // The task ref goes AFTER "from <sender>", so the header still matches the `## <ts> · from `
   // prefix every existing reader (peekQueueDepth, doctor, the archive) keys on.
   const ref = (task ?? '') !== '' ? ` · task #${String(task).trim()}` : '';

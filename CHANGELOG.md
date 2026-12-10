@@ -6,6 +6,17 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **The session ledger and the queues are segments too.** A day of the fleet's sync was 9 GB of new
+  blobs: the ledger, one file of 129 MB appended to after every role's turn, was a new blob of
+  the whole file 78 times a day (7.3 GB), and a role's queue file of 2.8 MB, sent to a hundred
+  times a day, 275 MB. The ledger now closes at the segment size into
+  `ledger.<node>-<YYYY-MM>[.N].jsonl`, as the journal does, and is read across them. A queue
+  file past the segment size, once its reader has read every block in it, moves to
+  `queues/archive/` with its ack log and cursor, and the next block starts a new file: a reader
+  resumes after the last block it was handed, ids go on (a node without its counter counts the
+  archive too). A file with a block unread stays where it is.
+- `hub audit` `old-writer` names the node whose log holds the unauthored write, not the node where
+  the task began (a close written on one node of another node's task was laid at the wrong door).
 - **A node has one install of hubd.** A defect was closed with no ground and eight tasks were filed
   whose text was another task's id, a day after both were refused: a role called `hub` by the path
   of a toolchain prefix that held a hubd of September, a copy no rollout reached. A guard holds only

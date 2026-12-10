@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock } from './core.mjs';
+import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock, rotateSegment } from './core.mjs';
 
 /* ── The ledger ──
  *
@@ -23,7 +23,12 @@ import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock } from '.
  *
  * ledger.<node>.jsonl, one writer per node and append-only, like the journal, and mesh-synced: the
  * cost of a fleet is a question for the whole fleet. A session that changed since it was taken in
- * is appended again, whole; the reader keeps the version with the newest `v`. */
+ * is appended again, whole; the reader keeps the version with the newest `v`.
+ *
+ * In segments, as the journal is (task 397): the file is closed at the segment size and renamed
+ * ledger.<node>-<YYYY-MM>[.N].jsonl, never written again. One file grew to 129 MB, taken in after
+ * every role's turn, and each of its 78 commits a day was a new blob of the whole file: 7 GB a day
+ * of a sync for a few hundred kilobytes of change. */
 export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 /* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
  * branches and commits a step touched, the role from the loop's marker, orders read from a queue
@@ -520,7 +525,10 @@ export async function runSessionsIngest(a = {}) {
   out.sort((x, y) => x.t0 - y.t0 || (x.id < y.id ? -1 : 1));
   if (out.length && !a.dry) {
     const f = ledgerFile();
-    withLock(f, () => { fs.appendFileSync(f, out.map(r => JSON.stringify(r)).join('\n') + '\n'); });
+    withLock(f, () => {
+      rotateSegment(f, (ym, n) => path.join(HUB, `ledger.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
+      fs.appendFileSync(f, out.map(r => JSON.stringify(r)).join('\n') + '\n');
+    });
     shareMode(f);
   }
   return { ok: true, node, db, ...counts, written: a.dry ? 0 : out.length, dry: !!a.dry, file: a.dry ? null : ledgerFile() };

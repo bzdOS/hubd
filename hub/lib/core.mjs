@@ -2021,7 +2021,7 @@ export function runAudit(a = {}) {
   const owSince = Math.max(nowMs - days * 86400000, Date.parse(a.authoredSince || AUTHORED_SINCE));
   for (const e of readTaskEvents()) {
     if (e.by || !privilegedTaskEvent(e) || parseTs(e.ts).getTime() < owSince) continue;
-    const n = e.node || e._file;
+    const n = e._file || e.node;   // the log it lives in is the node that wrote it; e.node is where the task began
     const g = oldWrites.get(n) || (oldWrites.set(n, { n: 0, ids: [], last: '' }), oldWrites.get(n));
     g.n++; if (g.ids.length < 8 && !g.ids.includes(e.id)) g.ids.push(e.id); if (String(e.ts) > g.last) g.last = String(e.ts);
   }
