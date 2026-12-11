@@ -234,6 +234,7 @@ On the stuck node, read the exit code and the lines above it:
 | 5 | git refused the merge before merging, even after committing late writes | two paths that differ only by case: `hub doctor` names them |
 | 6 | the branch is damaged and there is no origin | restore from a peer clone |
 | 7 | a write was left out of the commit | a commit hook in `.git/hooks` unstaged it: remove the hook |
+| 8 | this node's beat could not be written (the exchange went through) | `mesh/` or the beat file belongs to another user: make it writable by the user the sync runs as |
 
 After a crash in the middle of a sync, the usual state is a stale lock, a branch that points back in
 time, and other nodes' logs cut short. With the timer stopped (or `hub freeze`):

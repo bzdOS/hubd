@@ -113,6 +113,13 @@ core.runTaskUpdate({ id: addB.task.id, status: 'done', why: 'test: closed on wha
 const kanban2 = core.runKanban();
 const depRow2 = [...kanban2.queued, ...kanban2.inProgress].find(t => t.id === dependent.task.id);
 ok(depRow2 && depRow2.blocked === false, 'id-fix: unblocks once the node-scoped dependency closes');
+// one project's board: its tasks and its journal, nobody else's
+core.runTaskAdd({ project: 'other-board', text: 'a task of another project', by: 'test' });
+const kx = core.runKanban({ project: 'x' });
+const kAll = core.runKanban();
+ok([...kx.queued, ...kx.inProgress, ...kx.doneToday].length > 0 && [...kx.queued, ...kx.inProgress, ...kx.doneToday, ...kx.inbox].every(r => r.project === 'x')
+  && [...kAll.queued, ...kAll.inProgress].some(r => r.project === 'other-board'),
+  'kanban: project gives that project\'s tasks and journal only; without it, every project');
 fs.rmSync(idRoot1, { recursive: true, force: true });
 
 // ── errors must name what the caller got wrong ────────────────────────────────

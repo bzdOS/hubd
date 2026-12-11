@@ -355,6 +355,7 @@ The board as data: open tasks split into queued (unassigned) and in-progress (as
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
+| `project` | string |  | only this project: its tasks, its recent journal and its deliveries |
 | `full` | boolean |  | return everything, uncapped. By default long lists are trimmed (and, where the description says so, long texts cut) to fit an agent context, and what was left out is reported in `truncated`. |
 
 ## Claims and presence

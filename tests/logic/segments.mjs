@@ -126,7 +126,7 @@ ok(files[0] === 'projects/history/app.md' && /^projects\/history\/app\/\d{4}-\d{
   const R = mktmp();
   execSync(`git init -q "${R}" && git -C "${R}" config fetch.negotiationAlgorithm skipping`);
   const src = fs.readFileSync(path.join(REPO, 'scripts', 'mesh-sync.sh'), 'utf8');
-  const exp = src.split('\n').filter(l => /^export GIT_CONFIG_COUNT|^  GIT_CONFIG_KEY_1/.test(l)).map(l => l.replace(/\\$/, '')).join(' ');
+  const exp = src.split('\n').filter(l => /^export GIT_CONFIG_COUNT|^  GIT_CONFIG_KEY_[1-9]/.test(l)).map(l => l.replace(/\\$/, '')).join(' ');
   const seen = execSync(`sh -c '${exp.replace(/'/g, "'\\''")}\ngit -C "${R}" config fetch.negotiationAlgorithm'`, { encoding: 'utf8' }).trim();
   ok(seen === 'consecutive', `mesh-sync: its git reads fetch.negotiationAlgorithm=consecutive over the repository's skipping (${seen})`);
 }

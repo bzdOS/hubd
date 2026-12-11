@@ -123,4 +123,22 @@ put('snapshot.fir.json', { ...FIR, ts: new Date().toISOString() });
 }
 core.setHubBase(T0); core.ensureHubDirs();
 
+// The node's name without HUBD_NODE: the machine's own name, the one hubd and mesh-sync both read.
+// On macOS that is LocalHostName, which does not follow the network the way the hostname does.
+{
+  const { execFileSync, spawnSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const norm = (h) => h.split('.')[0].toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const expected = norm(process.platform === 'darwin' ? execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8' }).trim() : os.hostname());
+  const env = { ...process.env }; delete env.HUBD_NODE;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import('${path.join(REPO, 'hub/lib/core.mjs')}').then(m => console.log(m.JOURNAL_NODE))`], { env, encoding: 'utf8' });
+  ok(r.stdout.trim() === expected, `node name: without HUBD_NODE, the machine's own name (${process.platform === 'darwin' ? 'LocalHostName' : 'hostname'}): ${r.stdout.trim()} = ${expected}`);
+  const H = mktmp();
+  const g = (...a) => spawnSync('git', a, { cwd: H, encoding: 'utf8' });
+  g('init', '-q', '-b', 'main'); fs.writeFileSync(path.join(H, 'journal.x.jsonl'), '{"ts":"2026-12-11 10:00","kind":"note","text":"x"}\n');
+  const ms = spawnSync('sh', [path.join(REPO, 'scripts/mesh-sync.sh')], { env: { ...env, HUBD_DIR: H }, encoding: 'utf8' });
+  const author = g('log', '-1', '--format=%an').stdout.trim();
+  ok(ms.status === 0 && author === expected, `node name: mesh-sync commits under the same name hubd writes under (${author})`);
+}
+
 done();

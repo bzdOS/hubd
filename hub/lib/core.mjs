@@ -49,7 +49,18 @@ function resolveHub() {
 // machines syncing the same hub never conflict on one append-only file. node id
 // defaults to the hostname (override with HUBD_NODE). journalFiles() merges all
 // journal*.jsonl on read, so legacy single-file journal.jsonl is still picked up.
-export const JOURNAL_NODE = (process.env.HUBD_NODE || os.hostname() || 'node')
+//
+// On macOS the hostname is what the network last handed out: a Mac that moved to another network
+// came back as under the name the new network gave it instead of its own and wrote from then on as a second node,
+// a journal, a beat and queues of a name nobody knew, its own beat going quiet for its peers. The
+// name the owner set (LocalHostName) does not follow the network; it is read there instead.
+export function machineName() {
+  if (process.platform === 'darwin') {
+    try { const n = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); if (n) return n; } catch {}
+  }
+  return os.hostname();
+}
+export const JOURNAL_NODE = (process.env.HUBD_NODE || machineName() || 'node')
   .split('.')[0].toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'node';
 
 // Task ID prefix: by default the same as JOURNAL_NODE, but can be overridden with
@@ -6671,8 +6682,11 @@ export function taskTitle(text, max = 80) {
   return (sp >= max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:(—-]+$/, '') + '…';
 }
 
-export function runKanban({ doneWindowHours = 24 } = {}) {
+// project: the board of one project, its tasks and its journal only (a view of one project read
+// the whole board, over a megabyte on a live hub, and its "recent" from every project's 30 lines)
+export function runKanban({ doneWindowHours = 24, project = null } = {}) {
   const db = loadTasks();
+  const inProject = (x) => !project || x.project === project;
   const nowMs = Date.now();
   const todayPlus3 = new Date(nowMs + 3 * 86400000).toISOString().slice(0, 10);
   const todayStr = new Date(nowMs).toISOString().slice(0, 10);
@@ -6703,15 +6717,15 @@ export function runKanban({ doneWindowHours = 24 } = {}) {
 
   const sortOpen = (list) => [...list].sort(byUrgency(todayPlus3));
 
-  const queued = sortOpen(db.tasks.filter(t => t.status === 'open' && !t.assignee)).map(mapTask);
-  const inProgress = sortOpen(db.tasks.filter(t => t.status === 'open' && t.assignee)).map(mapTask);
+  const queued = sortOpen(db.tasks.filter(t => inProject(t) && t.status === 'open' && !t.assignee)).map(mapTask);
+  const inProgress = sortOpen(db.tasks.filter(t => inProject(t) && t.status === 'open' && t.assignee)).map(mapTask);
   const doneToday = db.tasks
-    .filter(t => t.status === 'done' && t.done && parseTs(t.done).getTime() >= cutoff)
+    .filter(t => inProject(t) && t.status === 'done' && t.done && parseTs(t.done).getTime() >= cutoff)
     .sort((a, b) => b.done > a.done ? 1 : -1)
     .map(mapTask);
 
   // newest first; of one minute, the later line first. A delivery is mail, a row of its own (mail.mjs).
-  const journal = [...journalEntries()].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)).reverse();
+  const journal = [...journalEntries()].filter(inProject).sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)).reverse();
   const inbox = journal.filter(e => e.kind !== DELIVERY)
     .slice(0, 30)
     .map(e => ({ ts: e.ts, project: e.project, agent: e.agent, kind: e.kind, text: e.text }));

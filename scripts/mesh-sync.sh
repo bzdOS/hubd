@@ -76,6 +76,10 @@
 #     .git/hooks did exactly that to queues/ on one node, and for six hours every run printed "ok"
 #     while that node's replies, acks and read marks never left it. The run still exchanges with
 #     the peers; it ends naming what stayed out, and exits 7 so a timer shows it failed.
+#   * A BEAT THAT CANNOT BE WRITTEN IS A FAILURE (exit 8). A beat file left owned by root refused
+#     every run's write for two and a half days, said only in that node's log, while its peers read
+#     it as dead. The beat is now written beside and moved over (another owner's file is replaced),
+#     and a beat that still cannot be written ends the run, after the exchange, as exit 8.
 #   * A NODE THAT STOPS SYNCING IS SEEN BY ITS PEERS. A node that crashed mid-sync refused every run
 #     for an hour and a half (rightly: its tree was older than HEAD), and said so only in its own
 #     log; its roles were cut off and nobody saw it. A stuck node cannot tell anyone - its push is
@@ -192,7 +196,11 @@ fi
 # hubd normalises it for journal.<node>.jsonl, so a peer reading the history and one reading the
 # file names mean the same node. A raw hostname ("Pine") and a HUBD_NODE that differs from it both
 # used to put one node under two names.
-NODE="$(printf '%s' "${HUBD_NODE:-$(hostname 2>/dev/null)}" | cut -d. -f1 | tr '[:upper:]' '[:lower:]' \
+# On macOS the hostname follows the network (a new name after a move); the name the owner set,
+# LocalHostName, does not, and hubd reads the same one (machineName in hub/lib/core.mjs).
+HOSTN="$(hostname 2>/dev/null)"
+[ "$(uname -s 2>/dev/null)" = Darwin ] && HOSTN="$(scutil --get LocalHostName 2>/dev/null || echo "$HOSTN")"
+NODE="$(printf '%s' "${HUBD_NODE:-$HOSTN}" | cut -d. -f1 | tr '[:upper:]' '[:lower:]' \
   | sed -e 's/[^a-z0-9_-][^a-z0-9_-]*/-/g' -e 's/^-*//' -e 's/-*$//' | cut -c1-40)"; [ -n "$NODE" ] || NODE=node
 # The branch is read from .git/HEAD itself: git cannot name it once the ref it points to is broken.
 BR="$(sed -n 's#^ref: refs/heads/##p' .git/HEAD 2>/dev/null)"
@@ -385,12 +393,22 @@ fi
 #    richer than the code schema by design. (Journals rotate, so they are not checked.)
 #    One shrink is a move: the log grown to a full segment went aside whole, under its month,
 #    as tasks.<node>-<YYYY-MM>[.N].events.jsonl (see rotateSegment in hub/lib/core.mjs), and the
-#    live file starts again. Then HEAD's copy sits byte for byte in that segment.
+#    live file starts again. Then HEAD's copy sits byte for byte at the START of that segment: the
+#    whole segment when no event came between the last sync and the rotation, HEAD's bytes and
+#    then those events when some did. Equality alone refused the second case, a rotation a minute
+#    after a write: one node stood 30 minutes on exit 4, its roles' writes kept from the mesh.
+# holds_head <blob> <file> -> the file starts with the blob's bytes (equal, or grown past it)
+holds_head() {
+  [ -f "$2" ] || return 1
+  sz="$(git cat-file -s "$1" 2>/dev/null)" || return 1
+  [ "$(wc -c < "$2" | tr -d ' ')" -ge "$sz" ] || return 1
+  [ "$(head -c "$sz" "$2" | git hash-object --stdin 2>/dev/null)" = "$1" ]
+}
 rotated_log() {
   want="$(git rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 1
   n="${1#tasks.}"; n="${n%.events.jsonl}"
   for a in tasks."$n"-[0-9][0-9][0-9][0-9]-[0-9][0-9]*.events.jsonl; do
-    [ -f "$a" ] && [ "$(git hash-object "$a" 2>/dev/null)" = "$want" ] && return 0
+    holds_head "$want" "$a" && return 0
   done
   return 1
 }
@@ -416,8 +434,13 @@ archived() {
   want="$(git rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 1
   b="$(basename "$1")"
   n="${b#tasks.}"; n="${n%.events.jsonl}"
-  for a in "_archive/$1" queues/archive/"${b%.queue.md}".*queue.md queues/archive/"$b" tasks."$n"-[0-9][0-9][0-9][0-9]-[0-9][0-9]*.events.jsonl; do
+  for a in "_archive/$1" queues/archive/"${b%.queue.md}".*queue.md queues/archive/"$b"; do
     [ -f "$a" ] && [ "$(git hash-object "$a" 2>/dev/null)" = "$want" ] && return 0
+  done
+  # a task log's segment is the one move that may have grown first: rotated a minute after a
+  # write, it holds HEAD's bytes and then those events (rotated_log above)
+  for a in tasks."$n"-[0-9][0-9][0-9][0-9]-[0-9][0-9]*.events.jsonl; do
+    holds_head "$want" "$a" && return 0
   done
   return 1
 }
@@ -524,8 +547,15 @@ fi
 # 1. commit local hub writes, if any
 # This node's beat, before the commit that carries it: a peer reads its age to know this node syncs.
 ba="$(beat_age "$NODE")"
+# Written beside and moved over: a beat file left owned by another user (a run as root) is replaced,
+# not refused. One that cannot be written at all is not silence: peers read this node as dead, so
+# the run ends as a failure (exit 8), after the exchange, and names it.
+BEAT_FAILED=""
 if [ "$ba" -lt 0 ] || [ "$ba" -ge $(( BEAT_MIN * 60 )) ]; then
-  mkdir -p mesh && printf '%s %s\n' "$NOW_S" "$STAMP" > "mesh/$NODE.beat"
+  if ! { mkdir -p mesh && printf '%s %s\n' "$NOW_S" "$STAMP" > "mesh/.$NODE.beat.$$" && mv -f "mesh/.$NODE.beat.$$" "mesh/$NODE.beat"; } 2>/dev/null; then
+    rm -f "mesh/.$NODE.beat.$$" 2>/dev/null
+    BEAT_FAILED="$(ls -ld mesh "mesh/$NODE.beat" 2>/dev/null | awk '{print $3 ":" $4 " " $NF}' | tr '\n' ' ')"
+  fi
 fi
 
 # What was staged is compared with what the commit holds, blob by blob: a file written again after
@@ -707,6 +737,11 @@ if [ -n "$LEFT_OUT" ]; then
   echo "  Something takes them back out of the commit${HOOKS:+: hook(s) in $DIR/.git/hooks: $HOOKS}." >&2
   SYNC_WHY="changed files stay out of the commit"
   exit 7
+fi
+if [ -n "$BEAT_FAILED" ]; then
+  echo "mesh-sync: BEAT NOT WRITTEN - mesh/$NODE.beat could not be written ($BEAT_FAILED); the exchange went through, but peers read $NODE as not syncing. Make mesh/ writable by the user this runs as." >&2
+  SYNC_WHY="this node's beat could not be written"
+  exit 8
 fi
 THROUGH=""
 [ -n "${VIA:-}" ] && THROUGH=", through $VIA"

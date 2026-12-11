@@ -750,6 +750,49 @@ HUBD_NODE=lk HUBD_DIR="$TMP/lk" sh "$SCRIPT" >"$TMP/out62" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && grep -q 'left its lock; taking it over' "$TMP/out62" && git -C "$TMP/lkorigin" show main:journal.lk.jsonl | grep -q 'while locked' && [ ! -e "$TMP/lk/.git/hubd-sync.lock" ] && echo 1 || echo 0)" \
   "lock: the lock of a run that is gone is taken over and the sync goes through (got $rc)"
 
+# A task log rotated a minute after a write: the segment is HEAD's bytes and then the new events,
+# the live file holds only what came after. That is a move, not a rewrite.
+mkhub "$TMP/rtorigin"; git -C "$TMP/rtorigin" config receive.denyCurrentBranch ignore
+git clone -q "$TMP/rtorigin" "$TMP/rt"
+for i in 1 2 3; do printf '{"ts":"2026-12-11 09:0%s","ev":"add","id":"rt-%s"}\n' "$i" "$i" >> "$TMP/rt/tasks.rt.events.jsonl"; done
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >/dev/null 2>&1
+printf '{"ts":"2026-12-11 09:16","ev":"set","id":"rt-1"}\n{"ts":"2026-12-11 09:16","ev":"set","id":"rt-2"}\n' >> "$TMP/rt/tasks.rt.events.jsonl"
+mv "$TMP/rt/tasks.rt.events.jsonl" "$TMP/rt/tasks.rt-2026-12.6.events.jsonl"
+printf '{"ts":"2026-12-11 09:18","ev":"add","id":"rt-4"}\n' > "$TMP/rt/tasks.rt.events.jsonl"
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >"$TMP/out70" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && git -C "$TMP/rtorigin" show main:tasks.rt-2026-12.6.events.jsonl | grep -c '"id":"rt-' | grep -qx 5 && git -C "$TMP/rtorigin" show main:tasks.rt.events.jsonl | grep -q 'rt-4' && echo 1 || echo 0)" \
+  "rotation: a segment holding HEAD's log and then new events is a move; the sync goes through (got $rc)"
+# rotated with nothing written after: the live file is gone until the next write
+printf '{"ts":"2026-12-11 09:20","ev":"set","id":"rt-4"}\n' >> "$TMP/rt/tasks.rt.events.jsonl"
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >/dev/null 2>&1
+printf '{"ts":"2026-12-11 09:21","ev":"set","id":"rt-3"}\n' >> "$TMP/rt/tasks.rt.events.jsonl"
+mv "$TMP/rt/tasks.rt.events.jsonl" "$TMP/rt/tasks.rt-2026-12.7.events.jsonl"
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >"$TMP/out71" 2>&1; rc=$?
+ok "$([ $rc -eq 0 ] && ! grep -q healed "$TMP/out71" && [ ! -e "$TMP/rt/tasks.rt.events.jsonl" ] && git -C "$TMP/rtorigin" show main:tasks.rt-2026-12.7.events.jsonl | grep -c '"id":"rt-' | grep -qx 3 && echo 1 || echo 0)" \
+  "rotation: a log moved whole after a write, nothing after it, is a move too: not put back, no line twice (got $rc)"
+# a rewrite is still refused: the segment does not start with HEAD's bytes
+printf '{"ts":"2026-12-11 09:22","ev":"add","id":"rt-5"}\n{"ts":"2026-12-11 09:23","ev":"add","id":"rt-6"}\n' > "$TMP/rt/tasks.rt.events.jsonl"
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >/dev/null 2>&1
+sed 's/rt-5/rt-X/' "$TMP/rt/tasks.rt.events.jsonl" > "$TMP/rt/tasks.rt-2026-12.8.events.jsonl"; : > "$TMP/rt/tasks.rt.events.jsonl"
+HUBD_NODE=rt HUBD_DIR="$TMP/rt" sh "$SCRIPT" >"$TMP/out72" 2>&1; rc=$?
+ok "$([ $rc -eq 4 ] && grep -q 'REFUSED' "$TMP/out72" && echo 1 || echo 0)" "rotation: a segment that changed HEAD's lines is still refused (got $rc)"
+git -C "$TMP/rt" checkout -q -- tasks.rt.events.jsonl; rm -f "$TMP/rt/tasks.rt-2026-12.8.events.jsonl"
+
+# A beat file left owned by someone else is replaced; one that cannot be written is exit 8.
+if [ "$(id -u)" != 0 ]; then
+  mkhub "$TMP/btorigin"; git -C "$TMP/btorigin" config receive.denyCurrentBranch ignore
+  git clone -q "$TMP/btorigin" "$TMP/bt"
+  mkdir -p "$TMP/bt/mesh"; printf '1 2026-12-09 07:09\n' > "$TMP/bt/mesh/bt.beat"; chmod a-w "$TMP/bt/mesh/bt.beat"
+  HUBD_NODE=bt HUBD_DIR="$TMP/bt" sh "$SCRIPT" >"$TMP/out73" 2>&1; rc=$?
+  ok "$([ $rc -eq 0 ] && ! grep -q '2026-12-09 07:09' "$TMP/bt/mesh/bt.beat" && echo 1 || echo 0)" "beat: a beat file this run cannot write into is replaced (got $rc)"
+  printf '1 2026-12-09 07:09\n' > "$TMP/bt/mesh/.old"; mv -f "$TMP/bt/mesh/.old" "$TMP/bt/mesh/bt.beat"; chmod a-w "$TMP/bt/mesh"
+  printf '{"ts":"2026-12-11 09:30","kind":"note","text":"bt"}\n' >> "$TMP/bt/journal.bt.jsonl"
+  HUBD_NODE=bt HUBD_DIR="$TMP/bt" sh "$SCRIPT" >"$TMP/out74" 2>&1; rc=$?
+  chmod u+w "$TMP/bt/mesh"
+  ok "$([ $rc -eq 8 ] && grep -q 'BEAT NOT WRITTEN - mesh/bt.beat' "$TMP/out74" && git -C "$TMP/btorigin" show main:journal.bt.jsonl | grep -q '"text":"bt"' && echo 1 || echo 0)" \
+    "beat: a beat that cannot be written ends the run as exit 8, named, after the exchange went through (got $rc)"
+fi
+
 echo ""
 echo "$pass pass, $fail fail"
 [ "$fail" -eq 0 ] || exit 1

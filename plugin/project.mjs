@@ -22,7 +22,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SOURCES = [
   { key: 'status', tool: 'hub_status', args: () => ({}) },
   { key: 'tasks', tool: 'hub_task_list', args: (p) => ({ project: p, status: 'open', full: true }) },
-  { key: 'kanban', tool: 'hub_kanban', args: () => ({ full: true }) },
+  { key: 'kanban', tool: 'hub_kanban', args: (p) => ({ project: p, full: true }) },
   { key: 'trajectory', tool: 'hub_trajectory', args: (p) => ({ project: p }) },
   { key: 'agenda', tool: 'hub_agenda', args: (p) => ({ project: p }) },
   { key: 'presence', tool: 'hub_presence', args: () => ({}) },
@@ -201,7 +201,8 @@ export function mcpCaller(hubDir, { entry = path.join(HERE, '..', 'hub', 'index.
       .map(r => JSON.stringify({ jsonrpc: '2.0', ...r })).join('\n') + '\n';
     const e = { ...process.env, HUBD_DIR: hubDir, HUBD_AGENT: 'hub-view', ...env };
     for (const k of ['HUBD_TOOLS', 'HUBD_PRESET', 'HUBD_MAX_OUTPUT_CHARS', 'HUBD_TEAM_DIR']) if (!(k in env)) delete e[k];
-    const r = spawnSync(process.execPath, [entry], { input: reqs, encoding: 'utf8', env: e, timeout: 30000 });
+    // a whole answer, however long: a cut one is not JSON (the default buffer is 1 MB)
+    const r = spawnSync(process.execPath, [entry], { input: reqs, encoding: 'utf8', env: e, timeout: 60000, maxBuffer: 256 * 1024 * 1024 });
     const res = Object.fromEntries(String(r.stdout).trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).map(m => [m.id, m]));
     return calls.map((c, i) => { const t = res[10 + i]?.result?.content?.[0]?.text; try { return JSON.parse(t); } catch { return null; } });
   };

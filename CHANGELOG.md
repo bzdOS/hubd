@@ -6,6 +6,21 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A Mac's node name does not follow the network.** Without `HUBD_NODE` the node is named after
+  the machine, and on macOS hubd read the hostname, which the network hands out: a Mac that moved
+  networks came back as a name the network gave it and wrote as a second node, its own beat going quiet for
+  its peers. hubd and `mesh-sync.sh` now read the name the owner set (`LocalHostName`) there, the
+  same one in both.
+- **`hub_kanban` takes `project`.** The board of one project: its tasks, its recent journal and its
+  deliveries. The hub view read the whole board for one project, over a megabyte on a live hub, and
+  took "what's new" from every project's 30 newest lines. Without it, every project, as before.
+- **mesh-sync: a segment rotated after a write is a move, and a beat it cannot write is a failure.**
+  The append-only guard took a rotated task log for a move only when the segment was HEAD's copy
+  exactly; a rotation a minute after a write left HEAD's bytes followed by the new events in the
+  segment, and the node stood on exit 4 for 30 minutes. A segment (or an archive) that starts with
+  HEAD's bytes is now a move. The node's beat is written beside and moved over, so a beat file left
+  owned by another user is replaced; one that still cannot be written ends the run as exit 8, not
+  a line repeated 2900 times while peers read the node as dead.
 - **mesh-sync: one run at a time, no forced-update check, a slow fetch said.** On a hub of 1.9 GB
   git spent over seven minutes checking forced updates after a fetch, an answer the script never
   reads, and a run beside it then failed on `cannot lock ref ... expected`: that node's mesh stood

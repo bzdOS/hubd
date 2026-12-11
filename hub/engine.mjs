@@ -293,7 +293,9 @@ const TOOLS = [
 
   { name: 'hub_kanban',
     description: 'The board as data: open tasks split into queued (unassigned) and in-progress (assigned), plus done-in-the-last-day, recent journal (inbox) and the newest 20 artifact deliveries apart from it (mail: kind delivery, read into from, to, name, bytes, sha256) — the same view the read-only web kanban renders. Each task carries blocked and overdue flags.',
-    inputSchema: { type: 'object', properties: {} } },
+    inputSchema: { type: 'object', properties: {
+      project: { type: 'string', description: 'only this project: its tasks, its recent journal and its deliveries' },
+    } } },
 
   { name: 'hub_claim',
     description: 'Soft-lock a work area so other agents see it. Not enforced — informational. Write `area` as a path glob relative to the project root ("src/**/*.ts", "docs/{a,b}.md", "public/index.html", a bare directory) and hub_claim_check / hub_context can tell another agent that the file it opened is yours; prose is accepted but comes back `matchable:false`.',
