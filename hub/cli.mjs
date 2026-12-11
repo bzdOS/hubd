@@ -16,7 +16,7 @@ import {
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
   CONFLICT_RE, runHeartbeat, runPresence, ownerWaiting, runWhereAmI, HUB_GITIGNORE, ensureLocalIgnores,
-  trackedNodeLocal, freezeFile, readFreeze, setReadOnly, cardTraceText, sinceToMs, runCardShow,
+  trackedNodeLocal, freezeFile, readFreeze, setReadOnly, cardTraceText, sinceToMs, runCardShow, runRoleOff, runRoleOn,
 } from './lib/core.mjs';
 import { scaffoldTeam } from './lib/scaffold.mjs';
 import { conflictedFiles, resolveQueueConflicts, resolveCardConflicts } from './lib/conflicts.mjs';
@@ -995,6 +995,31 @@ command('heartbeat', () => {
   done(0);
 });
 
+/* `hub role off|on` — a session the owner switched off stops taking work in one move (see
+ * roleOffState in core.mjs): the card says off, its open tasks go to the heir, and every later
+ * assignee or queue block addressed to it is refused with the heir's name. */
+command('role', () => {
+  const sub = args[1], role = args[2] && !args[2].startsWith('-') ? args[2] : null;
+  const str = (f) => (typeof getFlag(f) === 'string' ? getFlag(f) : undefined);
+  if (sub === 'off') {
+    if (!role) die('Usage: hub role off <role> --heir <role> --why "<the owner\'s word>" [--keep <id,...>] --by <you>');
+    const keep = (str('--keep') || '').split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean);
+    let res; try { res = runRoleOff({ role, heir: str('--heir'), why: str('--why'), keep, by: str('--by') }); } catch (e) { die(e.message); }
+    if (args.includes('--json')) { console.log(JSON.stringify(res)); done(0); }
+    console.log(`role ${res.role} switched off since ${res.since}; heir ${res.heir}`);
+    console.log(`  ${res.moved.length} open task(s) handed to ${res.heir}${res.moved.length ? ': #' + res.moved.join(', #') : ''}`);
+    if (res.kept.length) console.log(`  kept on ${res.role}: #${res.kept.join(', #')}`);
+    done(0);
+  }
+  if (sub === 'on') {
+    if (!role) die('Usage: hub role on <role> --by <you>');
+    let res; try { res = runRoleOn({ role, by: str('--by') }); } catch (e) { die(e.message); }
+    console.log(`role ${res.role} switched on; its former tasks stay with ${res.was.heir || 'whoever holds them'}`);
+    done(0);
+  }
+  die('Usage: hub role off <role> --heir <role> --why "<the owner\'s word>" --by <you>  |  hub role on <role> --by <you>');
+});
+
 command('presence', () => {
   const roleFlag = getFlag('--role');
   const data = runPresence({ role: (typeof roleFlag === 'string') ? roleFlag : undefined, aliveOnly: args.includes('--alive') });
@@ -1018,8 +1043,9 @@ command('presence', () => {
     const also = p.alsoOn && p.alsoOn.length ? ' +' + [...new Set(p.alsoOn)].join(',') : '';
     // a structured state reads as "<state> <minutes in it>"; the free-text status is the fallback
     const since = p.state_since ? Math.max(0, Math.round((Date.now() - parseTs(p.state_since).getTime()) / 60000)) : null;
-    const st = p.state ? p.state + (since != null ? ' ' + since + 'm' : '') : (p.status || '·');
+    const st = p.off ? 'OFF' : p.state ? p.state + (since != null ? ' ' + since + 'm' : '') : (p.status || '·');
     console.log(`  ${mark} ${pad(p.agent, 18)}${pad(p.role || '·', 11)}${pad(st, 11)}${p.last_seen}  ${where}${also}`);
+    if (p.off) console.log(`      switched off since ${p.off.since || '?'}: address ${p.off.heir || 'a live role'}`);
     if (p.elsewhere) console.log(`      ⚠ writes into ${p.elsewhere}, not this hub — same machine, two hubs`);
   }
   console.log(`(${data.agents.length} agents, generated ${data.generated})`);
@@ -2571,6 +2597,8 @@ const HELP = [
   ['unfreeze', 'let it sync again'],
   ['resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]', 'a resource card'],
   ['resource list [--type <t>]', 'infra/topology cards (hosts, vms, services, roles, ...)'],
+  ['role off <role> --heir <role> --why "<the owner\'s word>" [--keep <id,...>] --by <you>', 'switch a role off: its open tasks go to the heir, and nothing more may be addressed to it'],
+  ['role on <role> --by <you>', 'switch it back on (its tasks stay with the heir)'],
   ['resource get <slug>', 'one resource + its in/out relationships'],
   ['graph [-p <proj>] [--type <t>]', 'typed relationship graph (runs_on/depends_on/deploys_to/...)'],
   ['harvest', 'print the Harvest Protocol prompt (also served as an MCP prompt)'],

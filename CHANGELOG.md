@@ -6,6 +6,14 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A role switched off takes nothing more: `hub role off <role> --heir <role> --why "<word>"`.**
+  A session the owner switched off went on being assigned tasks and sent queue blocks, and an
+  accepted merge sat unread in its queue while the base stayed red. The verb marks the role card
+  off (since when, the heir, the owner's word; the card travels the mesh), hands every open task of
+  the role to the heir (`--keep <ids>` leaves some), and lists them. While the card says off, a
+  task assigned to the role, a reassignment to it and a queue block to it (`--new-reader` and the
+  raw send included) are refused with the heir's name; presence shows the role as OFF. `hub role on`
+  lifts it and hands nothing back.
 - **A Mac's node name does not follow the network.** Without `HUBD_NODE` the node is named after
   the machine, and on macOS hubd read the hostname, which the network hands out: a Mac that moved
   networks came back as a name the network gave it and wrote as a second node, its own beat going quiet for

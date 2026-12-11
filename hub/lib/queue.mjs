@@ -32,7 +32,7 @@ import { startToken } from './session.mjs';
 import { segmentBytes } from './core.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
-  roleRegistry, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
+  roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -928,6 +928,8 @@ export function queueSend(role, text, { from, root, node, task } = {}) {
   // (HUBD_AGENT) fills an omitted `from` before it reaches here.
   const sender = requireAuthor(from, 'from');
   assertRole(role);
+  // a role switched off reads nothing: every path that writes a block refuses here (see roleOffState)
+  refuseOffRole(role, 'a queue message');
   const body = assertProse(String(text ?? '').trim(), 'message');
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues');
@@ -2459,6 +2461,7 @@ export const TASK_MSG_MAX = 600;
 export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
+  refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
   if (task != null && task !== '' && String(text ?? '').length > TASK_MSG_MAX)
     throw Object.assign(new Error(`a message about task #${task} is ${String(text).length} characters, ${TASK_MSG_MAX} at most: ` +
       `the task holds the text. Append what is new to the task (hub_task_update, the old text whole and the addition after it), ` +

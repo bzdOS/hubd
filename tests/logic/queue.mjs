@@ -1377,7 +1377,7 @@ const AK = mktmp();
     core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { rank: 'worker', project: 'relay' }, by: 'owner' });
     ok(msg('gone-role') === '', 'stale reader: a role on record is sent to');
     core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { status: 'off' }, by: 'owner' });
-    ok(/last read 2026-09-01/.test(msg('gone-role')), 'stale reader: a role switched off on its card is no reader');
+    ok(/switched off/.test(msg('gone-role')), 'stale reader: a role switched off on its card is no reader (refused as switched off)');
   }
   // a reply about a task acks what the replier was sent about it; the figures say what is recent
   {

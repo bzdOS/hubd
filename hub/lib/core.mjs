@@ -3150,6 +3150,77 @@ export function roleRegistry() {
   return roles;
 }
 
+/* ── A role switched off ──
+ *
+ * The owner switched a session off and the hub went on taking work for it: tasks were assigned to
+ * the name, queue blocks were appended to its file, and a head handed an accepted merge to that
+ * queue, where it sat unread (51 blocks) while the base stayed red for 40 minutes. A card with
+ * status: off said the role was gone, and only a lint finding read it.
+ *
+ * So the switch is one move with a record: `hub role off <role> --heir <role> --why <the owner's
+ * word>` writes status: off, off_since, heir and off_why on the role card (a card travels the mesh
+ * like any other), and hands every open task of the role to the heir. While the card says off,
+ * nothing may be addressed to the role: an assignee, a queue block, a head's order — each is
+ * refused with the heir's name, the one place it should have gone. `hub role on` lifts the switch
+ * and gives nothing back: the heir holds what it was handed. */
+export function roleOffState(name, reg) {
+  if (!name) return null;
+  let r; try { r = (reg || roleRegistry()).get(slugify(name)); } catch { return null; }
+  if (!r || r.status !== 'off') return null;
+  const heir = r.attrs.heir ? (extractLinks(r.attrs.heir)[0] || slugify(r.attrs.heir)) : null;
+  return { role: r.role, since: r.attrs.off_since || null, heir, why: r.attrs.off_why || null };
+}
+
+/** Throws when `name` is a role switched off. `what` says what was being addressed to it. */
+export function refuseOffRole(name, what) {
+  const off = roleOffState(name);
+  if (!off) return;
+  throw Object.assign(new Error(`role ${off.role} is switched off${off.since ? ' since ' + off.since : ''}` +
+    `${off.why ? ' (' + off.why + ')' : ''}: ${what} cannot go to it — address ${off.heir || 'a live role of its project'} instead`),
+    { code: 'role-off', role: off.role, heir: off.heir });
+}
+
+export function runRoleOff(a = {}) {
+  const author = requireAuthor(a.by, 'by');
+  // slugify('') is a default name, not nothing: the empty argument is caught before it
+  if (!String(a.role || '').trim()) throw new Error('role required: the role to switch off');
+  if (!String(a.heir || '').trim()) throw new Error('--heir required: the role that takes its open tasks and anything addressed to it');
+  const role = slugify(a.role), heir = slugify(a.heir);
+  if (heir === role) throw new Error('the heir must be another role');
+  const why = String(a.why || '').trim();
+  if (!why) throw new Error('--why required: the owner\'s word that switched it off');
+  if (/[\r\n]/.test(why)) throw new Error('--why: one line');
+  const reg = roleRegistry();
+  const h = reg.get(heir);
+  if (!h) throw new Error(`no role "${heir}" on record: the heir must be a declared role (hub resource list --type role)`);
+  if (h.status === 'off') throw new Error(`the heir ${heir} is itself switched off`);
+  const keep = new Set((a.keep || []).map(String));
+  const since = now();
+  runResourceSet({ slug: role, type: 'role', status: 'off', attrs: { off_since: since, heir: `[[${heir}]]`, off_why: why }, by: author });
+  const moved = [], kept = [];
+  for (const t of loadTasks().tasks) {
+    if (t.status !== 'open' || !t.assignee || slugify(t.assignee) !== role) continue;
+    if (keep.has(String(t.id))) { kept.push(t.id); continue; }
+    runTaskUpdate({ id: t.id, assignee: heir, by: author });
+    moved.push(t.id);
+  }
+  journalAppend({ ts: now(), project: reg.get(role)?.project || 'general', agent: author, kind: 'note',
+    text: `role ${role} switched off (${why}); heir ${heir}; ${moved.length} open task(s) handed over${kept.length ? ', ' + kept.length + ' kept' : ''}` });
+  return { ok: true, role, heir, since, why, moved, kept };
+}
+
+export function runRoleOn(a = {}) {
+  const author = requireAuthor(a.by, 'by');
+  if (!String(a.role || '').trim()) throw new Error('role required: the role to switch on');
+  const role = slugify(a.role);
+  const off = roleOffState(role);
+  if (!off) throw new Error(`role ${role} is not switched off`);
+  runResourceSet({ slug: role, status: 'live', attrs: { off_since: '', heir: '', off_why: '' }, by: author });
+  journalAppend({ ts: now(), project: roleRegistry().get(role)?.project || 'general', agent: author, kind: 'note',
+    text: `role ${role} switched on; its tasks stay with ${off.heir || 'whoever holds them'}` });
+  return { ok: true, role, was: off };
+}
+
 /** A head and the roles that answer to it, from the registry. `off` workers are listed with
  *  their status: a switched-off worker is part of the track, not missing from it. */
 export function headConf(head) {
@@ -4842,6 +4913,7 @@ export function runTaskAdd(a) {
     const guard = dependsOnGuard(db, id, deps);
     const hints = linkHints(db, { id, text: a.text, deps, tags: norm.tags });
     const accept = a.accept != null ? checkAccept(a.accept, a.project, author) : null;
+    if (a.assignee) refuseOffRole(a.assignee, 'a task');
     const owner = a.assignee ? null : projectHeadFor(a.project);
     if (owner && owner.warning) hints.push(owner.warning);
     const t = {
@@ -5256,6 +5328,8 @@ export function runTaskUpdate(a) {
     // given a priority at creation and never change it again, while `deadline` right
     // next to it was editable. Passing it to update returned ok and silently did nothing.
     for (const k of ['status', 'importance', 'text', 'deadline', 'assignee']) if (a[k] != null) patch[k] = a[k];
+    if (a.assignee != null && String(a.assignee).trim() && slugify(a.assignee) !== slugify(t.assignee || ''))
+      refuseOffRole(a.assignee, `task #${t.id}`);
     if (a.text != null && a.text !== t.text) {
       checkTextOwner(t, a.text, author);
       /* A task's text is appended to, not replaced (task 370: a head meaning to add a decision wiped
@@ -6600,6 +6674,9 @@ export function runPresence(a = {}) {
   // that teaches a reader to skip the line. Silent for pre-0.9.20 records, which carry no path.
   let list = [...best.values()].map(rec => ({ ...rec, alive: presenceAlive(rec, nowMs),
     ...(rec.hub && rec.node === JOURNAL_NODE && rec.hub !== hubReal ? { elsewhere: rec.hub } : {}) }));
+  // a role switched off says so: "not seen for a while" would send a reader to wake it
+  { let reg = null; try { reg = roleRegistry(); } catch {}
+    if (reg && reg.size) list = list.map(r => { const off = roleOffState(r.role, reg) || roleOffState(r.agent, reg); return off ? { ...r, off } : r; }); }
   if (a.role) list = list.filter(r => r.role === a.role);
   if (a.aliveOnly) list = list.filter(r => r.alive);
   // "Who is here" — by working directory or by the project a cwd resolves to. Through the same

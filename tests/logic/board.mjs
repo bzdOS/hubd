@@ -19,7 +19,10 @@ core.setHubBase(BD); core.ensureHubDirs();
   const tDone = core.runTaskAdd({ project: 'web', text: 'ship the login page', assignee: 'web-dev', by: 'dev-t' }).task.id;
   const tDep = core.runTaskAdd({ project: 'web-ui', text: long, assignee: 'web-dev', by: 'dev-t' }).task.id;
   const tBlk = core.runTaskAdd({ project: 'web', text: 'deploy after the ui work', assignee: 'web-dev', depends_on: [tDep], by: 'dev-t' }).task.id;
+  // left on the role from before it was switched off: a switched-off role takes no new task
+  core.runResourceSet({ slug: 'web-old', status: 'live', by: 'dev-t' });
   core.runTaskAdd({ project: 'web', text: 'on a retired role', assignee: 'web-old', by: 'dev-t' });
+  core.runResourceSet({ slug: 'web-old', status: 'off', by: 'dev-t' });
   core.runTaskAdd({ project: 'web', text: 'on nobody we know', assignee: 'ghost', by: 'dev-t' });
   core.runTaskAdd({ project: 'web', text: 'press the button', assignee: 'boss', by: 'dev-t' });
   core.journalAppend({ ts: core.now(), project: 'web', agent: 'web-dev', kind: 'note', text: `login page done, see #${tDone}` });

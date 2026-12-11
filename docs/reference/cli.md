@@ -39,6 +39,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`freeze`](#freeze) | stop mesh-sync on THIS node before operating on the hub dir |
 | [`unfreeze`](#unfreeze) | let it sync again |
 | [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, ...); one resource + its in/out relationships |
+| [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; switch it back on (its tasks stay with the heir) |
 | [`graph`](#graph) | typed relationship graph (runs_on/depends_on/deploys_to/...) |
 | [`harvest`](#harvest) | print the Harvest Protocol prompt (also served as an MCP prompt) |
 | [`prompts`](#prompts) | a role's rules from prompts/meta; --check: exit 1 if the file differs |
@@ -232,6 +233,11 @@ Also: `hub where`
 
 Also: `hub res`
 
+## role
+
+- `hub role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>` — switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
+- `hub role on <role> --by <you>` — switch it back on (its tasks stay with the heir)
+
 ## graph
 
 - `hub graph [-p <proj>] [--type <t>]` — typed relationship graph (runs_on/depends_on/deploys_to/...)
@@ -377,7 +383,7 @@ The commands each flag appears with, in their usage lines.
 | `--assignee` | [now](#now), [task](#task) |
 | `--attr` | [resource](#resource) |
 | `--builds-on` | [attempt](#attempt) |
-| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
+| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--claude` | [sessions](#sessions) |
@@ -400,12 +406,14 @@ The commands each flag appears with, in their usage lines.
 | `--group` | [stats](#stats) |
 | `-h` | [brief](#brief) |
 | `--harness` | [setup](#setup) |
+| `--heir` | [role](#role) |
 | `--here` | [init](#init) |
 | `--hours` | [inbox](#inbox) |
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
 | `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--keep` | [role](#role) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
@@ -472,5 +480,5 @@ The commands each flag appears with, in their usage lines.
 | `--vars` | [prompts](#prompts) |
 | `--verdict` | [attempt](#attempt) |
 | `--verify` | [setup](#setup) |
-| `--why` | [decide](#decide), [task](#task), [attempt](#attempt) |
+| `--why` | [decide](#decide), [task](#task), [attempt](#attempt), [role](#role) |
 | `--with` | [card](#card) |

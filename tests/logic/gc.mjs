@@ -48,7 +48,10 @@ core.setHubBase(HG); core.ensureHubDirs();
   fs.mkdirSync(path.join(HG, 'presence'), { recursive: true });
   fs.writeFileSync(path.join(HG, 'presence', 'stranger.json'), JSON.stringify({ agent: 'stranger', last_seen: '2026-01-01 00:00', ttlMin: 15 }));
   core.recordEnvObservation('cursor-conflict', 'ghost');
+  // a task left on a role from before it was switched off: assigned while on, then the card says off
+  core.runResourceSet({ slug: 'old-w', status: 'live', by: 'dev-t' });
   core.runTaskAdd({ project: 'p', text: 'on an off role', assignee: 'old-w', by: 'dev-t' });
+  core.runResourceSet({ slug: 'old-w', status: 'off', by: 'dev-t' });
   sh0('git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -q -m seed', HG);
   const plan = gc.hubGcPlan({ root: HG });
   ok(plan.queues.map(x => x.file).sort().join(',') === 'ghost.cedar.queue.md,ghost.gone.queue.md,legacy.queue.md,old-w.cedar.queue.md',
