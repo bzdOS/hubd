@@ -4759,8 +4759,8 @@ function checkCloser(t, by, a) {
 
 /* The text of a task is its requirement. A role marking its progress replaced it three times in an
  * evening — an acceptance for end-to-end encryption among them — and a rule in AGENTS.md against it
- * did not stop the tool. Replacing the text is its author's, its project's head's, or the owner's;
- * anyone else may add to the end, the old text kept whole as the start. Progress goes in a report
+ * did not stop the tool. Replacing the text is its author's, its project's head's, the owner's, or
+ * a fleet-rank role's (it closes any task too); anyone else may add to the end, the old text kept whole as the start. Progress goes in a report
  * or an attempt on the task. A hub with no role cards is left as it was. */
 const sameAuthor = (x, y) => {
   const a = String(x || ''), b = String(y || '');
@@ -4776,6 +4776,9 @@ function checkTextOwner(t, text, by) {
   const set = projectSlugSet(t.project);
   const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
   if (heads.some(h => sameAuthor(by, h))) return;
+  // The fleet orchestrator rewrites requirements across projects (owner 13.12: «меняй сам»), as it closes them.
+  const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
+  if (me && me.rank === 'fleet') return;
   const old = String(t.text || '').replace(/\s+$/, '');
   if (String(text).startsWith(old)) return;
   throw new Error(`the text of #${t.id} is its requirement: replacing it is ${t.by || 'its author'}'s` +
