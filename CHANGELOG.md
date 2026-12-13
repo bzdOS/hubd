@@ -4,7 +4,7 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
-## 0.9.92 — unreleased (on the main line)
+## 0.9.92 — 2026-12-13
 
 - **The hub hands out a project's memory notes: `hub recall` finds them and `hub_context` points at
   them.** A team that keeps what it has learned about a project as notes in the hub folder, at
