@@ -1,0 +1,36 @@
+# Plugin manifest for the hub data package (schema: crates/runtime/src/manifest.rs,
+# ADR docs/adr-seam.md 2.2). Read-only slice: the Lua entry reads the node's hub
+# state through the host-provided hub_* surface; it owns no storage and writes nothing.
+
+# manifest:start
+#   purpose: Declare the "hub" plugin: identity, room grant, data event types,
+#            design pointer and the lua_module entry the runtime loads.
+#   input:   TOML fields per manifest::Manifest (name, version, matrix_identity,
+#            rooms, min_widget_set, data, design, entry).
+#   output:  parse_manifest() accepts this document (rooms non-empty, rights in
+#            KNOWN_RIGHTS, min_widget_set.version valid semver, entry lua_module).
+#   sideEffects: none (parse/validate only).
+# manifest:end
+
+name = "hub"
+version = "1"
+matrix_identity = "@hubd:hubd"
+
+data = ["m.hub.project", "m.hub.task", "m.hub.journal"]
+
+[[rooms]]
+room = "!hubd-hub:hubd"
+rights = ["subscribe"]
+
+[min_widget_set]
+name = "hub-widgets"
+version = "0.9.0"
+
+[design]
+mxc = "mxc://hubd/hub-view-0.9.0.rfwtxt"
+state_event_type = "m.hub.design_version"
+state_key = ""
+
+[entry]
+type = "lua_module"
+module = "hub"
