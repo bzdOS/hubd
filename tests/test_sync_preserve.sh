@@ -6,6 +6,9 @@
 #
 #   sh tests/test_sync_preserve.sh
 set -u
+# A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not carry
+# it into this suite: the CLI runs below inherit it and wrote into that hub.
+for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
 
 REPO="$(cd "$(dirname "$0")/.." && git rev-parse --show-toplevel)" || exit 1
 CLI="node $REPO/hub/cli.mjs"

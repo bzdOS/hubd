@@ -4776,7 +4776,7 @@ function checkTextOwner(t, text, by) {
   const set = projectSlugSet(t.project);
   const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
   if (heads.some(h => sameAuthor(by, h))) return;
-  // The fleet orchestrator rewrites requirements across projects (owner 13.12: «меняй сам»), as it closes them.
+  // A fleet-rank role rewrites requirements across projects, as it closes them.
   const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
   if (me && me.rank === 'fleet') return;
   const old = String(t.text || '').replace(/\s+$/, '');

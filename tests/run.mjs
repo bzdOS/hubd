@@ -19,6 +19,10 @@ const TESTS = path.dirname(fileURLToPath(import.meta.url));
 // assertion on the last line. The banner is this harness's noise, not the
 // answer of the command under test, so it is off for everything the suites start.
 process.env.NODE_OPTIONS = [process.env.NODE_OPTIONS, '--no-warnings'].filter(Boolean).join(' ');
+// A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not
+// carry that into the suites: they started CLI children that wrote their tasks and queue messages into
+// that hub. Everything that decides where the hub is, or who speaks, is dropped for every suite.
+for (const k of Object.keys(process.env)) if (/^HUBD_(?!TEST_)/.test(k) || k === 'PROJECT_HUB_DIR') delete process.env[k];
 const shell = (f) => (/bash/.test(fs.readFileSync(path.join(TESTS, f), 'utf8').split('\n')[0]) ? 'bash' : 'sh');
 // the longest first: the wall time is the slowest suite, as long as it starts at once
 const suites = [

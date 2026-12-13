@@ -47,6 +47,12 @@ export const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
+// A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not
+// carry that into a suite: the CLI children a file starts inherit it, and their tasks and queue
+// messages landed in the live hub, as the files that read other variables failed on it. Every
+// variable that decides where the hub is, or who speaks, is dropped before the engine loads.
+for (const k of Object.keys(process.env)) if (/^HUBD_(?!TEST_)/.test(k) || k === 'PROJECT_HUB_DIR') delete process.env[k];
+
 // The engine reads HUBD_DIR and HUBD_NODE once, at import: both are set before it loads.
 // Every file writes as node 'cedar'.
 export const T0 = mktmp();

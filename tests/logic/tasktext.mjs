@@ -1,6 +1,6 @@
 // tasktext.mjs — the text of a task is its requirement: only its author, its project's head or the
-// owner, or a fleet-rank role (the orchestrator, owner 13.12 «меняй сам») replace it; anyone else appends with the old text kept whole. A role marking progress
-// replaced three requirements in one evening, an acceptance among them.
+// owner, or a fleet-rank role replace it; anyone else appends with the old text kept whole. A role
+// marking progress replaced three requirements in one evening, an acceptance among them.
 import { ok, mktmp, cli, core, done } from './_h.mjs';
 
 const H = mktmp();

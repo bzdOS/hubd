@@ -638,9 +638,12 @@ export function build() {
       'report.md': reportPage(tmp, mcp, problems),
       'prompts.md': promptsPage(mcp, problems),
     };
-    // A page must read the same on every machine: no temp path, no home, no host name in it.
+    // A page must read the same on every machine: no temp path, no home, no host name in it. The
+    // root account's home is the same string on every machine and is no one's own (a default list
+    // of install roots names it), so it is not a leak on a host that runs as root.
+    const home = os.homedir() === '/root' ? '' : os.homedir();
     for (const [name, text] of Object.entries(pages))
-      for (const leak of [tmp, fs.realpathSync(tmp), os.homedir(), os.hostname()].filter(s => s && s.length > 3))
+      for (const leak of [tmp, fs.realpathSync(tmp), home, os.hostname()].filter(s => s && s.length > 3))
         if (text.includes(leak)) problems.push(`${name}: holds ${leak}, which differs from machine to machine`);
     return { pages, problems };
   } finally {

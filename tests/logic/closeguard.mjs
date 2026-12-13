@@ -28,7 +28,7 @@ ok(st(t1.id) === 'open', 'DONE: in a report by another worker: the task stays op
 const r = core.runReport({ project: 'app', by: 'app-dev', text: `FACT: still not me\nDONE: ${t1.id}` });
 ok(r.doneNotYours && r.doneNotYours[0].assignee === 'app-ops' && /app-ops's/.test(r.doneNotYoursNote) && !r.done.includes(t1.id),
   'the report says which task is whose, and does not count it as done');
-const c = cli(['report', `FACT: x\nDONE: ${t1.id}`, '-p', 'app', '--by', 'app-dev'], { env });
+const c = cli(['report', `FACT: x\nDONE: ${t1.id}`, '-p', 'app', '--agent', 'app-dev'], { env });
 ok(/not closed: #\S+ is app-ops's/.test(c.out), 'CLI report: the author sees it');
 
 ok(!err(() => core.runTaskUpdate({ id: t1.id, status: 'done', why: W, by: 'app-ops-k3x9' })) && st(t1.id) === 'done', 'the assignee closes, under a session suffix too');

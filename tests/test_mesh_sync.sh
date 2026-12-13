@@ -9,6 +9,9 @@
 #
 # So the distinction is now behaviour, with its own exit code, and it is tested.
 set -u
+# A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not carry
+# it into this suite: the CLI runs below inherit it and wrote into that hub.
+for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
 cd "$(dirname "$0")/.." || exit 1
 SCRIPT="$PWD/scripts/mesh-sync.sh"
 pass=0; fail=0
@@ -636,7 +639,7 @@ git -C "$TMP/fir" checkout -q -- tasks.fir.events.jsonl
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out44" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && [ ! -f "$TMP/fir/.git/hubd-sync-fails" ] && echo 1 || echo 0)" "stuck: a run that goes through clears the count (got $rc)"
 # A card history every node appends to is append-only too: lines gone from it are refused.
-mkdir -p "$TMP/fir/projects/history"; printf 'one\ntwo\n' > "$TMP/fir/projects/history/app.md"; git -C "$TMP/fir" add -A; git -C "$TMP/fir" commit -qm hist
+mkdir -p "$TMP/fir/projects/history"; printf 'one\ntwo\n' > "$TMP/fir/projects/history/app.md"; cm "$TMP/fir" hist
 printf 'one\n' > "$TMP/fir/projects/history/app.md"
 HUBD_NODE=fir HUBD_DIR="$TMP/fir" sh "$SCRIPT" >"$TMP/out45" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && grep -q 'healed - projects/history/app.md' "$TMP/out45" && [ "$(git -C "$TMP/fir" show HEAD:projects/history/app.md)" = "$(printf 'one\ntwo')" ] && echo 1 || echo 0)" "history: a card history that lost lines is healed, both lines kept (got $rc)"
@@ -714,11 +717,11 @@ printf '{"ts":"2026-10-09 09:01","kind":"note","text":"carrier down"}\n' >> "$TM
 HUBD_SYNC_VIA=carrier HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out51" 2>&1; rc=$?
 ok "$([ $rc -eq 0 ] && git -C "$TMP/viaorigin" show main:journal.vn.jsonl 2>/dev/null | grep -q 'carrier down' && grep -q 'fetch through carrier failed; going through origin' "$TMP/out51" && grep -q 'through origin: carrier failed' "$TMP/out51" && echo 1 || echo 0)" \
   "via: a carrier whose fetch fails falls back to origin in the same run, nothing lost (got $rc)"
-git clone -q --bare "$TMP/viaorigin" "$TMP/ro.git"; chmod -R a-w "$TMP/ro.git/refs" "$TMP/ro.git/objects"
+# a carrier that refuses a push: a hook says no, which holds for any user (a read-only mode does not, for root)
+git clone -q --bare "$TMP/viaorigin" "$TMP/ro.git"; printf '#!/bin/sh\necho "carrier is read-only" >&2\nexit 1\n' > "$TMP/ro.git/hooks/pre-receive"; chmod +x "$TMP/ro.git/hooks/pre-receive"
 git -C "$TMP/vn" remote set-url carrier "$TMP/ro.git"
 printf '{"ts":"2026-10-09 09:02","kind":"note","text":"carrier refuses push"}\n' >> "$TMP/vn/journal.vn.jsonl"
 HUBD_SYNC_VIA=carrier HUBD_NODE=vn HUBD_DIR="$TMP/vn" sh "$SCRIPT" >"$TMP/out52" 2>&1; rc=$?
-chmod -R u+w "$TMP/ro.git"
 ok "$([ $rc -eq 0 ] && git -C "$TMP/viaorigin" show main:journal.vn.jsonl 2>/dev/null | grep -q 'carrier refuses push' && grep -q 'push through carrier failed; going through origin' "$TMP/out52" && echo 1 || echo 0)" \
   "via: a carrier whose push fails falls back to origin in the same run (got $rc)"
 printf '{"ts":"2026-10-09 09:03","kind":"note","text":"no flag"}\n' >> "$TMP/vn/journal.vn.jsonl"

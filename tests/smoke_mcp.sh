@@ -4,6 +4,9 @@
 #
 #   sh tests/smoke_mcp.sh
 set -u
+# A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not carry
+# it into this suite: the CLI runs below inherit it and wrote into that hub.
+for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
 cd "$(git rev-parse --show-toplevel)" || exit 1
 HUBD_DIR="$(mktemp -d)"; export HUBD_DIR
 trap 'rm -rf "$HUBD_DIR"' EXIT
