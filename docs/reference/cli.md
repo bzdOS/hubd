@@ -22,7 +22,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`log`](#log) | journal tail; --since: all of the window; --json: every field, to included |
 | [`watch`](#watch) | new journal entries, each shown once to the cursor &lt;name> |
 | [`reactions`](#reactions) | the declared event -> action rules of &lt;hub>/reactions.json: refused or valid, who holds each, how each last went |
-| [`recall`](#recall) | ranked, dated hits across cards, tasks and the journal |
+| [`recall`](#recall) | ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/&lt;project>/\*.md; a note has no date) |
 | [`report`](#report) | structured report → card sections (no input prints the template) |
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
@@ -145,7 +145,7 @@ Also: `hub where`
 
 ## recall
 
-- `hub recall "<what do we know about X>" [--limit 20] [--stale-days N] [--json]` — ranked, dated hits across cards, tasks and the journal
+- `hub recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]` — ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/&lt;project>/\*.md; a note has no date)
 
 ## report
 
@@ -449,7 +449,7 @@ The commands each flag appears with, in their usage lines.
 | `--prefix` | [self-update](#self-update) |
 | `--print` | [setup](#setup) |
 | `--private` | [watch](#watch) |
-| `--project` | [reflect](#reflect), [task](#task) |
+| `--project` | [recall](#recall), [reflect](#reflect), [task](#task) |
 | `--promote` | [reflect](#reflect) |
 | `--prompt` | [setup](#setup) |
 | `--reason` | [reflect](#reflect) |

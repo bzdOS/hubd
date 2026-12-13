@@ -234,7 +234,7 @@ existing tasks carry an off-enum category and moves them into tags on `--apply`.
   buttons, blocked (and on what), overdue. A mixed list hides that half of it isn't yours to start.
 - **`hub recall "<question>"`** / `hub_recall` — ranked across cards, sections, decisions, journal
   and tasks, where `hub_search` is flat and exact. Every hit carries the date it was true **as of**
-  and a stale flag. Treat a stale hit as a lead, not a fact: re-check it, then re-state it as a
+  and a stale flag (a memory note, below, has no date and is never stale by age). Treat a stale hit as a lead, not a fact: re-check it, then re-state it as a
   fresh `FACT:` if it still holds. Stop-words (the, not, of, and their Russian counterparts) carry no topic and are dropped
   — the answer lists them as `dropped`, and a query made only of them is refused. A term matches
   at the start of a word (`imm` → IMM, IMM's, immediately), never inside one (not `committing`).
@@ -342,6 +342,11 @@ check a label against state before you continue what it names.
    the git inventory — commit subjects (findings live there), diff stat, untracked files with
    their first line (does it already exist?), files changed in the last half hour — and runs
    the project's own inventory script if the `.hubd` marker names one on its second line.
+   A hub folder that keeps notes for the project at `memory/<project>/*.md` (one fact or rule to a
+   file, a front matter block with `name` and `description`, an `INDEX.md` listing them) adds
+   `memory`: `{dir, index, notes}`, the path of the index and the count of the notes. Read the
+   index first; `hub recall "<word>" --project <p>` finds a note as a hit of kind `memory`, and
+   its `where` is the file. hubd only reads those files, and only where the folder exists.
    Editors can run it for you at session start and after a compaction:
    `prompts/client-hooks.md` in the hubd repository.
 2. `hub_whatsnew({since:"session"})`, not the default. The default checkpoint is "since my last

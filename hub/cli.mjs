@@ -518,6 +518,7 @@ command(['whereami', 'where'], () => {
     for (const t of w.openTasks.slice(0, 6)) L(`  #${t.id}${t.assignee ? ' @' + t.assignee : ''} ${String(t.text).slice(0, 100)}`);
     if (w.openTasks.length > 6) L(`  … ${w.openTasks.length - 6} more (hub task list -p ${w.project})`);
     if (w.laws.length) { L(`laws:     ${w.laws.length}, accepted by the project's head`); for (const l of w.laws) L(`  - ${l}`); }
+    if (w.memory) L(`memory:   ${w.memory.notes} note(s)${w.memory.index ? ', index ' + w.memory.index : ' (no INDEX.md)'}   (hub recall "<word>" --project ${w.project} finds them)`);
     L(`claims:   ${w.activeClaims.length ? w.activeClaims.map(c => `${c.area} — ${c.agent} since ${c.since}`).join('; ') : 'none'}`);
     L(`here:     ${w.presenceHere.length ? w.presenceHere.map(p => `${p.agent}${p.status ? ' (' + p.status + ')' : ''} ${p.last_seen}`).join('; ') : 'nobody else heartbeating under this root'}`);
     if (w.claimsTouched && w.claimsTouched.touched.length) {
@@ -1707,9 +1708,10 @@ command('board', () => {
 
 command('recall', () => {
   const q = args[1] && !args[1].startsWith('-') ? args[1] : getFlag('-q');
-  if (!q || typeof q !== 'string') die('Usage: hub recall "<what do we know about X>" [--limit N] [--stale-days N]');
+  if (!q || typeof q !== 'string') die('Usage: hub recall "<what do we know about X>" [--project <slug>[,<slug>]] [--limit N] [--stale-days N]');
+  const pj = getFlag('--project');
   let r;
-  try { r = runRecall({ query: q, limit: parseInt(String(getFlag('--limit') || '20'), 10), staleDays: parseInt(String(getFlag('--stale-days') || '30'), 10) }); }
+  try { r = runRecall({ query: q, ...(typeof pj === 'string' ? { project: pj } : {}), limit: parseInt(String(getFlag('--limit') || '20'), 10), staleDays: parseInt(String(getFlag('--stale-days') || '30'), 10) }); }
   catch (e) { die(e.message); }
   if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
   console.log(`recall "${r.query}" \u2014 ${r.total} hit(s), top ${r.hits.length}`);
@@ -2611,7 +2613,7 @@ const HELP = [
     'one pass and exit, or --follow; a new cursor starts now unless --since; --json: one entry per line; --exec: each entry to <cmd> on stdin, marked when it exits 0'],
   ['reactions [run] [--json]', 'the declared event -> action rules of <hub>/reactions.json: refused or valid, who holds each, how each last went',
     'run: one pass now, as the MCP server does every 30 s'],
-  ['recall "<what do we know about X>" [--limit 20] [--stale-days N] [--json]', 'ranked, dated hits across cards, tasks and the journal'],
+  ['recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]', 'ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/<project>/*.md; a note has no date)'],
   ['report [-p <proj>] --agent <you> [--reflect <json|file>]', 'structured report → card sections (no input prints the template)',
     'DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn\'s reflection as checked fields'],
   ['reflect --project <proj> [--since 7d] [--level turn|head|fleet] [--json]', 'the reflection digest: results and obstacles per role, the latest facts, repeated rules'],

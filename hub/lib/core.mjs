@@ -4618,6 +4618,64 @@ export function presenceHere({ root = null, project = null, aliveOnly = true, lo
  * a hint for the one-line fix when the project was only guessed, who else is heartbeating under
  * this root, and the last few journal lines — enough to resume from state after a compaction
  * without grepping the repository. */
+/* ── Project memory: memory/<project>/*.md ──
+ * A team keeps what it has learned about a project as notes in the hub directory, one fact or one
+ * rule to a file, with an INDEX.md that lists them. The files are plain markdown with a frontmatter
+ * block (name, description) and a body. The hub only READS them, and only when the directory is
+ * there: a hub with no memory/ answers as it always did. Nothing here writes, renames or reorders
+ * a note; the notes are the team's, the hub makes them findable (hub_recall) and says where they
+ * are (hub_context). A note is a standing rule, not an observation, so it carries no date and is
+ * never stale by age. */
+export const MEMORY_INDEX = 'INDEX.md';
+const MEMORY_NOTE_MAX = 65536;       // bytes of one note that recall reads; the rest is not indexed
+function memoryDirs(only = null) {
+  let names = [];
+  try { names = fs.readdirSync(path.join(HUB, 'memory'), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')); } catch { return []; }
+  return names.map(d => d.name).sort().filter(n => !only || only.has(slugify(n)))
+    .map(n => ({ project: n, dir: path.join(HUB, 'memory', n) }));
+}
+function memoryFiles(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter(f => f.isFile() && f.name.endsWith('.md') && f.name !== MEMORY_INDEX).map(f => f.name).sort();
+  } catch { return []; }
+}
+/** A note split into its frontmatter `description` and its body. A file with no frontmatter is all body. */
+export function parseMemoryNote(text) {
+  const t = String(text || '').replace(/^\uFEFF/, '');
+  const m = t.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  if (!m) return { name: '', description: '', body: t.trim() };
+  const field = (k) => {
+    const l = m[1].split(/\r?\n/).find(x => new RegExp('^' + k + ':').test(x));
+    return l ? l.replace(/^[^:]*:\s*/, '').trim().replace(/^(["'])(.*)\1$/, '$2') : '';
+  };
+  return { name: field('name'), description: field('description'), body: t.slice(m[0].length).trim() };
+}
+/** Every note of the hub's memory/ (of the projects in `only`, a Set of slugs, when given), read. */
+export function memoryNotes(only = null) {
+  const out = [];
+  for (const { project, dir } of memoryDirs(only)) {
+    for (const f of memoryFiles(dir)) {
+      const file = path.join(dir, f);
+      let raw; try {
+        const fd = fs.openSync(file, 'r');
+        try { const buf = Buffer.alloc(MEMORY_NOTE_MAX); raw = buf.subarray(0, fs.readSync(fd, buf, 0, MEMORY_NOTE_MAX, 0)).toString('utf8'); } finally { fs.closeSync(fd); }
+      } catch { continue; }
+      out.push({ project, file, ...parseMemoryNote(raw) });
+    }
+  }
+  return out;
+}
+/** Where a project's memory is, or null when it has none: `{dir, index, notes}`, `index` null when the
+ *  directory has no INDEX.md, `notes` the count of the notes (the index is not one). An alias finds it. */
+export function projectMemory(project) {
+  const set = projectSlugSet(project);
+  const found = memoryDirs(set)[0];
+  if (!found) return null;
+  const idx = path.join(found.dir, MEMORY_INDEX);
+  return { dir: found.dir, index: fs.existsSync(idx) ? idx : null, notes: memoryFiles(found.dir).length };
+}
+
 export function runContext(a) {
   const cwd = a && a.cwd;
   if (!cwd) throw new Error("cwd required — pass the CALLING agent's own absolute working directory (the hubd process's cwd is not reliable)");
@@ -4641,6 +4699,8 @@ export function runContext(a) {
     digest, digestSetAt, digestSetBy,
     // The rules this project's head accepted (runLaw): every role of it works by them.
     laws: projectLaws(ctx.project).map(l => l.rule),
+    // the team's notes on this project, when the hub directory keeps any (memory/<project>/)
+    ...(projectMemory(ctx.project) ? { memory: projectMemory(ctx.project) } : {}),
     digestAgeDays,
     ...(digestStale ? { digestStale } : {}),
     openTasks: runTaskList({ project: ctx.project, status: 'open' }).tasks,

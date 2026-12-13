@@ -6,6 +6,19 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **The hub hands out a project's memory notes: `hub recall` finds them and `hub_context` points at
+  them.** A team that keeps what it has learned about a project as notes in the hub folder, at
+  `memory/<project>/*.md` with an `INDEX.md` beside them, had to read them by path; neither recall
+  nor context knew they were there (a search for a rule written down as a note found the journal
+  and a task, never the note). Now `hub recall` indexes every `*.md` of a project's folder but
+  the index, as a hit of kind `memory`: the project is the folder's name, `where` the file, the
+  text the front matter's `description` and the body, and `--project` (new on the CLI, as it
+  already was on `hub_recall`) narrows to a project's notes as it narrows every other source. A
+  note has no date and is never stale by age, since it is a standing rule rather than an
+  observation. `hub_context` and `hub whereami` gain `memory: {dir, index, notes}` for a project
+  whose folder exists: the index's path (null if it has none) and the count of the notes. Nothing
+  is written, renamed or reordered, and a hub with no `memory/` folder answers exactly as before.
+
 - **A task that touches another project waits for that project: `hub task review`.** A task of one
   project, written from a paraphrase, touched a component another project already had; that
   project's head never saw it, and two weeks went on duplicate, then inverted, work. The hub now

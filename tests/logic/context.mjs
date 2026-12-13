@@ -523,4 +523,64 @@ ok((fs.readFileSync(path.join(SL, 'AGENTS.md'), 'utf8').match(/## Amendments/g) 
     'preset small: the answer budget is 8000 characters, and an explicit HUBD_MAX_OUTPUT_CHARS still wins');
 }
 
+// ── project memory: memory/<project>/*.md in the hub folder is read by recall and named by context ──
+{
+  const MH = mktmp();
+  core.setHubBase(MH); core.ensureHubDirs();
+  const wd = path.join(MH, 'work', 'alpha'); fs.mkdirSync(wd, { recursive: true });
+  fs.writeFileSync(path.join(wd, '.hubd'), 'alpha\n');
+  core.runCardSet({ project: 'alpha', digest: 'the alpha project', by: 'test' });
+  core.runCardSet({ project: 'beta', digest: 'the beta project', by: 'test' });
+  core.runReport({ project: 'alpha', by: 'dev-m', text: 'FACT: the vpnmesh status was read once, it showed nothing new' });
+  ok(!('memory' in core.runContext({ cwd: wd })) && recallLib.runRecall({ query: 'vpnmesh' }).hits.every(h => h.kind !== 'memory'),
+    'memory: a hub with no memory/ folder answers as before (no field, no hits)');
+
+  const md = (p) => path.join(MH, 'memory', p);
+  fs.mkdirSync(md('alpha'), { recursive: true }); fs.mkdirSync(md('beta'), { recursive: true });
+  fs.mkdirSync(md('alpha/nested'), { recursive: true });
+  fs.writeFileSync(md('alpha/INDEX.md'), '# Notes of alpha\n\n- [hands-off](hands-off-vpnmesh.md) indexword\n');
+  fs.writeFileSync(md('alpha/hands-off-vpnmesh.md'),
+    '---\nname: hands-off-vpnmesh\ndescription: "leave the vpnmesh alone: do not read it, do not touch it, do not suggest it"\nmetadata:\n  type: feedback\n---\n\nThe owner said so after a read-only status was run once.\n\n**Why.** It is personal.\n');
+  fs.writeFileSync(md('alpha/no-frontmatter.md'), 'A plain note about the gizmo rotation, no block at the top.\n');
+  fs.writeFileSync(md('alpha/notes.txt'), 'wobbleword in a file that is not a note\n');
+  fs.writeFileSync(md('alpha/nested/deep.md'), '---\ndescription: deepword\n---\nnot a note of the project: one level only\n');
+  fs.writeFileSync(md('beta/rule-one.md'), '---\nname: rule-one\ndescription: beta keeps the vpnmesh on a separate subnet\n---\n\nBody of beta.\n');
+  const old = new Date(Date.now() - 400 * 86400000);
+  for (const f of ['alpha/hands-off-vpnmesh.md', 'beta/rule-one.md']) fs.utimesSync(md(f), old, old);
+
+  const r = recallLib.runRecall({ query: 'vpnmesh' });
+  const mem = r.hits.filter(h => h.kind === 'memory');
+  ok(mem.length === 2 && mem.some(h => h.project === 'alpha') && mem.some(h => h.project === 'beta'), 'recall: the notes of every project are hits of kind memory');
+  const a = mem.find(h => h.project === 'alpha');
+  ok(a.where === md('alpha/hands-off-vpnmesh.md'), 'recall: where is the path of the note');
+  ok(a.text.startsWith('leave the vpnmesh alone') && a.text.includes('The owner said so'), 'recall: the text is the description, then the body, the quotes of the description dropped');
+  ok(a.asOf === null && a.ageDays === null && a.stale === false && !/older than/.test(r.hint || ''), 'recall: a note has no date and is not stale by age, though its file is 400 days old');
+  ok(r.hits.findIndex(h => h.kind === 'memory') < r.hits.findIndex(h => h.kind === 'journal'), 'recall: a note ranks above a journal line that carries the same words');
+  const rA = recallLib.runRecall({ query: 'vpnmesh', project: 'alpha' });
+  ok(rA.hits.filter(h => h.kind === 'memory').length === 1 && rA.hits.some(h => h.kind === 'journal'), 'recall: the project filter narrows the notes as it narrows the other sources');
+  ok(recallLib.runRecall({ query: 'vpnmesh', project: 'beta' }).hits.every(h => h.project === 'beta'), 'recall: and keeps only that project\'s notes');
+  ok(recallLib.runRecall({ query: 'vpnmesh', project: 'gamma' }).total === 0, 'recall: a project with no notes gives none');
+  ok(recallLib.runRecall({ query: 'indexword' }).total === 0, 'recall: INDEX.md is not a note');
+  ok(recallLib.runRecall({ query: 'wobbleword' }).total === 0 && recallLib.runRecall({ query: 'deepword' }).total === 0, 'recall: only *.md files of the project folder itself are read');
+  ok(recallLib.runRecall({ query: 'gizmo' }).hits[0].kind === 'memory' && recallLib.runRecall({ query: 'gizmo' }).hits[0].text.startsWith('A plain note'), 'recall: a note with no front matter is all body');
+  ok(recallLib.runRecall({ query: 'hands-off-vpnmesh' }).total === 0, 'recall: the file name is not text (the description and the body are)');
+
+  const c = core.runContext({ cwd: wd });
+  ok(c.memory && c.memory.index === md('alpha/INDEX.md') && c.memory.notes === 2 && c.memory.dir === md('alpha'), `context: memory names the index and counts the notes, the index not one of them (${JSON.stringify(c.memory)})`);
+  fs.rmSync(md('alpha/INDEX.md'));
+  ok(core.runContext({ cwd: wd }).memory.index === null && core.runContext({ cwd: wd }).memory.notes === 2, 'context: a folder with no INDEX.md says index null, and still counts');
+  const wd2 = path.join(MH, 'work', 'beta'); fs.mkdirSync(wd2, { recursive: true }); fs.writeFileSync(path.join(wd2, '.hubd'), 'beta\n');
+  fs.rmSync(md('beta'), { recursive: true });
+  ok(!('memory' in core.runContext({ cwd: wd2 })), 'context: a project with no memory folder has no memory field');
+
+  const env = { HUBD_DIR: MH, HUBD_TEAM_DIR: MH };
+  const cr = cli(['recall', 'vpnmesh', '--project', 'alpha'], { env });
+  ok(cr.code === 0 && /\[memory\] .*hands-off-vpnmesh\.md/.test(cr.out) && !/as of/.test(cr.out.split('\n').filter(l => /\[memory\]/.test(l)).join('')), 'CLI: hub recall --project shows the note, with no date');
+  const cw = cli(['whereami', wd], { env });
+  ok(cw.code === 0 && /memory:   2 note\(s\), \(no INDEX\.md\)|memory:   2 note\(s\) \(no INDEX\.md\)/.test(cw.out), `CLI: hub whereami says where the memory is (${(cw.out.match(/memory:.*/) || [''])[0].slice(0, 80)})`);
+  fs.writeFileSync(md('alpha/INDEX.md'), '# index\n');
+  ok(new RegExp('memory:   2 note\\(s\\), index ' + md('alpha/INDEX.md').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(cli(['whereami', wd], { env }).out), 'CLI: and the index path when there is one');
+  fs.rmSync(MH, { recursive: true, force: true });
+}
+
 done();

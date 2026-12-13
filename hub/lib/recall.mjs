@@ -2,7 +2,7 @@
 
 import {
   cardStamp, digestOf, escRe, isPlaceholder, journalTail, loadTasks, now, parseTs, projectCards, projectFilter,
-  sectionBody, sectionsConfig, slugify, reflectLocalEntries, cardLogEntries,
+  sectionBody, sectionsConfig, slugify, reflectLocalEntries, cardLogEntries, memoryNotes,
 } from './core.mjs';
 import { entryReflect, isExampleRule, isNoRule, splitReflect } from './reflect.mjs';
 
@@ -20,7 +20,7 @@ import { entryReflect, isExampleRule, isNoRule, splitReflect } from './reflect.m
  * And every hit carries its own date plus a staleness verdict, because the failure mode of recall
  * is not missing a fact — it is handing over a two-month-old fact with the same confidence as
  * this morning's. A stale hit says so, in the words a reader needs: it was true THEN, check it. */
-const RECALL_WEIGHT = { decision: 5, digest: 4, section: 3, rule: 3, task: 2, obstacle: 2, journal: 1 };
+const RECALL_WEIGHT = { decision: 5, digest: 4, memory: 4, section: 3, rule: 3, task: 2, obstacle: 2, journal: 1 };
 
 /* Words that carry no topic. "IMM not established attention overlap" returned eight hits and
  * none from the project the question was about: the first was scored on "not" and "overlap",
@@ -115,6 +115,10 @@ export function runRecall(a = {}) {
     if (rf && rf.rule && !isNoRule(rf.rule) && !isExampleRule(rf.rule)) push('rule', where + ' rule', e.project || null, rf.rule, e.ts);
     if (rf && rf.obstacle_fact) push('obstacle', `${where} obstacle${rf.obstacle ? ' ' + rf.obstacle : ''}`, e.project || null, rf.obstacle_fact, e.ts);
   }
+  /* The team's memory notes (memory/<project>/*.md, INDEX.md apart): a standing rule or a fact the
+   * team wrote down on purpose, so it ranks with a digest. It has no date of its own, and an age
+   * it does not have cannot make it stale: asOf is null, as for any undated hit. */
+  for (const n of memoryNotes(only)) push('memory', n.file, n.project, [n.description, n.body].filter(Boolean).join('\n'), null);
   for (const t of loadTasks().tasks) {
     push('task', `task #${t.id} (${t.status})`, t.project, t.text || '', t.done || t.created);
   }
