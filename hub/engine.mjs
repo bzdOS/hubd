@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import path from 'node:path';
 import {
   VERSION, tenantKey, runSync, runCardSet, runReport, runStatus, runGet, runSearch, runSectionAdd, runTaskAdd,
-  runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
+  runTaskList, runTaskUpdate, runTaskGet, runTaskReview, runCardLink, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
   setHubBase, ensureHubDirs, HUB, runResourceSet, runResourceList, runResourceGet, runGraph, ensureProtocol, harvestPrompt,
   runOnboarding, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
   envChecks, ackEnvNotices, capOutput, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
@@ -124,7 +124,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'plain-text substring, case-insensitive' } }, required: ['query'] } },
 
   { name: 'hub_task_add',
-    description: 'Add a task to the shared cross-project backlog. A wait goes in depends_on, not in the text: `warnings` says so when the text names an open task and depends_on is empty, and when a part depends on its epic (tag epic) instead of the epic on it.',
+    description: 'Add a task to the shared cross-project backlog. A task that touches another project\'s component (a resource part_of that project, or a depends_on tie and the other project named in the text) is held until that project\'s head has ruled: the reply says so, and hub_task_review is the verb. A wait goes in depends_on, not in the text: `warnings` says so when the text names an open task and depends_on is empty, and when a part depends on its epic (tag epic) instead of the epic on it.',
     inputSchema: { type: 'object', properties: {
       project: { type: 'string', description: 'the project slug, as hub_status lists it' },
       text: { type: 'string', description: 'what the task is, in a line or two' },
@@ -141,7 +141,7 @@ const TOOLS = [
     }, required: ['project', 'text', 'by'] } },
 
   { name: 'hub_task_get',
-    description: 'ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, once the hub holds sessions (hub sessions ingest), `cost`: the tokens its attempts spent, at list price, and the verdict on them. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.',
+    description: 'ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, when the task touches another project, `review`: who must rule, who has, what each said, and the exact command. Once the hub holds sessions (hub sessions ingest), also `cost`: the tokens its attempts spent, at list price, and the verdict on them. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.',
     inputSchema: { type: 'object', properties: {
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' },
     }, required: ['id'] } },
@@ -175,7 +175,7 @@ const TOOLS = [
     } } },
 
   { name: 'hub_task_update',
-    description: 'Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat.',
+    description: 'Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for cross-project review (the reply says whether the task is held, and hub_task_review is how its projects rule).',
     inputSchema: { type: 'object', properties: {
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' }, status: { type: 'string', enum: ['open', 'done'] }, why: { type: 'string', description: 'required with status=done: the ground for closing, what was checked and what it showed ("5 of 5 frames in showcase/, check_frames OK"). Kept on the task and in the journal.' },
       importance: { type: 'string', enum: ['high', 'med', 'normal'] },
@@ -189,6 +189,25 @@ const TOOLS = [
       resources: { type: 'array', items: { type: 'string' }, description: 'resource slugs this task touches' },
       accept: { type: 'string', description: 'one line, run with sh -c in the assignee\'s working folder on its node by hub sweep; exit 0 closes the task; "" clears it on the ground "accept: <command> → 0". The project\'s head or a fleet role only; a command that cannot fail (true, echo) is refused.' },
     }, required: ['id', 'by'] } },
+
+  { name: 'hub_task_review',
+    description: 'A project\'s ruling on a task the hub holds for cross-project review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.',
+    inputSchema: { type: 'object', properties: {
+      id: { type: ['integer', 'string'], description: 'the task id, as hub_task_get reports it' },
+      verdict: { type: 'string', enum: ['agree', 'object'] },
+      text: { type: 'string', description: 'required for both verdicts: what the analysis showed and what the ruling rests on, up to 2000 characters' },
+      worker: { type: 'string', description: 'the worker role of the ruling project whose analysis this rests on; required while the project has a live worker' },
+      project: { type: 'string', description: 'owner roles only: the project the ruling is for' },
+      by: { type: 'string', description: 'the head role of the project that rules' },
+    }, required: ['id', 'verdict', 'text', 'by'] } },
+
+  { name: 'hub_card_link',
+    description: 'Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project\'s own ties (the one the cross-project review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.',
+    inputSchema: { type: 'object', properties: {
+      project: { type: 'string', description: 'the project whose card gets the edge' },
+      link: { type: 'array', items: { type: 'string' }, description: '<rel>:<slug> entries, e.g. ["depends_on:ledger"]; one rel may name several slugs: "depends_on:a,b"' },
+      by: { type: 'string', description: 'who is writing' },
+    }, required: ['project', 'link', 'by'] } },
 
   { name: 'hub_audit',
     description: 'Compare what the hub DECLARES with what actually happened, and turn each disagreement into an incident somebody owns. Checks: a money bet whose gate date passed with no decision since · a project whose share of the journal contradicts the MODE its card declares · owner buttons nobody pressed · a card that stopped following its own journal · tasks with no project. Read-only by default; `apply` files one incident task per finding and writes ONE report. Every finding quotes the rule it enforces with the date that rule was written (HUB/rules.json -> laws), because an engine\'s opinion carries no weight and your own past decision does. Findings are keyed, so a weekly run never files the same incident twice. NOT a dashboard: the numbers it prints (attention share, close rates) are a thermometer and are never filed as violations.',
@@ -350,10 +369,10 @@ const TOOLS = [
     } } },
 
   { name: 'hub_resource_set',
-    description: 'Create or update a resource — an infrastructure/topology entity: host, vm, service, endpoint, or provider. Structured attributes (type, address, os, provider, status) and typed relationships go in fields, NOT prose. Use this instead of describing infra inside a card digest.',
+    description: 'Create or update a resource — an infrastructure/topology entity: host, vm, service, endpoint, provider, or a component (a crate, a protocol, a CLI shared across projects; edges {"part_of":["<project>"]} make a task that names it reviewed by that project). Structured attributes (type, address, os, provider, status) and typed relationships go in fields, NOT prose. Use this instead of describing infra inside a card digest.',
     inputSchema: { type: 'object', properties: {
       slug: { type: 'string', description: 'resource id, e.g. "vm1" or "board.example.com"' },
-      type: { type: 'string', description: 'host | vm | service | endpoint | provider | ... (open vocabulary)' },
+      type: { type: 'string', description: 'host | vm | service | endpoint | provider | role | component | ... (open vocabulary)' },
       address: { type: 'string', description: 'ip / hostname / url, optional' },
       os: { type: 'string' },
       provider: { type: 'string', description: 'libvirt | cloudflare | bare-metal | ...' },
@@ -471,7 +490,7 @@ const OUTPUT_PLANS = {
   hub_get:        [['card', VIEW.card], ['journal', VIEW.journal, { keep: 'tail', textMax: VIEW.journalText }], ['claims', 20]],
   hub_whatsnew:   [['entries', VIEW.entries, { textMax: VIEW.journalText }]],
   hub_search:     [['hits', 40]],
-  hub_inbox:      [['blocked', 25], ['staleClaims', 25], ['overdue', 25], ['unassigned', 25], ['addressed', 25]],
+  hub_inbox:      [['blocked', 25], ['staleClaims', 25], ['overdue', 25], ['unassigned', 25], ['awaitingReview', 25], ['addressed', 25]],
   hub_kanban:     [['inbox', 30], ['mail', 20], ['doneToday', 30], ['queued', 60], ['inProgress', 60]],
   hub_task_list:  [['tasks', VIEW.tasks, { textMax: VIEW.taskText, drop: ['_origin'], dropEmpty: true }]],
   // The standing digest summarises every attempt; the attempts themselves are the newest ones.
@@ -523,7 +542,7 @@ const DISPATCH = {
       ...(t.assignee ? { assignee: t.assignee } : {}), ...(t.deadline ? { deadline: t.deadline } : {}), ...(t.accept ? { accept: t.accept } : {}),
       textPreview: String(t.text || '').slice(0, 80) + (String(t.text || '').length > 80 ? '…' : '') };
   },
-  hub_task_list: runTaskList, hub_task_update: runTaskUpdate,
+  hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_review: runTaskReview, hub_card_link: runCardLink,
   // cost: only once the hub holds sessions; a ledger it cannot read never costs the task itself
   hub_attempt: runAttemptAdd,
   hub_task_get: (a) => {

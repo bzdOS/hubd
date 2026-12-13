@@ -6,6 +6,46 @@ a version here never migrates or deletes data.
 
 ## 0.9.92 — unreleased (on the main line)
 
+- **A task that touches another project waits for that project: `hub task review`.** A task of one
+  project, written from a paraphrase, touched a component another project already had; that
+  project's head never saw it, and two weeks went on duplicate, then inverted, work. The hub now
+  reads the adjacency itself, never from a declaration: a task is adjacent to another project when
+  one of its `--resource` cards is `part_of` it (any resource type), or when the two projects are
+  tied by a `depends_on` edge and the task's text names the other project, or a resource that is
+  part of it, as a whole word. Such a task is held: it cannot be started (`hub claim --task`) or
+  closed, by anyone short of an owner role (a fleet role included), until the head of every project
+  involved has ruled `agree` with `hub task review <id> agree|object "<text>" --worker <role> --by
+  <head>` (`hub_task_review`). The text is the head's reasons and `--worker` the worker of its own
+  project whose analysis of its own code it rests on; a project with no live worker is ruled on by
+  its head alone and the record says so. `object` keeps the hold and the author sees it in `hub
+  task get`. A fleet-rank role cannot rule in place of a head; a task an owner role wrote gets the
+  record and is not held. Changing the text or the resources clears the rulings (kept in the
+  history, each bound to a hash of what it ruled on). The rulings are task events, signed like the
+  other privileged ones, and survive a rebuilt cache and a mesh merge. The refusal, `hub task get`,
+  `hub inbox`, `hub plan` and `hub agenda` name who must still rule and the exact command, and a held task is
+  never listed as ready work. `hub sense <head> events` raises an event for each task waiting on
+  that head's project; after `reviewCritS` (6 hours) it is critical and goes to the fleet, an
+  objection is an event for the author's side, and two heads that disagree for as long go to the
+  owner as a fork. `hub lint` flags a held task whose other project has no live head
+  (`review-no-head`) and a task that now reads as adjacent but was never reviewed
+  (`review-unrecorded`; `hub task update <id> --resource ...` reads it again). A hub with no role
+  cards holds nothing, as before.
+- **`hub card link <project> <rel>:<slug> --by <you>` writes an edge on a project card.** `hub
+  resource set --link` only wrote resource cards, while the graph reads the frontmatter of project
+  cards too, and most have none. The verb makes the block when the card has none, adds the targets
+  to what the relation already lists, leaves the rest of the card byte for byte, and refuses a
+  target that is neither a project nor a resource card (`hub_card_link` over MCP). `hub task update
+  --resource <slug[,slug]>` replaces a task's resources. `component` joins the resource types in
+  the help and the manual (a crate, a protocol, a CLI that several projects use); the type was
+  never checked against a list, and the review reads a `part_of` edge on a card of any type.
+- **The suites no longer take a shell's live hub for their own.** A shell that exports a hub's
+  directory (`HUBD_TEAM_DIR`, `PROJECT_HUB_DIR`) made the logic suites and the shell tests write
+  into that hub: a test run left tasks and journal lines in a hub that mesh-syncs. The harness now
+  drops every `HUBD_*` variable but the `HUBD_TEST_*` ones, and the shell tests unset them. Four
+  more causes of red went with it: a test that passed `--by` to `hub report` (which takes `--agent`),
+  the reference generator counting `/root` as a leak, `test_mesh_sync.sh` committing with no git
+  identity, and its "carrier refuses push" case relying on `chmod`, which root ignores (a
+  `pre-receive` hook now).
 - **A role switched off takes nothing more: `hub role off <role> --heir <role> --why "<word>"`.**
   A session the owner switched off went on being assigned tasks and sent queue blocks, and an
   accepted merge sat unread in its queue while the base stayed red. The verb marks the role card

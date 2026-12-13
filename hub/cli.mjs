@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   HUB, PROJ, JOURNAL_NODE, VERSION, now, parseTs, slugify, sh, cardPath, digestOf, requireAuthor, runSync,
   runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES,
-  runTaskRetag, TASK_CATS, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
+  runTaskRetag, TASK_CATS, runTaskReview, runCardLink, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
   CONFLICT_RE, runHeartbeat, runPresence, ownerWaiting, runWhereAmI, HUB_GITIGNORE, ensureLocalIgnores,
@@ -130,7 +130,7 @@ declareFlags(
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--omp', '--claude', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment',
-  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk',
+  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker',
 );
 
 function getFlag(name) {
@@ -471,7 +471,8 @@ command('inbox', () => {
   const P = (title, rows, fmt) => { if (rows.length) { console.log(`\n## ${title} (${rows.length})`); for (const x of rows) console.log('  ' + fmt(x)); } };
   P('BLOCKED', r.blocked, x => `${x.ts} [${x.project}/${x.agent}] ${x.text}`);
   P('OVERDUE', r.overdue, x => `#${x.id} [${x.project}] due ${x.deadline}${x.assignee ? ' @' + x.assignee : ''} — ${x.text}`);
-  P('UNASSIGNED', r.unassigned, x => `#${x.id} [${x.project}] ${x.importance || ''} — ${x.text}`);
+  P('UNASSIGNED', r.unassigned, x => `#${x.id} [${x.project}] ${x.importance || ''}${x.awaitingReview ? ' ⏸review' : ''} — ${x.text}`);
+  P('AWAITING CROSS-PROJECT REVIEW', r.awaitingReview || [], x => `#${x.id} [${x.project}] waiting for ${x.waiting.join(', ')} — ${x.text}   (hub task get ${x.id})`);
   P('STALE CLAIMS', r.staleClaims, x => `${x.project}/${x.area} @${x.agent} since ${x.since} (ttl ${x.ttlMin}m, expired)`);
   done(0);
 });
@@ -480,9 +481,10 @@ command(['plan', 'trajectory'], () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
   const r = runTrajectory({ project: proj });
   const label = (id) => { const t = r.ready.concat(r.blocked).find(x => String(x.id) === String(id)); return `#${id}${t ? ' ' + (t.text || '').slice(0, 40) : ''}`; };
-  console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
+  console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
   if (r.held && r.held.length) console.log('  HELD by the owner (not ready): ' + r.held.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
+  if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING CROSS-PROJECT REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
   console.log(`\nREADY NOW (${r.ready.length}):`);
   for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
   if (r.goal) console.log(r.goal.done ? `\nGOAL #${r.goal.id}: done` : `\nGOAL #${r.goal.id}: ${r.goal.open} open on the way` +
@@ -818,7 +820,8 @@ command('task', () => {
       const ass = t.assignee ? ` @${t.assignee}` : '';
       const mark = t.importance === 'high' ? '!' : t.importance === 'med' ? '~' : ' ';
       const res = (t.resources && t.resources.length) ? ' ' + t.resources.map(r => '⛬' + r).join(' ') : '';
-      console.log(`${mark} #${t.id} [${t.project}]${dl}${ass}${res} ${t.text}`);
+      const hold = t.review && t.review.held ? ' ⏸review' : '';   // held for cross-project review: not ready work
+      console.log(`${mark} #${t.id} [${t.project}]${dl}${ass}${res}${hold} ${t.text}`);
     }
     console.log(`(${data.count} tasks)`);
   } else if (sub === 'get') {
@@ -831,6 +834,7 @@ command('task', () => {
     console.log(t.text);
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
     if ((t.resources || []).length) console.log('resources: ' + t.resources.map(x => '⛬' + x).join(' '));
+    if (r.review) printReview(r.review);
     if (t.note) console.log('note: ' + t.note);
     console.log(`created ${t.created || '?'} by ${t.by || '?'}${t.done ? ' · closed ' + t.done : ''}`);
     if (t.done && t.why) console.log(`why closed: ${t.why}`);
@@ -848,20 +852,34 @@ command('task', () => {
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
-    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
+    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--resource <slug[,slug]>] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--resource', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
     const needs = str('--needs');
     const patch = { assignee: str('--assignee'), importance: str('-i'), deadline: str('-d'), text: str('--text'), status: str('--status'),
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
-      accept: str('--accept') };
+      accept: str('--accept'),
+      // the whole set of resources the task touches, replaced: a text or resource change is read again for cross-project review
+      resources: args.includes('--resource') ? getFlags('--resource') : undefined };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
     let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), ...(args.includes('--force') ? { force: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     const t = r.task || {};
     console.log(`Task #${id} updated` + (patch.assignee != null ? ` → @${t.assignee || patch.assignee}` : ''));
     for (const w of r.warnings || []) console.log('  warning: ' + w);
+  } else if (sub === 'review') {
+    const RU = 'Usage: hub task review <id> agree|object "<what the analysis of your own code showed>" [--worker <a worker of your project>] [--project <slug>, an owner role only] --by <the head of your project>';
+    let pos; try { pos = positionals(2, { values: ['--worker', '--project', '-p', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + RU); }
+    const [id, verdict, ...rest] = pos;
+    if (!id || !verdict) die(RU);
+    if (rest.length > 1) die(`unexpected extra argument ${JSON.stringify(rest[1].slice(0, 40))} — quote the whole text as one argument\n${RU}`);
+    const wk = getFlag('--worker'), pj = getFlag('--project') || getFlag('-p');
+    let r; try { r = runTaskReview({ id, verdict, text: rest[0], worker: typeof wk === 'string' ? wk : undefined, project: typeof pj === 'string' ? pj : undefined, by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    console.log(`Task #${r.id}: ${r.project} ${r.verdict}${r.worker ? ` (analysis by ${r.worker})` : ''}` + (r.held ? ` — still held, waiting for ${r.waiting.join(', ')}` : ' — released: every project it touches has agreed'));
+    if (r.note) console.log('  note: ' + r.note);
+    if (r.verdict === 'object') console.log('  the hold stays; the author sees the objection in hub task get, and amends the task, or the head rules agree after talking it through');
   } else if (sub === 'retag') {
     const apply = args.includes('--apply');
     const r = runTaskRetag({ apply, by: apply ? authorOrDie('--by') : undefined });
@@ -871,10 +889,26 @@ command('task', () => {
       ? `Moved ${r.moved}/${r.count} off-enum categories into tags${r.failed.length ? ' (failed: #' + r.failed.join(' #') + ')' : ''}`
       : `${r.count} task(s) carry an off-enum cat. Re-run with --apply --by <you> to move them into tags (append-only, nothing is rewritten).`);
   } else {
-    die('task subcommands: add, get, update, done, list, retag');
+    die('task subcommands: add, get, update, done, list, review, retag');
   }
   done(0);
 });
+
+/* A task's cross-project review as `hub task get` prints it: who ruled, who still must, and with what command. */
+function printReview(rv) {
+  console.log(rv.exempt ? 'review: ' + rv.note
+    : rv.held ? `review: HELD — not startable or closable until every project below has agreed (since ${rv.since || '?'})`
+    : 'review: released — every project it touches has agreed');
+  for (const p of rv.projects) {
+    const touch = (p.touches || []).length ? `  touches ${p.touches.join('; ')}` : '';
+    const who = p.status === 'pending' ? `waiting for ${p.heads.length ? 'head ' + p.heads.join(' or ') : 'a head (none live)'}`
+      : `${p.by}${p.worker ? ' on the analysis of ' + p.worker : p.workerless ? ' (no live worker there)' : ''}${p.owner ? ' (owner role)' : ''}, ${p.at}`;
+    console.log(`  ${p.project}: ${p.status.toUpperCase()} — ${who}${touch}`);
+    if (p.text) console.log('    ' + p.text.replace(/\n/g, '\n    '));
+    if (p.command) console.log('    -> ' + p.command);
+  }
+  for (const v of rv.stale || []) console.log(`  earlier ruling, no longer counts (${v.note}): ${v.project} ${v.verdict} by ${v.by}, ${v.at}: ${v.text}`);
+}
 
 /* A task's thread as `hub task get` prints it: where it stands, then every attempt in order. */
 function printThread(r) {
@@ -1253,6 +1287,21 @@ command('card', () => args[1] === 'resolve', () => {
 
 /* card show: a card read back, so a script reads a section through hubd rather than cutting it out
  * of the file. One section prints its body alone and exits 1 when the card does not hold it. */
+/* `hub card link <project> <rel>:<slug> [<rel>:<slug> ...] --by <you>` — a typed edge on a project card
+ * (depends_on:<project> is what the cross-project review reads); the rest of the card is left as it was. */
+command('card', () => args[1] === 'link', () => {
+  const LU = 'Usage: hub card link <project> <rel>:<slug>[,<slug>] [<rel>:<slug> ...] --by <you> [--json]   (e.g. hub card link relay depends_on:ledger --by <you>)';
+  let pos; try { pos = positionals(2, { values: ['--link', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + LU); }
+  const [project, ...links] = pos;
+  if (!project) die(LU);
+  const more = getFlags('--link');
+  let r; try { r = runCardLink({ project, link: [...links, ...more], by: authorOrDie('--by') }); } catch (e) { die(e.message + '\n' + LU); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  console.log(r.unchanged ? `${r.project}: already linked, nothing changed`
+    : `${r.project}: linked ${r.added.map(x => `${x.rel} → ${x.to}`).join(', ')}  (${r.card})`);
+  done(0);
+});
+
 command('card', () => args[1] === 'show', () => {
   let pos;
   try { pos = positionals(2, { values: ['--section'], booleans: ['--json'] }); } catch (e) { die(e.message); }
@@ -2574,16 +2623,20 @@ const HELP = [
   ['decide "<what>" --why "<why>" -p <proj>', 'append a decision to ## Decisions'],
   ['next "<the one next action>" -p <proj>', 'set ## Next step'],
   ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>', 'a new task; --accept: the check that closes it (hub sweep)'],
-  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)'],
+  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)',
+    'new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting'],
+  ['task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>', 'a head rules for its project on a task that touches it',
+    'a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense <head> events says who is waited for'],
   ['sweep [--force] [--dry] [--json]', "run the open tasks' accept commands here; exit 0 closes the task"],
   ['task done <id> --why "<ground>" [--force] --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],
-  ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts'],
+  ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts'],
   ['attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]', 'record what you tried on a task and what came of it'],
   ['task retag [--apply --by <you>]', 'move categories off the fixed list into tags (dry run without --apply)'],
   ['card <slug> -m "<digest>"', 'set a project card without a folder'],
   ['card <slug> --replace "<old>" --with "<new>" [--append-line "<line>"]', 'fix lines of a card, leave the rest byte-for-byte'],
   ['card show <slug> [--section <heading|key>] [--json]', 'read a card back: whole, its sections as data, or one section\'s body (exit 1 when the card does not hold it)'],
+  ['card link <project> <rel>:<slug>[,<slug>] ... --by <you>', 'a typed edge on a project card (depends_on:<project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused'],
   ['card resolve [slug...]', 'union the list hunks of a conflicted card, name the rest'],
   ['card merge-driver [--remove]', 'on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time'],
   ['cards compact [--apply --by <you>]', 'move the overflow of over-long card sections into projects/history/ (dry run without --apply)'],
@@ -2595,8 +2648,9 @@ const HELP = [
   ['key init|show <role> [--force]', 'a role\'s signing key on this machine; show prints what its role card needs'],
   ['freeze "<why>" --by <you>', 'stop mesh-sync on THIS node before operating on the hub dir'],
   ['unfreeze', 'let it sync again'],
-  ['resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]', 'a resource card'],
-  ['resource list [--type <t>]', 'infra/topology cards (hosts, vms, services, roles, ...)'],
+  ['resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role|component] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]', 'a resource card',
+    'component: a crate, a protocol, a CLI shared across projects; --link part_of:<project> ties it to the project that owns it, and a task touching it is reviewed by that project'],
+  ['resource list [--type <t>]', 'infra/topology cards (hosts, vms, services, roles, components, ...)'],
   ['role off <role> --heir <role> --why "<the owner\'s word>" [--keep <id,...>] --by <you>', 'switch a role off: its open tasks go to the heir, and nothing more may be addressed to it'],
   ['role on <role> --by <you>', 'switch it back on (its tasks stay with the heir)'],
   ['resource get <slug>', 'one resource + its in/out relationships'],

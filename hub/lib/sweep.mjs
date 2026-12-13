@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, acceptMuteTail, SWEEP_CLOSE, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
+import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, acceptMuteTail, SWEEP_CLOSE, isReviewHeld, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
 
 export const SWEEP_MIN_S = 600;
 export const ACCEPT_TIMEOUT_S = 60;
@@ -43,6 +43,8 @@ export function runSweep({ force = false, dry = false, nowMs = Date.now(), timeo
   for (const t of loadTasks().tasks.filter(x => x.status === 'open' && x.accept)) {
     const role = t.assignee ? reg.get(t.assignee) : null;
     const cwd = role && role.attrs && role.attrs.cwd;
+    // a task the projects it touches have not all ruled on is not closed by a check passing
+    if (isReviewHeld(t)) { out.skipped.push({ id: t.id, why: 'held for cross-project review: the heads of the projects it touches have not all ruled' }); continue; }
     if (!t.assignee) { out.skipped.push({ id: t.id, why: 'no assignee: no working folder to run it in' }); continue; }
     if (!role || !cwd) { out.skipped.push({ id: t.id, why: `${t.assignee} is no role with a cwd on record` }); continue; }
     if (!here(role)) { out.skipped.push({ id: t.id, why: `${t.assignee} runs on ${nodesOf(role).join(', ')}` }); continue; }

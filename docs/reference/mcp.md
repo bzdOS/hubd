@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 45 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 47 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -16,10 +16,10 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 
 | Group | Tools |
 | --- | --- |
-| Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
+| Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_card_link](#hub_card_link) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
 | Reports and laws | [hub_report](#hub_report) · [hub_reflect](#hub_reflect) · [hub_law](#hub_law) |
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
-| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
+| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
 | Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
@@ -107,6 +107,16 @@ Create or update a project card from just a name and a digest — no folder need
 | `appendLine` | string |  | patch: one line to add at the end of the current digest |
 | `by` | string | yes | the function you are performing, e.g. "dev-hubd". NOT which model you are — that is read from the transcript, and many sessions share a model. NOT a queue role either: a role is a mailbox (see hub_queue_wait), this is who is at it. |
 | `verbose` | boolean |  | return the card path, the patches applied and the new digest; by default the reply is {ok, project, section, bytes} (plus patched: &lt;count> and rotated when they happened) — you just wrote the text, it is not echoed back |
+
+### hub_card_link
+
+Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project's own ties (the one the cross-project review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `project` | string | yes | the project whose card gets the edge |
+| `link` | string[] | yes | &lt;rel>:&lt;slug> entries, e.g. ["depends_on:ledger"]; one rel may name several slugs: "depends_on:a,b" |
+| `by` | string | yes | who is writing |
 
 ### hub_section_add
 
@@ -237,7 +247,7 @@ What needs a DECISION right now, distilled from hubd data (not a time window lik
 
 ### hub_task_add
 
-Add a task to the shared cross-project backlog. A wait goes in depends_on, not in the text: `warnings` says so when the text names an open task and depends_on is empty, and when a part depends on its epic (tag epic) instead of the epic on it.
+Add a task to the shared cross-project backlog. A task that touches another project's component (a resource part_of that project, or a depends_on tie and the other project named in the text) is held until that project's head has ruled: the reply says so, and hub_task_review is the verb. A wait goes in depends_on, not in the text: `warnings` says so when the text names an open task and depends_on is empty, and when a part depends on its epic (tag epic) instead of the epic on it.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -256,7 +266,7 @@ Add a task to the shared cross-project backlog. A wait goes in depends_on, not i
 
 ### hub_task_get
 
-ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, once the hub holds sessions (hub sessions ingest), `cost`: the tokens its attempts spent, at list price, and the verdict on them. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.
+ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, when the task touches another project, `review`: who must rule, who has, what each said, and the exact command. Once the hub holds sessions (hub sessions ingest), also `cost`: the tokens its attempts spent, at list price, and the verdict on them. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -299,7 +309,7 @@ List backlog tasks. Filter by project and/or status; page with limit/offset. `to
 
 ### hub_task_update
 
-Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat.
+Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for cross-project review (the reply says whether the task is held, and hub_task_review is how its projects rule).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -318,6 +328,19 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `depends_on` | (integer or string)[] |  | task ids this task waits on |
 | `resources` | string[] |  | resource slugs this task touches |
 | `accept` | string |  | one line, run with sh -c in the assignee's working folder on its node by hub sweep; exit 0 closes the task; "" clears it on the ground "accept: &lt;command> → 0". The project's head or a fleet role only; a command that cannot fail (true, echo) is refused. |
+
+### hub_task_review
+
+A project's ruling on a task the hub holds for cross-project review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer or string | yes | the task id, as hub_task_get reports it |
+| `verdict` | one of `agree`, `object` | yes |  |
+| `text` | string | yes | required for both verdicts: what the analysis showed and what the ruling rests on, up to 2000 characters |
+| `worker` | string |  | the worker role of the ruling project whose analysis this rests on; required while the project has a live worker |
+| `project` | string |  | owner roles only: the project the ruling is for |
+| `by` | string | yes | the head role of the project that rules |
 
 ### hub_next
 
@@ -490,12 +513,12 @@ Pass a queue block on to the role it is really for, WHOLE: its body byte for byt
 
 ### hub_resource_set
 
-Create or update a resource — an infrastructure/topology entity: host, vm, service, endpoint, or provider. Structured attributes (type, address, os, provider, status) and typed relationships go in fields, NOT prose. Use this instead of describing infra inside a card digest.
+Create or update a resource — an infrastructure/topology entity: host, vm, service, endpoint, provider, or a component (a crate, a protocol, a CLI shared across projects; edges {"part_of":["&lt;project>"]} make a task that names it reviewed by that project). Structured attributes (type, address, os, provider, status) and typed relationships go in fields, NOT prose. Use this instead of describing infra inside a card digest.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `slug` | string | yes | resource id, e.g. "vm1" or "board.example.com" |
-| `type` | string |  | host \| vm \| service \| endpoint \| provider \| ... (open vocabulary) |
+| `type` | string |  | host \| vm \| service \| endpoint \| provider \| role \| component \| ... (open vocabulary) |
 | `address` | string |  | ip / hostname / url, optional |
 | `os` | string |  |  |
 | `provider` | string |  | libvirt \| cloudflare \| bare-metal \| ... |

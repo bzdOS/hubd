@@ -376,9 +376,10 @@ card's first 4000 chars and the newest 5 journal entries (text cut to 240 chars)
 
 ## Resources & the relationship graph
 
-Infra is a card too, at `resources/<slug>.md` — host, vm, service, endpoint, provider —
-with structured frontmatter (type/address/os/status) and typed `[[wikilink]]` edges
-(`runs_on` / `depends_on` / `deploys_to` / `exposes` / `part_of`). `hub resource set`,
+Infra is a card too, at `resources/<slug>.md` — host, vm, service, endpoint, provider, or a
+`component` (a crate, a protocol, a CLI that several projects use) — with structured frontmatter
+(type/address/os/status; the type is an open word, nothing checks it against a list) and typed
+`[[wikilink]]` edges (`runs_on` / `depends_on` / `deploys_to` / `exposes` / `part_of`). `hub resource set`,
 `hub resource list`, `hub resource get`, `hub graph`. Link a task to what it touches:
 `hub task add "<text>" -p <proj> --resource <slug>`. Any other one-line attribute goes in with
 `--attr key=value` (`attrs` over MCP); an empty value removes it.
@@ -398,6 +399,33 @@ workers and repo), `hub lint` (open work on a name that is no role; a head with 
 patterns; one role alive on two nodes — two readers of one queue, each carrying out every order),
 `hub gc` (queues of names that are no live role). With no role cards, each of them says it judged
 nothing by name.
+
+### A task that touches another project is reviewed by it first
+
+A component says which project it belongs to with a `part_of` edge, and a project says what it
+builds on with a `depends_on` edge on its own card: `hub card link <project> depends_on:<other>
+--by <you>` writes it (creates the frontmatter block when the card has none, adds to what the
+relation already lists, leaves the rest of the card alone, refuses a slug that is no card).
+
+The hub reads adjacency from those two, nobody declares it. A task of project A touches project B
+when one of its `--resource` cards is part of B, or when A depends on B (or B on A) and the task's
+text names B, or a resource that is part of B, as a whole word. The hub then HOLDS the task: it
+cannot be started (`hub claim --task`) or closed, by anyone short of an owner role, until the head
+of every project involved has agreed. The refusal, `hub task get`, `hub inbox` and the sensor say
+who must still rule and give the exact command. A head does not rule on a guess: it has one of its
+own workers read its own code for what already exists, and rules on that.
+
+    hub task review <id> agree|object "<what the analysis showed: what exists, where, whether the task
+      duplicates or contradicts it>" --worker <the worker that analysed> --by <head>
+
+`object` keeps the hold and the author sees it in `hub task get`; the head rules again when it has
+talked it through. A project with no live worker is ruled on by its head alone, and the record says
+so. A fleet-rank role does not rule in place of a head. Changing the text or the resources of the
+task clears the rulings (they stay in the history) and the round starts again. A task written by an
+owner role gets the record and is not held. A hub with no role cards holds nothing, as before.
+`hub sense <head> events` shows a head every task waiting for its project; after a few hours
+(`sense.json`, `reviewCritS`) the wait is critical and goes to the fleet, and two heads that
+disagree for as long go to the owner as a fork.
 
 ## Queues — addressed work
 

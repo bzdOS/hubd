@@ -39,11 +39,13 @@ export function createRoleKey(role, { force = false } = {}) {
 }
 
 /* What is privileged in a task event (docs/signatures.md): an accept set, a status changed, a
- * text replaced; a task added with an accept. */
+ * text replaced; a task added with an accept; a verdict in a cross-project review (it releases a
+ * hold, so who gave it must be checkable). */
 export function privilegedTaskEvent(evt) {
   if (!evt) return false;
   if (evt.ev === 'set') return !!evt.patch && ['accept', 'status', 'text'].some(k => k in evt.patch);
   if (evt.ev === 'add') return !!(evt.t && evt.t.accept);
+  if (evt.ev === 'review') return !!(evt.r && evt.r.kind === 'verdict');
   return false;
 }
 

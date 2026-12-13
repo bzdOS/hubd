@@ -54,9 +54,10 @@ without conflict; a project or resource card, which any node may edit, merges by
 | **claim** | A soft lock on a path glob or a task, with a time to live. It informs; it never forbids. | `hub claim`, `hub_claim` |
 | **queue** | A role's inbox: messages addressed to it, each a block with an id (`pine-17`). An agent waits on it without polling. | `queues/<role>.<node>.queue.md` |
 | **read mark** | How far a role's reader got in each queue file, published so every node counts the same backlog. | `queues/read/<role>.<node>.json` |
-| **resource** | A card for something that is not a project: a host, a vm, a service, an endpoint, a provider, a role. Typed `[[wikilink]]` edges between them. | `resources/<slug>.md` |
+| **resource** | A card for something that is not a project: a host, a vm, a service, an endpoint, a provider, a component (a crate, a protocol, a CLI shared by projects), a role. Typed `[[wikilink]]` edges between them. | `resources/<slug>.md` |
 | **role** | A resource of type `role`: its rank, its project, its head. | `resources/atlas-dev.md` |
 | **rank** | `worker` does the work; `head` runs a project's workers and rules on their work; `fleet` stands above the heads. | the role card |
+| **review hold** | A task that touches another project (a resource part of it, or its name in the text of a project that depends on it) cannot be started or closed until the heads of every project involved have agreed, each on its own worker's analysis. Read by the hub, never declared. | `hub task review <id> agree\|object "..." --worker <w> --by <head>` |
 | **owner** | A person whose decisions the agents wait for. Their queue messages and the tasks assigned to them are the owner's **buttons**. | `owner-roles.json` |
 | **track** | A project with a head on record. The board shows each track: its roles, what is in work, blocked, closed. | |
 | **verdict** | A head's journal entry that names a task and holds a verdict word (`ACCEPT`, `REJECT`). `hub stats` reads it as the outcome of an attempt. | the journal; `VERDICT:` in a report |

@@ -25,6 +25,7 @@ Only privileged events. Everyday writes (a report, a note, a queue message) stay
 | a task's `accept` set or changed | it decides what closes the task unattended |
 | a task closed, or its status changed, by anyone but its assignee | the close guard's exceptions |
 | another author's task text replaced | authorship |
+| a cross-project review verdict (`hub task review`) | it decides when a held task may start and close |
 | a law added, changed or retired | it binds every role of a project |
 | a role card's status or keys changed | it changes who can sign |
 | an owner approval | below |

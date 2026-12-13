@@ -40,7 +40,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import {
   HUB, JOURNAL_NODE, now, parseTs, slugify, loadTasks, journalSinceMs, reflectLocalEntries, headConf, runPresence,
-  runReport, atomicWrite, withLock, parseVerdict, shareMode, readJson, nobodysWork, claimedTaskIds,
+  runReport, atomicWrite, withLock, parseVerdict, shareMode, readJson, nobodysWork, claimedTaskIds, reviewSensorInput,
 } from './core.mjs';
 import { queueSend, recentBlocks, resolveQueueRoot } from './queue.mjs';
 import { splitReflect } from './reflect.mjs';
@@ -58,6 +58,7 @@ export const SENSE_DEFAULTS = {
   budgetPerH: 4,        // non-critical wakes per hour; critical ones always go
   nobodyMin: 60,        // an open high task of the head's project with no assignee this long: the head is told
   nobodyRepeatS: 21600, // ...and reminded no more often than this; it is the head's to assign, never escalated
+  reviewCritS: 21600,   // a cross-project review waiting on this head this long (seconds): critical, and told to the fleet
   idleWaitMin: 15,      // waiting this long (sensor clock, across loop restarts): idle
   idleCritMin: 30,      // ...and this long: critical, the budget does not hold it back
   quietJournal: [],     // regexes: a worker's journal line matching one is "still waiting", not a report
@@ -189,7 +190,7 @@ export function workerState(p, nowS, cfg = SENSE_DEFAULTS) {
  * The events for one sensor pass. Pure over its inputs; mutates `st`.
  * @returns {{ev: Array<[string, boolean, string]>, esc: string[]}}  events (key, critical, text), escalations
  */
-export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, checker, queued = {}, cfg = SENSE_DEFAULTS, decided = new Set(), claimed = new Set(), dupes = {}) {
+export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, checker, queued = {}, cfg = SENSE_DEFAULTS, decided = new Set(), claimed = new Set(), dupes = {}, reviews = { waits: [], objections: [], forks: [] }) {
   const ev = [], esc = [];
   const pend = st.pending || (st.pending = {});
   const live = new Set();
@@ -288,6 +289,68 @@ export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, check
     const nb = nobodysWork(tasks, { nowMs: nowS * 1000, unownedMin: cfg.nobodyMin ?? SENSE_DEFAULTS.nobodyMin, project: new Set([slugify(conf.project)]), claimed });
     for (const t of nb.unowned) quiet(`nobody:${t.id}`, `NOBODY HOLDS: #${t.id} (high, no assignee for ${t.ageHours} h): ${t.text}. Give it to a worker, or hold it.`);
     for (const t of nb.deadlocks) quiet(`deadlock:${t.id}`, `DEADLOCK: #${t.id}${t.assignee ? ' @' + t.assignee : ''} ${t.why}. Give the task it waits on to someone, or cut the link.`);
+  }
+
+  /* Cross-project review (see reviewSensorInput in core.mjs): a task of this project that touches
+   * another, or of another that touches this one, waits for THIS project's head to rule, and no
+   * work starts on it until the heads of every project involved have. The head is told what the
+   * task asks and which of this project's components it touches, and is told to have a worker
+   * analyse this project's own code first. Past reviewCritS it is critical and goes to the fleet:
+   * a task held on a head that does not answer is held for good. */
+  if (conf.project && reviews) {
+    const critS = cfg.reviewCritS ?? SENSE_DEFAULTS.reviewCritS;
+    const P = slugify(conf.project);
+    const hours = (s) => Math.max(1, Math.floor(s / 3600));
+    const order = (id) => conf.workers.length
+      ? `Give ${conf.workers[0]} an analysis order against ${P}'s own code: what exists there, in which file and lines, whether the task duplicates or contradicts it, the options. Then rule: hub task review ${id} agree|object "<what the analysis showed>" --worker ${conf.workers[0]} --by ${conf.head}`
+      : `${P} has no live worker: analyse its own code yourself (what exists, file and lines, whether the task duplicates or contradicts it, the options), then rule alone: hub task review ${id} agree|object "<what you found>" --by ${conf.head}`;
+    for (const w of reviews.waits || []) {
+      const key = `review:${w.id}:${w.hash}`;
+      live.add(key);
+      const own = slugify(w.taskProject) === P;
+      const others = Object.keys(w.touches || {});
+      const touched = own
+        ? `it touches ${others.map(b => `${b} (${(w.touches[b] || []).join('; ')})`).join(', ')}`
+        : `it touches ${P}'s components (${(w.touches[P] || []).join('; ')})`;
+      const what = `CROSS-PROJECT REVIEW: #${w.id} of ${w.taskProject}${w.author ? ' (by ' + w.author + ')' : ''} — ${touched}. Asked: "${w.asks}". ` +
+        `It is held: nobody can start or close it until the heads of ${[w.taskProject, ...others.filter(b => b !== w.taskProject)].join(', ')} have each ruled. ${order(w.id)}`;
+      const ageS = Math.max(0, nowS - epoch(w.at));
+      const crit = ageS >= critS;
+      const critText = `${what} — CRITICAL: waiting for ${P}'s ruling for ${hours(ageS)} h`;
+      const escText = `cross-project review of #${w.id} (${w.taskProject}) has waited ${hours(ageS)} h for the head of ${P} (${conf.head}) to rule; the task is held and nobody else can release it`;
+      const p = pend[key];
+      if (!p) {
+        pend[key] = { first: nowS, last: nowS, esc: crit ? 1 : 0, crit: crit ? 1 : 0 };
+        ev.push([key, crit, crit ? critText : what]);
+        if (crit) esc.push(escText);
+        continue;
+      }
+      if (crit && !p.crit) { p.crit = 1; p.last = nowS; ev.push([key, true, critText]); }
+      if (crit && !p.esc) { p.esc = 1; esc.push(escText); }
+      else if (nowS - p.last >= (crit ? cfg.repeatS : (cfg.nobodyRepeatS ?? SENSE_DEFAULTS.nobodyRepeatS))) {
+        p.last = nowS;
+        ev.push([key, crit, `${crit ? critText : what} (reminder: standing for ${hours(nowS - p.first)} h)`]);
+      }
+    }
+    /* A project objected: the author's side is told what it said and what moves the task on. The
+     * head's own to settle, so it is reminded and never escalated (the fork below is). */
+    for (const o of reviews.objections || []) {
+      quiet(`review-obj:${o.id}:${o.hash}:${o.project}:${o.at}`,
+        `REVIEW OBJECTION: ${o.project} objects to #${o.id} of ${o.taskProject} (ruled by ${o.by}): "${o.text}". The task stays held. Amend it ` +
+        `(hub task update ${o.id} --text "<the old text, then what changes>" --by <you>, or --resource) and the review starts again, or talk it through with the head of ${o.project}, who may rule agree.`);
+    }
+    /* Heads that disagree and have not moved: neither can overrule the other, so it is the owner's. */
+    for (const f of reviews.forks || []) {
+      const ageS = f.since ? nowS - epoch(f.since) : 0;
+      if (ageS < critS) continue;
+      const key = `review-fork:${f.id}:${f.hash}`;
+      live.add(key);
+      const text = `REVIEW FORK: #${f.id} of ${f.taskProject} — ${f.agree.join(', ')} agree and ${f.object.join(', ')} object, and neither has moved for ${hours(ageS)} h. ` +
+        `No head overrules another: this is the owner's to decide (the author amends the task, or the objecting head rules agree).`;
+      const p = pend[key];
+      if (!p) { pend[key] = { first: nowS, last: nowS, esc: 1, crit: 1 }; ev.push([key, true, text]); esc.push(`FORK for the owner: ${text}`); }
+      else if (nowS - p.last >= cfg.repeatS) { p.last = nowS; ev.push([key, true, `${text} (reminder: standing for ${hours(nowS - p.first)} h)`]); }
+    }
   }
 
   const verd = st.verdicts || (st.verdicts = {});
@@ -528,7 +591,7 @@ export function runSenseEvents(head, { nowS = Date.now() / 1000 } = {}) {
     const v = e.kind === 'decision' ? parseVerdict(e.text) : null;
     if (v && v.sha.length === 40) { decided.add(`@${v.sha}`); if (v.branch) decided.add(`${v.branch}@${v.sha}`); }
   }
-  let { ev, esc } = collectEvents(conf, st, nowS, pres, loadTasks().tasks, ents.filter(e => epoch(e.ts) >= nowS - 72 * 3600), branches, checker, queuedFrom(conf.head), cfg, decided, claimedTaskIds(), dupes);
+  let { ev, esc } = collectEvents(conf, st, nowS, pres, loadTasks().tasks, ents.filter(e => epoch(e.ts) >= nowS - 72 * 3600), branches, checker, queuedFrom(conf.head), cfg, decided, claimedTaskIds(), dupes, reviewSensorInput(conf.project));
   const unwritten = esc.filter(e => !escalate(conf.head, e, nowS));
   const crit = ev.some(([, c]) => c);
   if (ev.length && !budgetOk(st, nowS, crit, cfg)) {

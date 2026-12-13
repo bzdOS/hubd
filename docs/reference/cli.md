@@ -27,10 +27,10 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); close a task on a ground: what was checked, what it showed; tasks; one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
-| [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
+| [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused; union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
 | [`cards`](#cards) | move the overflow of over-long card sections into projects/history/ (dry run without --apply); merge two cards for the same project (dry run without --apply); fold a section a card holds twice (same heading, or two locales) into the live one |
 | [`section`](#section) | write one section of a card |
 | [`sections`](#sections) | card section keys → headings (localise via HUB/sections.json) |
@@ -38,7 +38,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`key`](#key) | a role's signing key on this machine; show prints what its role card needs |
 | [`freeze`](#freeze) | stop mesh-sync on THIS node before operating on the hub dir |
 | [`unfreeze`](#unfreeze) | let it sync again |
-| [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, ...); one resource + its in/out relationships |
+| [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, components, ...); one resource + its in/out relationships |
 | [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; switch it back on (its tasks stay with the heir) |
 | [`graph`](#graph) | typed relationship graph (runs_on/depends_on/deploys_to/...) |
 | [`harvest`](#harvest) | print the Harvest Protocol prompt (also served as an MCP prompt) |
@@ -173,10 +173,15 @@ Also: `hub where`
 ## task
 
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
-- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
+- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
+
+  new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting
+- `hub task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>` — a head rules for its project on a task that touches it
+
+  a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense &lt;head> events says who is waited for
 - `hub task done <id> --why "<ground>" [--force] --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
-- `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), and its thread of attempts
+- `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
 ## sweep
@@ -192,6 +197,7 @@ Also: `hub where`
 - `hub card <slug> -m "<digest>"` — set a project card without a folder
 - `hub card <slug> --replace "<old>" --with "<new>" [--append-line "<line>"]` — fix lines of a card, leave the rest byte-for-byte
 - `hub card show <slug> [--section <heading|key>] [--json]` — read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it)
+- `hub card link <project> <rel>:<slug>[,<slug>] ... --by <you>` — a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused
 - `hub card resolve [slug...]` — union the list hunks of a conflicted card, name the rest
 - `hub card merge-driver [--remove]` — on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time
 
@@ -227,8 +233,10 @@ Also: `hub where`
 
 ## resource
 
-- `hub resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]` — a resource card
-- `hub resource list [--type <t>]` — infra/topology cards (hosts, vms, services, roles, ...)
+- `hub resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role|component] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]` — a resource card
+
+  component: a crate, a protocol, a CLI shared across projects; --link part_of:&lt;project> ties it to the project that owns it, and a task touching it is reviewed by that project
+- `hub resource list [--type <t>]` — infra/topology cards (hosts, vms, services, roles, components, ...)
 - `hub resource get <slug>` — one resource + its in/out relationships
 
 Also: `hub res`
@@ -383,7 +391,7 @@ The commands each flag appears with, in their usage lines.
 | `--assignee` | [now](#now), [task](#task) |
 | `--attr` | [resource](#resource) |
 | `--builds-on` | [attempt](#attempt) |
-| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
+| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--claude` | [sessions](#sessions) |
@@ -441,7 +449,7 @@ The commands each flag appears with, in their usage lines.
 | `--prefix` | [self-update](#self-update) |
 | `--print` | [setup](#setup) |
 | `--private` | [watch](#watch) |
-| `--project` | [reflect](#reflect) |
+| `--project` | [reflect](#reflect), [task](#task) |
 | `--promote` | [reflect](#reflect) |
 | `--prompt` | [setup](#setup) |
 | `--reason` | [reflect](#reflect) |
@@ -482,3 +490,4 @@ The commands each flag appears with, in their usage lines.
 | `--verify` | [setup](#setup) |
 | `--why` | [decide](#decide), [task](#task), [attempt](#attempt), [role](#role) |
 | `--with` | [card](#card) |
+| `--worker` | [task](#task) |

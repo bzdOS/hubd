@@ -609,7 +609,9 @@ export function digestOf(text) {
  * journal): each machine appends only to its own file, so several machines
  * syncing one hub never collide on tasks. tasks.json is a GENERATED CACHE,
  * rebuilt by folding all event files; it is gitignored (runtime, never synced).
- * Events: {ts,node,ev:'add',id,t} · {ts,node,ev:'set',id,patch} · {ts,node,ev:'del',id}.
+ * Events: {ts,node,ev:'add',id,t} · {ts,node,ev:'set',id,patch} · {ts,node,ev:'del',id}
+ * · {ts,node,ev:'attempt',id,keyed:'origin',aid,a} · {ts,node,ev:'review',id,keyed:'origin',r}
+ * (a cross-project review: r.kind 'need' restates who must rule, 'verdict' is one ruling).
  * The fold is a deterministic reducer (order by ts,node,line) and resolves the
  * one residual hazard — two offline machines minting the same numeric id — by
  * keeping the first and remapping the later add to a fresh id.
@@ -928,6 +930,22 @@ export function foldTasks() {
       const list = retros.get(fid) || [];
       list.push({ ...e.r, task: fid, ts: e.ts });
       retros.set(fid, list);
+    } else if (e.ev === 'review') {
+      /* A cross-project review: the record on the task is built here from its events, so it
+       * survives a rebuilt cache and a mesh merge like any other task state. Origin-keyed, as an
+       * attempt is. `need` restates who must rule (the add event carries the first one inside the
+       * task); `verdict` is one project's ruling, kept for ever — whether it still counts is read
+       * from the text it was bound to (reviewState), not erased here. Replaced, never mutated:
+       * the task's review object came from an event the fold may read again. */
+      const fid = remap.get(key) ?? e.id;
+      const t = tasks.get(fid);
+      if (!t || !e.r) continue;
+      const prev = t.review || { need: [], touches: {}, exempt: false, verdicts: [] };
+      if (e.r.kind === 'need') {
+        t.review = { ...prev, need: Array.isArray(e.r.need) ? e.r.need : [], touches: e.r.touches || {}, exempt: !!e.r.exempt, at: e.ts };
+      } else if (e.r.kind === 'verdict') {
+        t.review = { ...prev, verdicts: [...(prev.verdicts || []), { ...e.r, ts: e.ts, by: e.by || e.r.by || null }] };
+      }
     }
   }
   for (const [fid, list] of attempts) {
@@ -1745,7 +1763,33 @@ export function runLint(a = {}) {
     }
   }
 
+  /* (9) A task held for cross-project review, one of whose projects has no live head: nobody can
+   *     rule for it, so it is held for good — only an owner role can release it. And a task filed
+   *     before the graph said two projects were tied, which the hub has never read again. */
+  if (roster.size) {
+    const ctx = adjacencyContext();
+    for (const t of loadTasks().tasks.filter(x => x.status === 'open')) {
+      if (restrict && !restrict.includes(t.project)) continue;
+      const st = reviewState(t);
+      if (st && st.held) {
+        const headless = st.waiting.filter(p => !reviewRulers(p, roster).heads.length);
+        if (headless.length) findings.push({ id: 'review-no-head', severity: 'high', project: t.project, task: t.id,
+          what: `#${t.id} [${t.project}] is held for cross-project review and ${headless.join(', ')} has no live head to rule on it — nobody but an owner role can release it`,
+          fix: `give ${headless[0]} a live head (hub resource set <role> --type role --attr rank=head --attr project=${headless[0]} --by <you>), or an owner role rules: hub task review ${t.id} agree|object "<text>" --project ${headless[0]} --by <owner role>` });
+      }
+      if (st && st.exempt) continue;
+      const adj = taskAdjacency({ project: t.project, text: t.text, resources: t.resources }, ctx);
+      const known = new Set(st ? st.need : []);
+      const fresh = adj.need.filter(p => !known.has(p));
+      if (fresh.length) findings.push({ id: 'review-unrecorded', severity: 'med', project: t.project, task: t.id,
+        what: `#${t.id} [${t.project}] now reads as touching ${fresh.join(', ')} (${fresh.map(p => (adj.touches[p] || []).join('; ')).join('; ')}), but its review was never taken: the task was filed before that tie existed`,
+        fix: `hub task update ${t.id} ${(t.resources || []).length ? '--resource ' + t.resources.join(',') : '--text "<its text, as it is>"'} --by <you> reads it again (and holds it until the projects have ruled)` });
+    }
+  }
+
   const LINT_DEFAULTS = {
+    'review-no-head': 'A task held for another project\'s review is released by that project\'s head; with no live head it is held for good.',
+    'review-unrecorded': 'The hub reads adjacency when a task is filed or edited; a tie drawn later holds nothing until the task is read again.',
     'gate-without-date': 'A gate is a date plus a criterion; without a date it is an intention.',
     'two-readers-one-queue': 'A work queue has one reader per cursor; a second one silently takes half the orders.',
     'button-without-prep': 'Work only the owner can do splits into prep (an agent) and the button (the owner).',
@@ -2988,10 +3032,88 @@ export function runCardSet(a) {
     ...(patched ? { patched: patched.applied, digest } : {}), ...(rot.moved.length ? { rotated: rot.moved } : {}) };
 }
 
+/** One `rel:slug` link, as the CLI and the tool take it: `depends_on:ledger`, or an object
+ *  `{rel: [slug, ...]}`; several in an array. Returns `[{rel, target}]`. */
+function parseCardLinks(link) {
+  const out = [];
+  const one = (rel, target) => {
+    const r = String(rel).trim(), t = String(target).trim();
+    if (!/^[A-Za-z0-9_-]+$/.test(r) || r === 'kind') throw new Error(`link relation "${r}": letters, digits, _ and - only, and not "kind" (hub_graph lists the relations in use)`);
+    if (!t) throw new Error(`link ${r}: a target slug is needed (${r}:<slug>)`);
+    out.push({ rel: r, target: t });
+  };
+  const eat = (x) => {
+    if (x == null || x === '') return;
+    if (Array.isArray(x)) { for (const y of x) eat(y); return; }
+    if (typeof x === 'object') { for (const [rel, ts] of Object.entries(x)) for (const t of [].concat(ts)) one(rel, t); return; }
+    const m = String(x).match(/^([A-Za-z0-9_-]+)[:=](.+)$/);
+    if (!m) throw new Error(`link expects <rel>:<slug> (depends_on:ledger), got: ${x}`);
+    for (const t of m[2].split(',')) if (t.trim()) one(m[1], t);
+  };
+  eat(link);
+  return out;
+}
+
+/* ── hub card link: a typed edge on a PROJECT card ──
+ *
+ * `hub resource set --link rel:slug` writes the edges of a resource card; the graph reads the
+ * frontmatter of project cards as well (buildGraph), but nothing wrote an edge there, and most
+ * project cards have no frontmatter at all. A project that depends on another is exactly the fact
+ * the cross-project review reads, so it needs a verb. The block is made if the card has none,
+ * targets are unioned with what the relation already holds, and everything outside the block —
+ * the title, the meta lines, every section — is left byte for byte. A target that is neither a
+ * project card (an alias counts) nor a resource card is refused: an edge to a typo is not in the
+ * graph, and nothing would ever say so. */
+export function runCardLink(a = {}) {
+  const by = requireAuthor(a.by, 'by');
+  const pname = a.project || a.name;
+  if (!pname) throw new Error('project required: hub card link <project> <rel>:<slug> --by <you>');
+  const slug = canonProject(pname);
+  const prev = readCard(slug);
+  if (prev == null) throw new Error(`no project card "${slug}": a link is written on an existing project card (hub card ${slug} -m "<digest>" --by <you> makes one)`);
+  const links = parseCardLinks(a.link ?? a.links ?? a.edges);
+  if (!links.length) throw new Error('link required: <rel>:<slug>, e.g. hub card link ' + slug + ' depends_on:<project> --by <you>');
+  const want = new Map();                      // rel -> [target slug, in the order given]
+  for (const { rel, target } of links) {
+    const t = slugify(target), c = canonProject(t);
+    const known = fs.existsSync(cardPath(c)) ? c : fs.existsSync(resourcePath(t)) ? t : null;
+    if (!known) throw new Error(`unknown link target "${target}": there is no project card and no resource card of that slug, so the edge would point at nothing (hub resource list, hub cards)`);
+    if (known === slug) throw new Error(`${slug} cannot be linked to itself`);
+    const list = want.get(rel) || want.set(rel, []).get(rel);
+    if (!list.includes(known)) list.push(known);
+  }
+  const fm = cardFrontmatter(prev);
+  const lines = fm ? fm.split('\n').slice(0, -1) : ['---', '---'];   // fm ends in a newline: drop the empty tail
+  const close = lines.length - 1;
+  const body = [...lines.slice(1, close)];
+  const added = [];
+  for (const [rel, targets] of want) {
+    const at = body.findIndex(l => new RegExp(`^${rel}:`).test(l));
+    const have = new Set(at === -1 ? [] : extractLinks(body[at].replace(/^[^:]*:\s?/, '')));
+    const fresh = targets.filter(x => !have.has(x));
+    if (!fresh.length) continue;
+    const text = fresh.map(x => `[[${x}]]`).join(', ');
+    if (at === -1) body.push(`${rel}: ${text}`);
+    else {
+      const cur = body[at].replace(/\s+$/, '');
+      body[at] = /^[^:]*:\s*$/.test(cur) ? `${rel}: ${text}` : `${cur}, ${text}`;
+    }
+    for (const x of fresh) added.push({ rel, to: x });
+  }
+  if (!added.length) return { ok: true, project: slug, card: cardPath(slug), unchanged: true, added: [] };
+  const next = ['---', ...body, '---'].join('\n') + '\n' + prev.slice(fm.length);
+  atomicWrite(cardPath(slug), next);
+  cardLogAppend({ ts: now(), project: slug, agent: by, kind: 'note',
+    text: ('card link: ' + added.map(x => `${x.rel} → ${x.to}`).join(', ')).slice(0, 160),
+    card: cardTrace(prev, next, ['frontmatter'], 'link') });
+  return { ok: true, project: slug, card: cardPath(slug), added };
+}
+
 /* ── Resources (infra/topology as cards) + typed relationship graph ──
  * A resource is a card under resources/<slug>.md — a host, vm, service, endpoint,
- * provider, ... Its STRUCTURED attributes live in frontmatter (type/address/os/
- * provider/status); RELATIONSHIPS are typed frontmatter edges whose values are
+ * provider, component (a crate, a protocol, a CLI shared across projects), ... The type is an open
+ * word, never checked against a list: any card with a `part_of` edge ties a task to that project.
+ * Its STRUCTURED attributes live in frontmatter (type/address/os/provider/status); RELATIONSHIPS are typed frontmatter edges whose values are
  * [[wikilinks]] (runs_on / depends_on / deploys_to / part_of / exposes / connects).
  * The SAME edge mechanism reads project cards too (related: [[x]] etc.), so the graph
  * spans projects ↔ resources uniformly. Structure-first: facts go in fields, prose
@@ -4904,6 +5026,302 @@ export function projectHeadFor(projectName) {
   return { head: null, warning: `${project} has no live head: nobody holds this task, give it an assignee` };
 }
 
+/* ── Cross-project review ──
+ *
+ * A task written in one project from a paraphrase touched an existing component of another, whose
+ * head never saw it: two weeks of duplicate, then inverted, work. The hub cannot know what a task
+ * means, but it can see what the task NAMES and what the graph says about it, and it can refuse to
+ * let work start on a task another project has not looked at.
+ *
+ * Adjacency is computed by the hub, never declared by the author (an author who knew the task
+ * touched another project would have asked its head). A task of project A is adjacent to project
+ * B (B other than A) when
+ *   (a) one of its `resources` is a card whose `part_of` chain reaches B — a resource of ANY
+ *       type: a crate, a protocol, a CLI, a host; or
+ *   (b) A's project card has a `depends_on` edge to B, or B's to A, AND the task text names B (or
+ *       an alias of B) or a resource that is part of B, as a whole word.
+ * A name in the text with no edge between the projects is not adjacency: the word alone is too
+ * cheap to hold work on. Pure and deterministic: no model, no network.
+ *
+ * The record is the task's `review`: who must rule (`need`, the task's own project first), what
+ * made each other project adjacent (`touches`), when the round began, and the verdicts. It is
+ * built from task events — the `add` carries the first record, `review` events carry the rest — so
+ * it is append-only, survives a rebuilt cache and merges between nodes like every task event.
+ * A verdict is bound to a hash of the text and resources it ruled on: change either and every
+ * verdict is stale, kept in the history and counting for nothing. Until each involved project has
+ * a current `agree` the task cannot be started or closed (an owner role may still close it).
+ * A hub with no role cards has no heads to ask and behaves as before; so does a task whose author
+ * is an owner role: it gets the record and is not held. */
+export const REVIEW_TEXT_MAX = 2000;
+const REVIEW_DEPTH = 4;   // a component of a component of a project: part_of chains are short
+
+/** What a verdict is bound to: the task's text and resources as they stand. */
+export function reviewHash(t) {
+  const res = (Array.isArray(t && t.resources) ? t.resources : []).map(String).sort().join(',');
+  return crypto.createHash('sha256').update(String((t && t.text) || '') + '\u0000' + res).digest('hex').slice(0, 16);
+}
+
+const isOwnerRole = (who) => ownerRoles().some(o => sameAuthor(who, o));
+const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `name` as a whole word of `text`: a hyphen or an underscore joins words, so `ledger-head` does not name `ledger`. */
+const namesWord = (text, name) => !!name && new RegExp(`(?<![\\w-])${reEscape(name)}(?![\\w-])`, 'i').test(String(text || ''));
+
+/** The graph facts adjacency reads, taken once so a lint over every open task builds them once. */
+export function adjacencyContext() {
+  const graph = buildGraph();
+  const isProject = (s) => !!(graph.nodes[s] && graph.nodes[s].kind === 'project');
+  const partOf = new Map();
+  const deps = [];
+  for (const e of graph.edges) {
+    if (e.rel === 'part_of') { if (!partOf.has(e.from)) partOf.set(e.from, []); partOf.get(e.from).push(e.to); }
+    else if (e.rel === 'depends_on' && isProject(e.from)) {
+      const to = isProject(e.to) ? e.to : (isProject(canonProject(e.to)) ? canonProject(e.to) : null);
+      if (to) deps.push([canonProject(e.from), canonProject(to)]);
+    }
+  }
+  const owners = new Map();        // resource slug -> projects its part_of chain reaches
+  const members = new Map();       // project -> resource slugs part of it
+  for (const slug of Object.keys(graph.nodes)) {
+    if (isProject(slug)) continue;
+    const found = new Set(), seen = new Set([slug]);
+    let frontier = [slug];
+    for (let d = 0; d < REVIEW_DEPTH && frontier.length; d++) {
+      const next = [];
+      for (const s of frontier) for (const to of partOf.get(s) || []) {
+        if (seen.has(to)) continue;
+        seen.add(to);
+        if (isProject(to)) found.add(canonProject(to));
+        else if (isProject(canonProject(to))) found.add(canonProject(to));
+        else next.push(to);       // another resource: its own part_of goes on
+      }
+      frontier = next;
+    }
+    if (found.size) {
+      owners.set(slug, found);
+      for (const p of found) { if (!members.has(p)) members.set(p, []); members.get(p).push(slug); }
+    }
+  }
+  return { owners, members, deps };
+}
+
+/** Which projects a task touches. `spec` is `{project, text, resources}`; the answer is
+ *  `{project, need, touches}` where `need` is empty when the task is adjacent to nothing, else the
+ *  task's own project followed by each other project, and `touches[B]` says why B is in. */
+export function taskAdjacency(spec, ctx = adjacencyContext()) {
+  const A = canonProject(spec.project);
+  const touches = {};
+  const note = (b, why) => {
+    if (!b || b === A) return;
+    const list = touches[b] || (touches[b] = []);
+    if (!list.includes(why)) list.push(why);
+  };
+  for (const r of (Array.isArray(spec.resources) ? spec.resources : []).map(slugify))
+    for (const b of ctx.owners.get(r) || []) note(b, `its resource ${r} is part of ${b}`);
+  const text = String(spec.text || '');
+  const near = new Map();   // neighbour project -> how the two are tied
+  for (const [from, to] of ctx.deps) {
+    if (from === A && to !== A) near.set(to, `${A} depends on ${to}`);
+    else if (to === A && from !== A && !near.has(from)) near.set(from, `${from} depends on ${A}`);
+  }
+  for (const [b, tie] of near) {
+    const names = new Set(projectSlugSet(b));
+    for (const r of ctx.members.get(b) || []) names.add(r);
+    const hit = [...names].filter(n => namesWord(text, n)).sort((x, y) => y.length - x.length)[0];
+    if (hit) note(b, hit === b ? `its text names ${b} (${tie})` : `its text names ${hit}, part of ${b} (${tie})`);
+  }
+  const bs = Object.keys(touches).sort();
+  return { project: A, need: bs.length ? [A, ...bs] : [], touches: Object.fromEntries(bs.map(b => [b, touches[b]])) };
+}
+
+/** The record a new or edited task gets, or null: no role cards, or no adjacency. */
+function reviewRecordFor(spec, author, reg = roleRegistry()) {
+  if (!reg.size) return null;
+  const adj = taskAdjacency(spec);
+  if (!adj.need.length) return null;
+  return { need: adj.need, touches: adj.touches, exempt: isOwnerRole(author), at: now(), verdicts: [] };
+}
+
+/** The review of a task as it stands: who still has to rule, who ruled what on the text as it is
+ *  now, and the verdicts that no longer count. Null for a task with no review. Pure. */
+export function reviewState(t) {
+  const r = t && t.review;
+  if (!r || !Array.isArray(r.need) || !r.need.length) return null;
+  const hash = reviewHash(t);
+  const projects = {};
+  for (const p of r.need) projects[p] = { project: p, status: 'pending', verdict: null };
+  const stale = [];
+  for (const v of r.verdicts || []) {
+    const p = projects[v.project];
+    if (!p || v.hash !== hash) { stale.push(v); continue; }
+    p.verdict = v; p.status = v.verdict;         // the latest ruling of a project is its ruling
+  }
+  const waiting = r.need.filter(p => projects[p].status !== 'agree');
+  const open = t.status !== 'done';
+  return { need: r.need, touches: r.touches || {}, exempt: !!r.exempt, at: r.at || null, hash, projects, stale, waiting,
+    held: open && !r.exempt && waiting.length > 0 };
+}
+/** Held back from work until the projects it touches have ruled. */
+export const isReviewHeld = (t) => { const s = reviewState(t); return !!(s && s.held); };
+
+/** Who may rule for a project: its heads and its workers, not switched off. */
+export function reviewRulers(project, reg = roleRegistry()) {
+  const set = projectSlugSet(project);
+  const here = [...reg.values()].filter(r => r.status !== 'off' && set.has(r.project));
+  const names = (rank) => here.filter(r => r.rank === rank).map(r => r.role).sort();
+  return { project: canonProject(project), heads: names('head'), workers: names('worker') };
+}
+
+const reviewCommand = (id, project, rul) => rul.heads.length
+  ? `hub task review ${id} agree|object "<what the analysis showed>"${rul.workers.length ? ` --worker ${rul.workers[0]}` : ''} --by ${rul.heads[0]}`
+  : `hub task review ${id} agree|object "<text>" --project ${project} --by <an owner role>`;
+
+/** One line per project still to rule: who, and the exact command. */
+function reviewWaitLines(t, st, reg) {
+  return st.waiting.map(p => {
+    const pr = st.projects[p], rul = reviewRulers(p, reg);
+    if (pr.status === 'object') return `${p} objected (${pr.verdict.by}: "${cutTo(pr.verdict.text, 160)}") — the author amends the task (text or resources) and the review starts again, or ${p}'s head rules agree after talking it through`;
+    if (!rul.heads.length) return `${p} has no live head: only an owner role can rule for it — ${reviewCommand(t.id, p, rul)}`;
+    return `${p}: head ${rul.heads.join(' or ')} must rule${rul.workers.length ? `, on an analysis by a worker of ${p} (${rul.workers.join(', ')})` : ' (no live worker there: the head rules alone)'} — ${reviewCommand(t.id, p, rul)}`;
+  });
+}
+
+/** The refusal for a task that is held, or null. `what` is the act refused: "started", "closed". */
+export function reviewHoldError(t, what, reg = roleRegistry()) {
+  const st = reviewState(t);
+  if (!st || !st.held) return null;
+  return Object.assign(new Error(
+    `task #${t.id} is held for cross-project review and cannot be ${what}: it touches ${Object.keys(st.touches).join(', ')}, and ` +
+    `${st.waiting.join(', ')} ${st.waiting.length > 1 ? 'have' : 'has'} not agreed. ` + reviewWaitLines(t, st, reg).join('; ') + '.'),
+    { code: 'review-hold', waiting: st.waiting });
+}
+
+/** The review as `hub task get` shows it. */
+export function reviewView(t, reg = roleRegistry()) {
+  const st = reviewState(t);
+  if (!st) return null;
+  return {
+    held: st.held, exempt: st.exempt, since: st.at, hash: st.hash,
+    ...(st.exempt ? { note: 'authored by an owner role: recorded, not held' } : {}),
+    projects: st.need.map(p => {
+      const pr = st.projects[p], rul = reviewRulers(p, reg), v = pr.verdict;
+      return { project: p, status: pr.status, heads: rul.heads, workers: rul.workers,
+        ...(st.touches[p] ? { touches: st.touches[p] } : {}),
+        ...(v ? { by: v.by, worker: v.worker || null, ...(v.workerless ? { workerless: true } : {}), ...(v.owner ? { owner: true } : {}), at: v.ts, text: v.text } : {}),
+        ...(pr.status !== 'agree' && st.held ? { command: reviewCommand(t.id, p, rul) } : {}) };
+    }),
+    ...(st.stale.length ? { stale: st.stale.map(v => ({ project: v.project, verdict: v.verdict, by: v.by, at: v.ts, text: v.text, note: 'ruled on an earlier text or resources' })) } : {}),
+  };
+}
+
+/** `hub task review <id> agree|object "<text>" --worker <role> --by <head>`: one project's ruling. */
+export function runTaskReview(a = {}) {
+  const by = requireAuthor(a.by, 'by');
+  const id = String(a.id ?? a.task ?? '').replace(/^#/, '').trim();
+  if (!id) throw new Error('id required: the task under review, as hub_task_list reports it');
+  const verdict = String(a.verdict || '').trim().toLowerCase();
+  if (verdict !== 'agree' && verdict !== 'object') throw new Error('verdict must be agree or object (hub task review <id> agree|object "<text>")');
+  const text = String(a.text ?? '').trim();
+  if (!text) throw new Error(`text required for ${verdict}: what the analysis of your own code showed — what exists, where (file and lines), whether the task duplicates or contradicts it, the options. A ruling with no reasons releases nothing and teaches nobody.`);
+  if (text.length > REVIEW_TEXT_MAX) throw new Error(`text: ${text.length} characters, over ${REVIEW_TEXT_MAX} — the long story goes in a report or on the project card, the ruling says what it rests on`);
+  assertProse(text, 'review text');
+  return withLock(TASK_EVENTS, () => {
+    const db = loadTasks();
+    const t = db.tasks.find(x => String(x.id) === id);
+    if (!t) throw new Error('no task #' + id);
+    const st = reviewState(t);
+    if (!st) throw new Error(`#${t.id} has no cross-project review: it is not adjacent to another project (hub task get ${t.id} shows what the hub read from it)`);
+    if (t.status === 'done') throw new Error(`#${t.id} is closed: nothing is left to review`);
+    const reg = roleRegistry();
+    const owner = isOwnerRole(by);
+    const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
+    let project;
+    if (owner) {
+      if (!a.project) throw new Error(`--project required: an owner role rules for a named project (${st.need.join(', ')})`);
+      project = canonProject(a.project);
+    } else {
+      if (!me) throw new Error(`${by} is no role on record: only a head of a project under review rules (${st.need.join(', ')}), or an owner role`);
+      if (me.rank === 'fleet') throw new Error(`${by} is a fleet-rank role: it does not rule in place of a project's head, whose code the ruling is about. The head of ${st.need.filter(p => st.projects[p].status !== 'agree').join(' / ')} rules.`);
+      if (me.rank !== 'head') throw new Error(`${by} is a ${me.rank}, not a head: a worker gives its head the analysis, the head rules (--by <head> --worker ${by})`);
+      if (me.status === 'off') throw new Error(`${by} is switched off: it rules nothing`);
+      project = canonProject(me.project);
+      if (a.project && canonProject(a.project) !== project) throw new Error(`${by} is a head of ${project}: it rules for ${project}, not ${canonProject(a.project)}`);
+    }
+    if (!st.need.includes(project)) throw new Error(`${project} is not among the projects of this review (${st.need.join(', ')})`);
+    const rul = reviewRulers(project, reg);
+    let worker = null, workerless = false;
+    if (a.worker != null && String(a.worker).trim()) {
+      const w = rul.workers.find(x => sameAuthor(String(a.worker).trim(), x));
+      const other = reg.get(slugify(a.worker));
+      if (!w) throw new Error(other && other.rank === 'worker' && other.status !== 'off' && canonProject(other.project) !== project
+        ? `--worker ${a.worker} belongs to ${canonProject(other.project)}, not ${project}: the analysis is of ${project}'s own code, so it is a worker of ${project}'s (${rul.workers.join(', ') || 'none live'})`
+        : `--worker ${a.worker} is not a live worker of ${project}${rul.workers.length ? ` (${rul.workers.join(', ')})` : ' — it has none, and then the head rules alone: leave --worker out'}`);
+      if (sameAuthor(w, by)) throw new Error('--worker is someone other than the ruling head');
+      worker = w;
+    } else if (rul.workers.length && !owner) {
+      throw new Error(`--worker required: the worker of ${project} (${rul.workers.join(', ')}) whose analysis of ${project}'s own code this ruling rests on. Give it the order first: what exists here, file and lines, whether the task duplicates or contradicts it, the options.`);
+    } else if (!rul.workers.length) workerless = true;
+    const rec = { kind: 'verdict', project, verdict, text, hash: st.hash, worker, ...(workerless ? { workerless: true } : {}), ...(owner ? { owner: true } : {}) };
+    const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+    appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'review', id: origin.id, keyed: 'origin', r: rec }, by));
+    const after = rebuildTaskCache().tasks.find(x => x.id === t.id) || t;
+    const now2 = reviewState(after);
+    journalAppend({ ts: now(), project: t.project, agent: by, kind: 'task',
+      text: `~ task #${t.id} review: ${project} ${verdict}${worker ? ` (analysis by ${worker})` : workerless ? ' (no live worker there)' : ''}${now2 && !now2.held ? ' — released' : ''}` });
+    return { ok: true, id: t.id, project, verdict, by, worker, ...(workerless ? { workerless: true, note: `${project} has no live worker: the head ruled alone, and the record says so` } : {}),
+      held: !!(now2 && now2.held), waiting: now2 ? now2.waiting : [] };
+  });
+}
+
+/** What the sensors read: the tasks of cross-project review that concern `project` — waiting for
+ *  its ruling, objected to by another project, or forked between two. Raw timestamps; the sensor
+ *  owns the clock. Pure over its inputs. */
+export function reviewSensorInput(project, { tasks = loadTasks().tasks, reg = roleRegistry() } = {}) {
+  const P = canonProject(project);
+  const out = { waits: [], objections: [], forks: [] };
+  if (!P || !reg.size) return out;
+  const roleProject = (who) => {
+    const r = who ? (reg.get(slugify(who)) || [...reg.values()].find(x => sameAuthor(who, x.role))) : null;
+    return r && r.project ? canonProject(r.project) : null;
+  };
+  for (const t of tasks) {
+    if (t.status !== 'open' || !t.review) continue;
+    const st = reviewState(t);
+    if (!st || st.exempt) continue;
+    const base = { id: t.id, hash: st.hash, taskProject: canonProject(t.project), author: t.by || null, asks: cutTo(String(t.text || '').replace(/\s+/g, ' '), 240) };
+    if (st.projects[P] && st.projects[P].status === 'pending' && st.held) {
+      out.waits.push({ ...base, at: st.at, project: P, touches: st.touches });
+    }
+    const objectors = st.need.filter(p => st.projects[p].status === 'object' && p !== P);
+    const mine = canonProject(t.project) === P || roleProject(t.by) === P || roleProject(t.assignee) === P;
+    if (mine && st.held) for (const p of objectors) {
+      const v = st.projects[p].verdict;
+      out.objections.push({ ...base, project: p, by: v.by, text: cutTo(v.text, 400), at: v.ts });
+    }
+    const agrees = st.need.filter(p => st.projects[p].status === 'agree'), objs = st.need.filter(p => st.projects[p].status === 'object');
+    if (st.held && agrees.length && objs.length && canonProject(t.project) === P) {
+      const last = st.need.map(p => st.projects[p].verdict && st.projects[p].verdict.ts).filter(Boolean).sort().pop();
+      out.forks.push({ ...base, agree: agrees, object: objs, since: last });
+    }
+  }
+  return out;
+}
+
+/** The task's review after its text or resources moved: the event that restates who must rule.
+ *  A verdict on the old text no longer counts by its hash; this says who rules on the new one,
+ *  and where the round begins. Null when nothing it records changed. */
+function reviewAfterEdit(before, after, origin, author) {
+  if (after.status === 'done') return null;
+  const rec = reviewRecordFor(after, before.by);
+  const was = before.review && Array.isArray(before.review.need) ? before.review.need : [];
+  if (!rec && !was.length) return null;
+  const need = rec ? rec.need : [], touches = rec ? rec.touches : {};
+  const same = JSON.stringify(need) === JSON.stringify(was) && JSON.stringify(touches) === JSON.stringify((before.review && before.review.touches) || {});
+  if (same && reviewHash(after) === reviewHash(before)) return null;
+  appendTaskEvent({ ts: now(), node: origin.node, ev: 'review', id: origin.id, keyed: 'origin',
+    r: { kind: 'need', need, touches, exempt: rec ? rec.exempt : isOwnerRole(before.by) }, by: author });
+  return { need, touches };
+}
+
 export function runTaskAdd(a) {
   const author = requireAuthor(a.by, 'by');
   requireTaskText(a.text);
@@ -4929,11 +5347,22 @@ export function runTaskAdd(a) {
       resources: Array.isArray(a.resources) ? a.resources.map(slugify) : [],
       ...(accept ? { accept, acceptBy: author } : {}),
     };
+    // adjacent to another project: the record rides in the add event, so the task is born held
+    const rev = reviewRecordFor({ project: t.project, text: t.text, resources: t.resources }, author);
+    if (rev) t.review = rev;
     appendTaskEvent(signTaskEvent({ ts: now(), node: JOURNAL_NODE, ev: 'add', id, t }, author));
     rebuildTaskCache();
     journalAppend({ ts: now(), project: t.project, agent: t.by, kind: 'task', text: '+ task #' + id + ': ' + t.text });
     const out = { ok: true, task: t };
     const warns = [...((guard && guard.warnings) || []), ...hints];
+    if (rev) {
+      const rv = reviewView(t);
+      out.review = rv;
+      warns.push(rev.exempt
+        ? `#${id} touches ${Object.keys(rev.touches).join(', ')}; filed by an owner role, so it is recorded for their heads and not held.`
+        : `#${id} touches ${Object.keys(rev.touches).join(', ')} (${Object.values(rev.touches).flat().join('; ')}) and is HELD: it cannot be started or closed until the heads of ${rev.need.join(', ')} have each ruled. ` +
+          reviewWaitLines(t, reviewState(t), roleRegistry()).join('; ') + '.');
+    }
     // reads like a bug report and carries no defect tag: the class guard will not hold it (task 396)
     if (looksLikeDefect(t)) warns.push(`#${id} reads like a defect and has no defect tag: a defect closes only with its class fixed (class, sites, refactor code, refactor tests, guard in the ground). ` +
       `If it is one, tag it defect (tags: ["defect"], CLI --tag defect); if not, tag it not-defect and hub lint stops listing it.`);
@@ -4955,6 +5384,8 @@ export function runTaskList(a) {
   const offset = Math.max(0, parseInt(a.offset, 10) || 0);
   const limit = a.limit != null ? Math.max(1, parseInt(a.limit, 10) || 1) : null;
   if (offset || limit != null) list = list.slice(offset, limit != null ? offset + limit : undefined);
+  // A task under cross-project review carries its verdicts in full on hub_task_get; the list says only where it stands.
+  list = list.map(t => { const st = t.review ? reviewState(t) : null; return st ? { ...t, review: { held: st.held, exempt: st.exempt, waiting: st.waiting } } : t; });
   return { count: list.length, total, offset, tasks: list };
 }
 
@@ -5117,6 +5548,8 @@ export function runTaskGet(a) {
   const openDeps = all.filter(x => deps.includes(String(x.id)) && x.status === 'open');
   if (openDeps.length) out.holding = openDeps.map(x => ({ ...brief(x), assignee: x.assignee || null, lastMoved: lastMoved(x, db) }));
   if (a.dossier) out.dossier = taskDossier(t, db);
+  const review = reviewView(t);
+  if (review) out.review = review;
   return out;
 }
 /* When a task last moved: its newest attempt, or the newest journal line that names it, in the last
@@ -5386,6 +5819,11 @@ export function runTaskUpdate(a) {
     let defectBypass = null;
     if (reclose) delete patch.status;
     else if (a.status === 'done') {
+      /* Before the closer check, which lets a task with no assignee, its author and a fleet role
+       * through: a task held for cross-project review closes only after the review, whoever asks.
+       * Only an owner role closes past it. */
+      const hold = ownerRoles().some(o => sameAuthor(author, o)) ? null : reviewHoldError(t, 'closed');
+      if (hold) throw hold;
       const foreign = checkCloser(t, author, a); patch.done = now(); patch.why = requireCloseWhy(a.why, t.id);
       // a defect closes on its class fixed, not its symptom (task 396; see defect.mjs)
       if (isDefectTask(t)) {
@@ -5417,7 +5855,9 @@ export function runTaskUpdate(a) {
     // A privileged change names its author and is signed with the author's key when this machine
     // holds it (docs/signatures.md, the sign-and-warn step).
     appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author));
-    rebuildTaskCache();
+    // new text or resources: who must rule is read again, and the verdicts on the old ones stop counting
+    const reviewed = (a.text != null || Array.isArray(a.resources)) ? reviewAfterEdit(t, { ...t, ...patch }, origin, author) : null;
+    const folded = rebuildTaskCache();
     /* Say WHAT changed, not just that something did. The line used to read "~ task #N → edited"
      * for every non-status edit, so the single most useful event in a coordination log — somebody
      * took this task — was indistinguishable from a typo fix in its text. A reader scanning the
@@ -5473,7 +5913,17 @@ export function runTaskUpdate(a) {
     const task = { ...t, ...patch };
     if (patch.status && patch.status !== 'done') delete task.done;   // as the fold does
     if (ownerWarning) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), ownerWarning] };
-    return { ok: true, task, ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
+    let review = null;
+    if (reviewed) {
+      const now1 = folded.tasks.find(x => x.id === t.id);
+      review = now1 ? reviewView(now1) : null;
+      const st = now1 ? reviewState(now1) : null;
+      depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []),
+        st ? (st.held ? `#${t.id} is HELD for cross-project review (${Object.keys(st.touches).join(', ')}): ${reviewWaitLines(now1, st, roleRegistry()).join('; ')}.`
+                      : `#${t.id} touches ${Object.keys(st.touches).join(', ')}; filed by an owner role, so it is recorded and not held.`)
+           : `#${t.id} no longer touches another project: its cross-project review is released.`] };
+    }
+    return { ok: true, task, ...(review ? { review } : {}), ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });
   /* A closed task holds nothing. `hub claim --task` marks a task started, and closing it used to
    * leave that mark live until its TTL ran out: the role's work queue still showed the task as
@@ -5724,7 +6174,11 @@ export function runInbox(a = {}) {
   const overdue = open.filter(t => t.deadline && t.deadline < today)
     .map(t => ({ id: t.id, project: t.project, deadline: t.deadline, assignee: t.assignee || null, text: (t.text || '').slice(0, 120) }));
   const unassigned = open.filter(t => !t.assignee)
-    .map(t => ({ id: t.id, project: t.project, importance: t.importance, text: (t.text || '').slice(0, 120) }));
+    .map(t => ({ id: t.id, project: t.project, importance: t.importance, text: (t.text || '').slice(0, 120),
+      ...(isReviewHeld(t) ? { awaitingReview: reviewState(t).waiting } : {}) }));
+  // open tasks the projects they touch have not all ruled on: not ready work, listed apart
+  const awaitingReview = open.filter(isReviewHeld)
+    .map(t => ({ id: t.id, project: t.project, waiting: reviewState(t).waiting, text: (t.text || '').slice(0, 120) }));
 
   const blocked = journalSince(hours).filter(e => e.kind === 'blocked')
     .map(e => ({ ts: e.ts, project: e.project, agent: e.agent, text: (e.text || '').slice(0, 200) }));
@@ -5742,8 +6196,8 @@ export function runInbox(a = {}) {
     .filter(c => (c.ttlMin ?? 240) !== 0 && !live.has(`${c.project}\0${c.area}\0${c.agent}`))
     .map(c => ({ project: c.project, area: c.area, agent: c.agent, since: c.since, ttlMin: c.ttlMin ?? 240 }));
 
-  const counts = { blocked: blocked.length, overdue: overdue.length, unassigned: unassigned.length, staleClaims: staleClaims.length, addressed: addressed.length };
-  return { counts, empty: Object.values(counts).every(n => n === 0), blocked, overdue, unassigned, staleClaims, addressed, windowHours: hours, generated: now() };
+  const counts = { blocked: blocked.length, overdue: overdue.length, unassigned: unassigned.length, staleClaims: staleClaims.length, addressed: addressed.length, ...(awaitingReview.length ? { awaitingReview: awaitingReview.length } : {}) };
+  return { counts, empty: Object.values(counts).every(n => n === 0), blocked, overdue, unassigned, ...(awaitingReview.length ? { awaitingReview } : {}), staleClaims, addressed, windowHours: hours, generated: now() };
 }
 
 // Deterministic dependency-graph planner over tasks' depends_on — the "probable
@@ -5782,9 +6236,13 @@ export function runTrajectory(a = {}) {
   // Same tag set the head sensor uses on the fleet side.
   const HOLD_TAGS = new Set(["hold", "parked", "owner-hold", "owner-blocked", "owner-held"]);
   const isHeld = (t) => (Array.isArray(t.tags) ? t.tags : []).some(x => HOLD_TAGS.has(String(x).toLowerCase()));
-  const heldIds = new Set(open.filter(isHeld).map(t => String(t.id)));
+  // Nor is one whose cross-project review is still out: it waits like a frozen root, and is
+  // listed apart (awaitingReview) so the count of ready work is not padded with it.
+  const reviewIds = new Set(open.filter(t => !isHeld(t) && isReviewHeld(t)).map(t => String(t.id)));
+  const awaitingReview = open.filter(t => reviewIds.has(String(t.id)));
+  const heldIds = new Set([...open.filter(isHeld).map(t => String(t.id)), ...reviewIds]);
   const held = open.filter(isHeld);
-  const graphable = open.filter(t => !isHeld(t) && !isOwnerOnly(t));
+  const graphable = open.filter(t => !isHeld(t) && !reviewIds.has(String(t.id)) && !isOwnerOnly(t));
   const ready = graphable.filter(t => openDeps(t).length === 0);
   const blocked = graphable.filter(t => openDeps(t).length > 0)
     .map(t => ({ ...short(t), waitingOn: openDeps(t) }));
@@ -5855,11 +6313,12 @@ export function runTrajectory(a = {}) {
 
   return {
     project: proj,
-    counts: { open: open.length, ready: ready.length, held: held.length, blocked: blocked.length,
+    counts: { open: open.length, ready: ready.length, held: held.length, awaitingReview: awaitingReview.length, blocked: blocked.length,
               ownerOnly: ownerOnly.length, cyclic: cyclic.length, depth: layers.length,
               criticalMinutes: Math.round(max) },
     ready: ready.map(short),
     held: held.map(short),
+    awaitingReview: awaitingReview.map(short),
     ownerOnly: ownerOnly.map(short),
     blocked,
     layers,
@@ -5897,11 +6356,14 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
   // read as available work while the tasks were frozen by decision.
   // The held ones are returned beside the list, so a caller can still show them:
   // dropped from every column, a held task fell off the agenda altogether.
-  let list = open.filter(t => !blocked(t) && !isHeldTask(t));
+  // A task the projects it touches have not all agreed to is not ready work either (cross-project
+  // review): it is returned in `reviewing`, so a caller can show it apart and not as work to take.
+  let list = open.filter(t => !blocked(t) && !isHeldTask(t) && !isReviewHeld(t));
   let held = open.filter(t => !blocked(t) && isHeldTask(t));
-  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); }
-  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); }
-  return { list, held, blocked: open.filter(blocked), openIds };
+  let reviewing = open.filter(t => !blocked(t) && !isHeldTask(t) && isReviewHeld(t));
+  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); reviewing = reviewing.filter(t => set.has(t.project)); }
+  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); reviewing = reviewing.filter(t => t.assignee === assignee); }
+  return { list, held, reviewing, blocked: open.filter(blocked), openIds };
 }
 
 /** Ids of the tasks an agent has started: a live claim on task:<id>. */
@@ -5926,7 +6388,7 @@ export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, projec
   const byId = new Map(open.map(t => [String(t.id), t]));
   const inProject = (t) => !project || project.has(t.project);
   const ageMin = (t) => { const c = t.created ? parseTs(t.created).getTime() : NaN; return Number.isFinite(c) ? (nowMs - c) / 60000 : null; };
-  const nobodys = (t) => { const age = ageMin(t); return !t.assignee && !isHeldTask(t) && !claimed.has(String(t.id)) && age != null && age >= unownedMin; };
+  const nobodys = (t) => { const age = ageMin(t); return !t.assignee && !isHeldTask(t) && !isReviewHeld(t) && !claimed.has(String(t.id)) && age != null && age >= unownedMin; };
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance || 'normal', assignee: t.assignee || null, text: (t.text || '').slice(0, 100) });
   const unowned = open.filter(t => inProject(t) && t.importance === 'high' && nobodys(t))
     .map(t => ({ t, age: ageMin(t) }))
@@ -6055,11 +6517,12 @@ export function runNext(a = {}) {
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length };
   }
-  const { list, blocked } = eligibleOpen(loadTasks().tasks, a);
+  const { list, blocked, reviewing } = eligibleOpen(loadTasks().tasks, a);
   if (!list.length) {
     return { task: null, why: blocked.length
       ? `nothing is ready: all ${blocked.length} open task(s) here wait on something still open (hub plan shows the chain)`
-      : 'nothing open here', blockedCount: blocked.length };
+      : reviewing.length ? `nothing is ready: ${reviewing.length} open task(s) here wait for another project's review (hub agenda lists them)` : 'nothing open here',
+      blockedCount: blocked.length, ...(reviewing.length ? { reviewingCount: reviewing.length } : {}) };
   }
   const goals = goalsOf(loadTasks().tasks);
   const goalOf = onGoal(goals);
@@ -6132,7 +6595,7 @@ export function ownerWaiting(tasks, { today = new Date().toISOString().slice(0, 
 export function runAgenda(a = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const { list, held, blocked } = eligibleOpen(loadTasks().tasks, a);
+  const { list, held, blocked, reviewing } = eligibleOpen(loadTasks().tasks, a);
   const sorted = [...list].sort(byUrgency(today3));
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance, deadline: t.deadline || null,
     assignee: t.assignee || null, text: (t.text || '').slice(0, 100),
@@ -6146,8 +6609,10 @@ export function runAgenda(a = {}) {
     agentReady: sorted.filter(t => !isOwner(t)).map(short),
     ownerButtons: sorted.filter(isOwner).map(short),
     held: held.map(short),
+    // waiting for the projects they touch to rule: not ready work, and not the owner's hold either
+    awaitingReview: reviewing.map(t => ({ ...short(t), waitingOn: (reviewState(t) || { waiting: [] }).waiting })),
     blocked: blocked.map(t => ({ ...short(t), waitingOn: (t.depends_on || []).map(String) })),
-    counts: { eligible: list.length, held: held.length, blocked: blocked.length,
+    counts: { eligible: list.length, held: held.length, awaitingReview: reviewing.length, blocked: blocked.length,
       agentReady: sorted.filter(t => !isOwner(t)).length, ownerButtons: sorted.filter(isOwner).length,
       unowned: nobody.unowned.length, deadlocks: nobody.deadlocks.length },
     generated: now(),
@@ -6304,6 +6769,8 @@ export function runClaim(a) {
     taskId = a.task;
     const t = runTaskGet({ id: a.task }).task;
     if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status} — there is nothing to start`);
+    const hold = reviewHoldError(t, 'started');
+    if (hold) throw hold;
     a = { ...a, project: a.project || t.project, area: taskClaimArea(t.id) };
   }
   // Name the fields actually missing: this error fired on 4 of 33 real hub_claim
@@ -6792,6 +7259,8 @@ export function runKanban({ doneWindowHours = 24, project = null } = {}) {
       assignee: t.assignee || null, depends_on: t.depends_on || [],
       resources: t.resources || [],
       blocked: isBlocked(t), overdue: !!(t.deadline && t.deadline < todayStr),
+      // waiting for the projects it touches to rule (cross-project review): not work to take yet
+      ...(isReviewHeld(t) ? { awaitingReview: reviewState(t).waiting } : {}),
     };
   }
 
