@@ -276,8 +276,12 @@ theirs() { n="$(node_of "$1")"; [ -n "$n" ] && ! mine "$1"; }
 # Restore group write over a SHARED hub after a merge created files as this user. Only when the
 # hub dir carries the group-write bit itself; a private hub keeps its own modes. Both chmods are
 # idempotent, so a run that changed nothing costs one find.
+# A shared hub is told by EITHER bit: group write, or setgid (only a shared dir is made setgid).
+# Seen 14.12 on a node: the hub dir itself had lost g+w (2755); the check on g+w alone then skipped every
+# run, and 27 files the root sync and the root operator created stayed rw-r--r-- -- the roles got
+# EACCES on the node journal and tasks.json. The setgid bit survives, so it restores g+w too.
 share_perms() {
-  [ -n "$(find . -maxdepth 0 -perm -g+w 2>/dev/null)" ] || return 0
+  [ -n "$(find . -maxdepth 0 \( -perm -g+w -o -perm -g+s \) 2>/dev/null)" ] || return 0
   chmod -R g+rwX . 2>/dev/null || true
   find . -type d ! -perm -g+s -exec chmod g+s {} + 2>/dev/null || true
 }

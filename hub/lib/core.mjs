@@ -319,7 +319,9 @@ export function releaseLock(lock) {
 export function shareMode(file) {
   try {
     const dir = fs.statSync(path.dirname(file));
-    if (!(dir.mode & 0o020)) return;                       // private directory — leave modes alone
+    // shared = group write OR setgid: a shared hub dir that lost g+w (seen 14.12, 2755) still
+    // carries setgid, and every file born in it must stay writable by the group
+    if (!(dir.mode & 0o020) && !(dir.mode & 0o2000)) return; // private directory — leave modes alone
     const st = fs.statSync(file);
     if ((st.mode & 0o060) === 0o060) return;               // already group rw
     fs.chmodSync(file, st.mode | 0o060);

@@ -328,6 +328,14 @@ printf 'node side\n' > "$TMP/s2/notes.md"
 (umask 022; HUBD_DIR="$TMP/s2" sh "$SCRIPT" >"$TMP/out19" 2>&1); rc=$?
 nw=$(find "$TMP/s2/.git" -type d ! -perm -g+w | wc -l | tr -d ' ')
 ok "$([ $rc -eq 2 ] && [ "$nw" = 0 ] && echo 1 || echo 0)" "shared hub: a sync that stops on a conflict still leaves .git group-writable (got $rc, $nw dirs without g+w)"
+# A shared hub whose dir lost group write (2755, setgid kept) is repaired, dir included.
+git clone -q "$TMP/origin3" "$TMP/s3"; chmod 2755 "$TMP/s3"
+printf 'z\n' > "$TMP/s3/local.md"; chmod 644 "$TMP/s3/local.md"
+printf 'w\n' > "$TMP/origin3/queues/r3.n.queue.md"
+git -C "$TMP/origin3" add -A && git -C "$TMP/origin3" -c user.name=t -c user.email=t@t commit -q -m q3
+HUBD_DIR="$TMP/s3" sh "$SCRIPT" >"$TMP/out8b" 2>&1
+ok "$([ "$(gw "$TMP/s3")" = 1 ] && [ "$(gw "$TMP/s3/local.md")" = 1 ] && echo 1 || echo 0)" \
+  "shared hub that lost g+w on its dir (setgid kept): the sync restores group write ($(ls -ld "$TMP/s3" | cut -c1-10))"
 # A private hub is left exactly as it was.
 git clone -q "$TMP/origin3" "$TMP/p"; chmod 700 "$TMP/p"
 printf 'y\n' > "$TMP/origin3/queues/r2.n.queue.md"
