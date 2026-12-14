@@ -29,4 +29,5 @@ The sensor wakes you with an event. Close every event within the same turn.
    - about yourself: dispatches per task, plan changes, where you yourself held things up.
    Three dispatches on a task with nothing delivered, or two snapshots in a row with no progress toward the track goal:
    change the method and record why.
-7. `PREEMPT` only for what is urgent. A turn ends with one card update and one hub_report.
+7. `PREEMPT` only for what is urgent. A turn that handled an event ends with one card update and one hub_report;
+   a turn with nothing to close writes nothing to the hub.

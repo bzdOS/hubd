@@ -15,6 +15,10 @@ a version here never migrates or deletes data.
   no one-shot probes, a rung drops out on a working turn's refusal until the provider's reset, the order is
   learned from working turns. A worker driven by a role loop does one dispatch per turn and does not wait on
   the queue itself. The turn fragment gains log reading in pieces and short waits as a sleep in the turn.
+- **The privacy check covers every commit of a branch, and a head's quiet turn writes nothing.** The privacy
+  fragment now asks for every line any commit since the base adds, not only the final diff: a fast-forward
+  merge carries intermediate commits into the base for good. A head's turn with no event to close no longer
+  ends with a card update and a report.
 
 - **A turn's reflection writes `rule: none` unless the turn measured something new, and a head sends upward
   only money and security.** One day of a team's reflections held 338 rules, 307 of them different, and not
