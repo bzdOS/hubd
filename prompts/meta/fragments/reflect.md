@@ -26,7 +26,10 @@ result_ref: <artifact name and check command, or "not measured", when task is se
 - `instead` is `none` only with `obstacle: none` and `result: done`, or `no` for a turn that found no work; anywhere else
   `none` there is refused.
 - Do not invent measurements; with no measurement, write "not measured" and say in `instead` what you would measure it with.
-- `rule`: one rule, what this turn taught, in your own words, or `none`. Not the lines of this block restated, and
+- `rule`: `none` by default. Write a rule only when this turn gave a NEW measurement that is in neither your rules
+  nor the project's laws; what was said before is not said again, and a turn spent standing or waiting is always `none`
+  (one day of a team: 338 rules, 307 different, none fit for a law; one idle role wrote its idling rule nine times).
+  A rule is one rule, what this turn taught, in your own words. Not the lines of this block restated, and
   not several joined: a `;` outside backticks is refused.
 <!-- wish: a rule is not this block's lines restated; no check -->
 - A rule said by 2 roles within 7 days is a candidate for the project's laws, and the

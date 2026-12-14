@@ -4,6 +4,15 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.93 — unreleased
+
+- **A turn's reflection writes `rule: none` unless the turn measured something new, and a head sends upward
+  only money and security.** One day of a team's reflections held 338 rules, 307 of them different, and not
+  one fit for a law: a role standing idle wrote its idling rule nine times. The rule line is now `none` by
+  default; it is written only for a measurement that is in neither the role's rules nor the project's laws,
+  and a turn spent standing or waiting is always `none`. Hardware left the list of what a head escalates: a
+  node's disk, memory or a stuck guest is the head's own to fix.
+
 ## 0.9.92 — 2026-12-13
 
 - **The hub hands out a project's memory notes: `hub recall` finds them and `hub_context` points at
