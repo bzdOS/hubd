@@ -6,6 +6,10 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A shared hub stays group-writable even after its own directory lost group write.** The sync's permission
+  repair and the per-file `shareMode` told a shared hub by the group-write bit of the hub directory alone; a hub
+  directory that had dropped to 2755 turned both off, and files the root sync created stayed rw-r--r-- — roles in
+  the group then failed with EACCES on the node journal and `tasks.json`. Setgid now marks a shared hub as well.
 - **How a head holds the goal is in the template, not in each fleet's copy.** A new fragment, `head-judgement`,
   carries what every head needs and the fleet kept in Russian prose of its own: walk the goal's blockers and its
   acceptance every turn, the cause before a repeat, never around a policy refusal, escalation is a queue send,
