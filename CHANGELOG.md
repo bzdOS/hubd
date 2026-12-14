@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **How a head holds the goal is in the template, not in each fleet's copy.** A new fragment, `head-judgement`,
+  carries what every head needs and the fleet kept in Russian prose of its own: walk the goal's blockers and its
+  acceptance every turn, the cause before a repeat, never around a policy refusal, escalation is a queue send,
+  red by the class of its cause, code apart from the one full run on the latest commit, shared stands get no
+  experiments and a normal test does not kill the node, and what becomes a project law.
+
 - **Complex work is analysed by the worker, the head chooses; the fleet's model routing no longer claims probes.**
   The head template said a head builds the options and the worker proposes no fixes, while the fleet ran the
   opposite: a head that dug causes out of logs itself was the failure that night. Now a head does itself only

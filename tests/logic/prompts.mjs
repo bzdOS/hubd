@@ -226,7 +226,7 @@ ok(JSON.stringify(P.lineDiff('a\nb\nc', 'a\nx\nc')) === JSON.stringify(['+2: x',
 {
   const files = JSON.parse(execSync('npm pack --dry-run --json --ignore-scripts', { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))[0].files.map(f => f.path);
   ok(['worker', 'head', 'orchestrator'].every(t => files.includes(`prompts/meta/${t}.md`)) &&
-    files.filter(f => f.startsWith('prompts/meta/fragments/')).length === 8 && files.includes('hub/lib/prompts.mjs'),
-    'prompts: npm pack ships prompts/meta, its 8 fragments and the renderer');
+    files.filter(f => f.startsWith('prompts/meta/fragments/')).length === 9 && files.includes('hub/lib/prompts.mjs'),
+    'prompts: npm pack ships prompts/meta, its 9 fragments and the renderer');
 }
 done();
