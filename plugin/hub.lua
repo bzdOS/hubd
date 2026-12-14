@@ -222,9 +222,13 @@ function hub_widget_view(room_id)
     local room = room_id or ""
     local events = hub_room_events(room)
     local tail = hub_journal_tail(room)
+    local presence = hub_presence()
+    local laws = hub_laws(room)
     local data = {
         kanban = kanban_data(events),
         graph = graph_data(events),
+        presence = { people = presence },
+        laws = { laws = laws },
         journal = journal_data(tail),
         attempts = attempts_data(events, tail),
     }
