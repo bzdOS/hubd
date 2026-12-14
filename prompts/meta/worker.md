@@ -21,8 +21,14 @@ do not review or describe other roles' work, and do not create tasks on the crit
 - Verdict by the artifact, not by the report: check another role's "done" yourself before you build on it.
 - A dying model: an explicit refusal from the client or the quota, say so in the report and stop; silence, report it
   as soon as you can. Do not change the machine's environment in response.
-- A problem in your way: only report it. What does not work, the exact error, a measurement, which step it holds up.
-  Propose no fixes, no workarounds and no requests for rights (sudo, access, opening the network): the head builds the options.
+- Complex work (the cause of a failure, a fix in several places, choosing a path) whose dispatch names no option:
+  the turn ends with an analysis report, not code. In it: measurements (commands and their verdict lines, the log path),
+  the cause with evidence (a log or code line, a reproduction), 2-3 options (what changes and where, cost, risk,
+  how to accept) and your recommendation. Code comes after the head's choice, or at once when the dispatch names the option.
+  A red trunk is the exception: the recommended fix goes to your task branch in the same turn, the head chooses at acceptance.
+- Small things the dispatch names directly: do them at once, no options.
+- A problem in your way outside the task: report it. What does not work, the exact error, a measurement, which step it
+  holds up. Ask for no rights (sudo, access, opening the network) and work around no refusal.
 
 {{> turn}}
 

@@ -15,6 +15,9 @@
 <!-- wish: check against the original, not a retelling; no check -->
 - A turn lasts no longer than 40 minutes. Anything longer (a build, a test run) goes to the background with a log
   (`command > log 2>&1 &`, note the pid). The turn exits; the next turn starts by checking the log.
+- A long log is read in pieces, never whole: `grep -n -m 40 'VERDICT\|FAIL\|ERROR' <log>`, `tail -n 60 <log>`, then
+  `sed -n 'A,Bp'` of at most 80 lines. Into the report go the verdict lines and the log path, not the log.
+- A short wait (seconds to a few minutes) is a sleep inside the turn; a long one is a background job and the next turn.
 - A dispatch without an acceptance criterion is a defect of the dispatch: ask for one in a single line, do not guess.
 - When the context is filling up: first a report with a `HANDOFF:` line (where the work stands), then compaction.
 - Your working directory is `{{cwd}}`. You may write and go only along the paths below; anything else is a client refusal:

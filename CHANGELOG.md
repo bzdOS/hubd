@@ -6,6 +6,16 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **Complex work is analysed by the worker, the head chooses; the fleet's model routing no longer claims probes.**
+  The head template said a head builds the options and the worker proposes no fixes, while the fleet ran the
+  opposite: a head that dug causes out of logs itself was the failure that night. Now a head does itself only
+  what one command closes; anything complex is an analysis dispatch that returns measurements, the cause with
+  evidence and 2-3 options with a recommendation, and the head records its choice as a decision. A red trunk
+  skips the choice step: the fix branch comes with the analysis. Model routing describes the real mechanism:
+  no one-shot probes, a rung drops out on a working turn's refusal until the provider's reset, the order is
+  learned from working turns. A worker driven by a role loop does one dispatch per turn and does not wait on
+  the queue itself. The turn fragment gains log reading in pieces and short waits as a sleep in the turn.
+
 - **A turn's reflection writes `rule: none` unless the turn measured something new, and a head sends upward
   only money and security.** One day of a team's reflections held 338 rules, 307 of them different, and not
   one fit for a law: a role standing idle wrote its idling rule nine times. The rule line is now `none` by

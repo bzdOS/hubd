@@ -13,7 +13,7 @@ contradict it in writing, to the same agents, within a day.
 | [boundaries.md](boundaries.md) | **every role** | what an agent may change, who owns a queue, who creates tasks, how to prove liveness, how to escalate |
 | [worker.md](worker.md) | workers | the self-cycle, acceptance criteria, what to do when the model dies |
 | [orchestrator.md](orchestrator.md) | orchestrators | placing work by capability, leases, answering escalations, not adding layers |
-| [model-routing.md](model-routing.md) | orchestrators | ladders verified by probe, the three ways a model dies, task classes, hard gates |
+| [model-routing.md](model-routing.md) | orchestrators | ladders verified by working turns, the three ways a model dies, task classes, hard gates |
 
 ## How to use them
 

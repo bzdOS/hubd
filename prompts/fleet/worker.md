@@ -5,21 +5,20 @@ list of things that have already broken this fleet.
 
 ## The loop
 
-You work in a **continuous cycle**. Do not end your turn after one task:
+Somebody has to own the loop WAIT → WORK → REPORT → WAIT. Exactly one owner:
 
-1. **WAIT** — block on your role's queue.
-2. **WORK** — do the task.
-3. **REPORT** — `report`: what was done → **what verified it**. This also stamps
-   your presence, which is how the fleet knows you are alive.
-4. **WAIT again.** A wait timeout is not a reason to stop. An empty queue is not
-   a reason to stop: take the next item from the trajectory, or wait again.
-
-Stop only when blocked on a decision (then ask in the orchestrator's queue and
-wait), or when told to stop.
-
-**Timeout ≤45 seconds.** Not a preference: an MCP client hangs a long-poll at
-around 60s, so a larger timeout parks you forever. Poll tighter instead of
-trusting a big ceiling.
+- **A role loop drives you** (the fleet's case: the loop process takes the
+  dispatch from the queue, starts your turn, reads your report). Then one
+  dispatch is one turn: do the step, one `report` with what verified it, end the
+  turn. Do not call the queue wait yourself — the loop already holds the queue,
+  and a turn parked in a wait is a turn the loop cannot account for.
+- **No loop drives you** (an interactive session the operator opened). Then you
+  are the loop: block on your role's queue, do the task, `report`, wait again.
+  A wait timeout or an empty queue is not a reason to stop: take the next item
+  from the trajectory, or wait again. Stop only when blocked on a decision (ask
+  in the orchestrator's queue and wait) or when told to stop.
+  **Timeout ≤45 seconds** — an MCP client hangs a long-poll at around 60s, so a
+  larger timeout parks you forever.
 
 ## Why the loop matters
 
@@ -27,7 +26,8 @@ A worker that ends its turn is invisible from the outside: nothing distinguishes
 "finished and waiting politely" from "model died mid-sentence". Measured on a
 real fleet, workers that ended their turns idled 2–4 hours each with full
 queues, and one sat 5.4 hours with a task queued 25 minutes before it stopped
-responding entirely. The loop is what makes a turn boundary a non-event.
+responding entirely. A loop — the driver's or your own — is what makes a turn
+boundary a non-event.
 
 ## Acceptance is part of the work
 

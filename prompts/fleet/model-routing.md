@@ -1,4 +1,4 @@
-# Model routing — pick by task, verify by probe
+# Model routing — pick by task, verify by the working turn
 
 For orchestrators choosing which model runs a task, and for anyone maintaining
 the ladders. Companion to [boundaries.md](boundaries.md) and
@@ -10,9 +10,12 @@ Never encode "model X works" as knowledge. It depends on the **node** (some
 tiers are geo-locked and answer only through an egress in another region), on
 the hour (free quotas exhaust daily), and on the provider's mood.
 
-So a model slot is a **ladder** — an ordered list of candidates — and the
-spawner **probes each rung with a real one-shot request**, taking the first that
-answers, trying direct first and a proxied egress second.
+So a model slot is a **ladder** — an ordered list of candidates. There are no
+probes: a one-shot "reply ok" request proves nothing about a real turn and burns
+the same quota. The spawner takes the first rung that has not dropped out by a
+fact — the client is missing, or a **working turn** on it ended in a refusal whose
+reset time is known. The order of the rungs is learned (a bandit over the
+outcomes of working turns), not set by hand.
 
 > **Scar.** A measurement across two nodes on one afternoon: one tier answered
 > directly on both; one answered only through a proxy on both and refused
@@ -38,8 +41,10 @@ answers, trying direct first and a proxied egress second.
 > frame changed constantly and the monitor read all three as *working*. The
 > fleet's two heads were dead and looked healthy.
 
-**A death moves the role, it does not park it.** On an explicit refusal or a
-silence, the spawner takes the next rung of the ladder at once. A role that waits
+**A death moves the role, it does not park it.** A working turn that ends in an
+explicit refusal, an empty answer or an invalid one marks that rung out until the
+provider's reset, records a failure for the bandit, and the next turn takes the
+next rung at once. A silence is caught by the turn's own timeout, not by a probe. A role that waits
 for its quota to reset while another rung answers is down by choice. Backing off
 on capacity for more than an hour, on work the goal is blocked by, is an
 incident to fix, not a normal state to report.
@@ -49,9 +54,10 @@ incident to fix, not a normal state to report.
 > rungs answering. The same night a worker kept retrying a model that refused
 > with "not available in your region" instead of stepping down.
 
-**Consequence:** liveness at the model level can only be established by asking
-and getting something back. Probe before you place work, and treat "busy
-indicator plus no output and no hub call" as a stall, not as work.
+**Consequence:** liveness at the model level is established only by a turn that
+did real work and got something back. Count working turns, not processes or
+probes, and treat "busy indicator plus no output and no hub call" as a stall,
+not as work.
 
 ## Classify the task before choosing
 
@@ -96,7 +102,8 @@ the spec in the context and the task drops a tier.
 
 Do not put both project heads on the same rung. One quota wall or one dead
 egress should not take out every orchestrator at once. Give the second head a
-different first rung, ideally on a different route.
+different first rung, ideally on a different route. Where a bandit orders the
+ladder, split the heads by account or route, not by hand-fixed order.
 
 ## Watch the escalation rate
 
