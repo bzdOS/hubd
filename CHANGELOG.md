@@ -6,6 +6,13 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **`DONE: #<id>` answers the blocks its author was sent about the task.** A send about a task already
+  acked the sender's own blocks about it ("a reply is an ack"); the report that closes the task did not, so a
+  role that did the work and closed the task kept an unacked block, its loop took the turn for undone and
+  ordered the closed task again. A report now acks the author's delivered blocks about each task it closed, or
+  found closed already (`repliedAcked` in the reply). A `DONE:` the hub refused (not yours, no ground, an id no
+  task has) and a report without `DONE:` ack nothing. `DONE: #a, #b` also read the second id wrongly: the
+  space after the comma kept the `#` from being stripped, so #b was reported as missed.
 - **A lesson refused is a report refused whole.** A `REFLECT` block in the text that names a task and a lesson was checked (lesson length, `result_ref` length, the task itself) only after the card and the journal had been written: the writer got the refusal, took the report for lost, sent it again, and the journal held it twice. The check now runs before anything is written, as it already did for the `reflect` field.
 - **`hub log -p <project>` reads that project.** The project was read only as the first word; `-p` and `--project` were taken and ignored, and the whole journal came back under a question about one project. Both forms now name it, and two different projects are refused.
 - **A verdict can judge a commit, and only a head writes one.** A gate that lets a commit into the main branch

@@ -484,7 +484,7 @@ A block you take is leased to your session: if the session ends without acking i
 wait for the role hands it out again, marked "again, N of 3". A turn that died no longer takes its
 orders with it. A block that comes again and was in fact handled: ack it, and it stops.
 Ack the blocks of a turn in one call: `hub queue ack <role> <id> <id> …`. A reply is an ack too: a send
-`--task <id>` from you acks the blocks you were sent about that task.
+`--task <id>` from you, or a report that closes it (`DONE: #<id>`), acks the blocks you were sent about that task.
 **A message for another role goes to that role**: send it there yourself, or pass the block on whole
 with `hub queue forward <id> <role> --from <you>` (`hub_queue_forward`). Never retell it: what the
 retelling leaves out does not arrive. A send to a queue that has no reader (never read on any node,

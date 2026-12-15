@@ -32,7 +32,7 @@ import { startToken } from './session.mjs';
 import { segmentBytes } from './core.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
-  roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
+  roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -1456,9 +1456,11 @@ export function getUnacked(role, { root } = {}) {
 }
 
 /* A reply is an ack. The recipient of a block about task T that sends anything about T has handled
- * the block: it answered. Measured on one head: 304 "unacked", most of them answered within minutes
- * and never acked, and a sender escalated a reader that was alive. Acks the replying role's
- * delivered blocks that carry "· task #T"; returns their ids. */
+ * the block: it answered. The answer is a send about T (queueSendChecked) or a report that closed T
+ * (DONE: #T in hub_report, which core.mjs reaches through setReportReplyAck). Measured on one head:
+ * 304 "unacked", most of them answered within minutes and never acked, and a sender escalated a
+ * reader that was alive. Acks the replying role's delivered blocks that carry "· task #T"; returns
+ * their ids. */
 export function ackRepliedBlocks(role, task, { root } = {}) {
   if (!role || task == null || task === '') return [];
   const r = root ?? resolveQueueRoot();
@@ -2525,6 +2527,10 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
      * the middle of its turn still comes back to the next reader (redeliverable), unseen here. */
     ...(repliedAcked.length ? { repliedAcked } : {}) };
 }
+
+/* A report that closed a task answers the blocks its author was sent about it. The root is the one
+ * the report's own delivery below uses. */
+setReportReplyAck((role, task) => ackRepliedBlocks(role, task, { root: resolveQueueRoot() }));
 
 /* A report addressed to a role (hub_report to / TO:) is delivered to its queue (task 383). A role is
  * one with a role card or a queue file; a short name stands for the one fleet role that ends in it. Anything else is said back as not delivered, never dropped silently. */

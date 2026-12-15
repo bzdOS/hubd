@@ -3424,7 +3424,7 @@ function misshapenDone(line, tasks) {
  * several, those of the project; still several, it resolves to none and names them. A DONE: line,
  * a VERDICT: line, a queue header and the stats read a reference by this one rule. */
 export function resolveTaskRef(raw, tasks, { project, node } = {}) {
-  const id = String(raw).replace(/^#/, '').trim();
+  const id = String(raw).trim().replace(/^#/, '').trim();   // "DONE: #a, #b" hands over " #b"
   if (tasks.some(t => String(t.id) === id)) return { id, known: true };
   if (!/^\d+$/.test(id)) return { id, known: false };
   if (node && tasks.some(t => String(t.id) === `${node}-${id}`)) return { id: `${node}-${id}`, known: true };
@@ -3705,6 +3705,10 @@ function parseNextStep(body) {
  * transport here rather than being imported (see runAudit for the same cycle). */
 let reportDelivery = null;
 export function setReportDelivery(fn) { reportDelivery = fn; }
+/* How a report that closed a task answers the blocks its author was sent about it (ackRepliedBlocks
+ * in lib/queue.mjs), registered the same way and for the same reason. */
+let reportReplyAck = null;
+export function setReportReplyAck(fn) { reportReplyAck = fn; }
 
 export function runReport(a) {
   const project = a.project || 'general';
@@ -3890,6 +3894,17 @@ export function runReport(a) {
   if (summary.doneNotYours) summary.doneNotYoursNote = `not closed: ${summary.doneNotYours.map(x => `#${x.id} is ${x.assignee}'s`).join(', ')} — a task assigned to another role is closed by that role; naming it in your report is enough.`;
   if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add the lines ${DEFECT_LINES} to the report, or close it with hub task done <id> --force.`;
   if (summary.doneNoGround) summary.doneGround = `not closed: ${summary.doneNoGround.join(', ')} — a DONE: line closes on the ground the report gives; add a FACT: line with what was checked and what it showed.`;
+  /* A DONE: is the last word a role says about a task, so it answers the blocks the role was sent
+   * about it, as a send about the task does (ackRepliedBlocks): without it the block stayed unacked,
+   * the role's loop took the turn for undone and ordered the closed task again. Only a task this
+   * report closed, or one that was closed already, counts: a DONE: the hub refused (not yours, no
+   * ground, a defect without its lines) is no answer, and a report without DONE: acks nothing. A
+   * failed ack never fails the report. */
+  if (reportReplyAck && (summary.done.length || summary.doneAlready.length)) {
+    const acked = [];
+    for (const id of new Set([...summary.done, ...summary.doneAlready].map(String))) { try { acked.push(...reportReplyAck(by, id)); } catch {} }
+    if (acked.length) summary.repliedAcked = acked;
+  }
   for (const t of b.task) { try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {} }
   /* A verdict is its own entry, filed under the task's project: the stats read the outcome of an
    * attempt from it, and nothing else about the task changes. Its text opens with the word in

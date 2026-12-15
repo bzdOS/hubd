@@ -1440,6 +1440,68 @@ const AK = mktmp();
 }
 
 
+// ── a report that closes a task answers the blocks its author was sent about it ──
+// The block about T is acked by a DONE: #T the hub took (closed now, or closed already), as by a send about T;
+// a DONE: it refused, and a report with no DONE:, answer nothing.
+{
+  const DQ = mktmp();
+  const prevDir = process.env.HUBD_TEAM_DIR; process.env.HUBD_TEAM_DIR = DQ;
+  core.setHubBase(DQ); core.ensureHubDirs();
+  core.runResourceSet({ slug: 'dn-head', type: 'role', attrs: { rank: 'head', project: 'dn' }, by: 'owner' });
+  for (const w of ['dn-dev', 'dn-other']) core.runResourceSet({ slug: w, type: 'role', attrs: { rank: 'worker', project: 'dn', head: '[[dn-head]]' }, by: 'owner' });
+  const add = (text, assignee) => core.runTaskAdd({ project: 'dn', text, by: 'dn-head', assignee }).task.id;
+  const tA = add('build the A part of the relay', 'dn-dev'), tB = add('build the B part of the relay', 'dn-dev');
+  const tC = add('build the C part of the relay', 'dn-other'), tD = add('build the D part of the relay', 'dn-dev');
+  const send = (role, task, what) => queueLib.queueSendChecked(role, what, { from: 'dn-head', root: DQ, task, newReader: true });
+  // the tasks a role was sent about and has not acked, read from the headers of its blocks
+  const waiting = (role) => {
+    const qd = path.join(DQ, 'queues');
+    const heads = fs.readdirSync(qd).filter(f => f.startsWith(role + '.') && f.endsWith('.queue.md'))
+      .flatMap(f => fs.readFileSync(path.join(qd, f), 'utf8').split('\n')).filter(l => l.startsWith('## '));
+    return queueLib.getUnacked(role, { root: DQ }).blocks
+      .map(b => { const h = heads.find(l => new RegExp(`· id ${b.id}(\\s|$)`).test(l)); const m = h && /· task #(\S+)/.exec(h); return m ? m[1] : '?'; }).sort();
+  };
+  for (const t of [tA, tB, tC, tD]) send('dn-dev', t, `take #${t}`);
+  send('dn-other', tB, `look at #${tB} too`);
+  await queueLib.queueWait('dn-dev', { timeout: 0, root: DQ });
+  await queueLib.queueWait('dn-other', { timeout: 0, root: DQ });
+  const all = [tA, tB, tC, tD].map(String).sort();
+  ok(JSON.stringify(waiting('dn-dev')) === JSON.stringify(all), `report acks: dn-dev holds four blocks, one per task (${JSON.stringify(waiting('dn-dev'))})`);
+
+  const fact = core.runReport({ project: 'dn', by: 'dn-dev', task: tD, text: `FACT: #${tD} builds, the frames are 5 of 5` });
+  ok(!fact.repliedAcked && waiting('dn-dev').length === 4, 'report acks: a FACT: about the task answers nothing');
+
+  const notYours = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tC}\nFACT: the C part builds, ls build/ shows 5 frames` });
+  ok(notYours.doneNotYours && !notYours.done.length && !notYours.repliedAcked && waiting('dn-dev').length === 4,
+    `report acks: a DONE: the hub refused (the task is another role's) acks nothing (${JSON.stringify(notYours.doneNotYours)})`);
+  const noGround = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tD}` });
+  ok(noGround.doneNoGround && !noGround.repliedAcked && waiting('dn-dev').length === 4, 'report acks: a DONE: with no ground, refused, acks nothing');
+  const missed = core.runReport({ project: 'dn', by: 'dn-dev', text: 'DONE: #99999\nFACT: a typo of an id that no task has' });
+  ok(missed.doneMissed.length === 1 && !missed.repliedAcked && waiting('dn-dev').length === 4, 'report acks: a DONE: of an id no task has acks nothing');
+
+  const closed = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tA}\nFACT: the A part builds, ls build/ shows 5 frames` });
+  ok(closed.done.map(String).includes(String(tA)) && JSON.stringify(closed.repliedAcked.length) === '1' &&
+    JSON.stringify(waiting('dn-dev')) === JSON.stringify([tB, tC, tD].map(String).sort()),
+    `report acks: DONE: #${tA} acks the block about ${tA} and no other of dn-dev's (${JSON.stringify(closed.repliedAcked)}, left ${JSON.stringify(waiting('dn-dev'))})`);
+  ok(JSON.stringify(waiting('dn-other')) === JSON.stringify([String(tB)]), "report acks: another role's block about the same kind of task is not touched");
+
+  // the order comes again about a task that is closed already: DONE: #T is a no-op for the task and still an answer
+  send('dn-dev', tA, `#${tA} once more, please`);
+  await queueLib.queueWait('dn-dev', { timeout: 0, root: DQ });
+  ok(waiting('dn-dev').includes(String(tA)), 'report acks: the second order about the closed task waits');
+  const again = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tA}\nFACT: the A part was built and closed before, ls build/ shows 5 frames` });
+  ok(again.doneAlready.map(String).includes(String(tA)) && again.done.length === 0 && (again.repliedAcked || []).length === 1 &&
+    JSON.stringify(waiting('dn-dev')) === JSON.stringify([tB, tC, tD].map(String).sort()),
+    `report acks: DONE: of a task closed already is an answer too (${JSON.stringify(again.repliedAcked)})`);
+
+  const both = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tB}, #${tD}\nFACT: B and D build, ls build/ shows 5 frames each` });
+  ok(both.done.length === 2 && both.repliedAcked.length === 2 && JSON.stringify(waiting('dn-dev')) === JSON.stringify([String(tC)]),
+    `report acks: one report closing two tasks answers the blocks of both (${JSON.stringify(both.repliedAcked)})`);
+  if (prevDir === undefined) delete process.env.HUBD_TEAM_DIR; else process.env.HUBD_TEAM_DIR = prevDir;
+  core.setHubBase(T0); core.ensureHubDirs();
+}
+
+
 // ── a message about a task points at it: 600 characters at most, the task holds the text (task 387) ──
 {
   const LQ = mktmp();
