@@ -3723,6 +3723,22 @@ export function runReport(a) {
   // Only the second kind is what the strict check below is about, so they cannot share a flag.
   let explicitNote = false, allTasks = null;
   const knownTasks = () => (allTasks ||= loadTasks().tasks);
+  /* The lesson a reflection binds to a task, as the field or as the text's REFLECT block, is checked
+   * here too, before anything is written: refused after the card and the journal were written, the
+   * writer took the report for lost and sent it again, and the journal held it twice. */
+  const textReflect = rf ? null : readReflect(a.text);
+  const taskRetro = rf ? ((rf.task || rf.learned) ? rf : null) : ((textReflect && (textReflect.task || textReflect.learned)) ? textReflect : null);
+  let retroTask = null;
+  if (taskRetro) {
+    if (!taskRetro.task) throw new Error('reflect: learned/result_ref requires task (the task id this lesson is about)');
+    if (!taskRetro.learned) throw new Error('reflect: task is set but learned is required (one line: what was learned about the task)');
+    if (String(taskRetro.learned).length > LEARNED_MAX) throw new Error(`reflect: learned is ${String(taskRetro.learned).length} chars, ${LEARNED_MAX} at most`);
+    if (taskRetro.result_ref && String(taskRetro.result_ref).length > RESULT_REF_MAX) throw new Error(`reflect: result_ref is ${String(taskRetro.result_ref).length} chars, ${RESULT_REF_MAX} at most`);
+    const rtask = resolveTaskRef(taskRetro.task, knownTasks(), { project: slug });
+    if (rtask.ambiguous) throw new Error(`reflect: task #${taskRetro.task} is ${rtask.ambiguous.join(', ')}; name one of them whole.`);
+    if (!rtask.known) throw new Error(`reflect: no task #${taskRetro.task}. A lesson must name a task the hub holds.`);
+    retroTask = rtask.id;
+  }
   for (const raw of String(a.text || '').split('\n')) {
     const ln = raw.replace(/\s+$/, '');
     if (!ln.trim()) continue;
@@ -3926,24 +3942,13 @@ export function runReport(a) {
   /* The writer hears at once what a digest would make of its reflection: a block off the list is
    * still filed (a refusal would lose the report), and the reply says what was off. */
   if (rf) summary.reflect = { level: rf.level, source: 'field' };
-  else {
-    const t = readReflect(a.text);
-    if (t) summary.reflect = { level: t.level, source: 'text', ...(t.problems.length ? { problems: t.problems } : {}) };
-  }
+  else if (textReflect) summary.reflect = { level: textReflect.level, source: 'text', ...(textReflect.problems.length ? { problems: textReflect.problems } : {}) };
   // Task learning loop (step 1, A): a reflection bound to a task with a lesson becomes a retro event.
-  const taskRetro = (rf && (rf.task || rf.learned)) ? rf : (!rf ? (() => { const t = readReflect(a.text); return (t && (t.task || t.learned)) ? t : null; })() : null);
-  if (taskRetro && (taskRetro.task || taskRetro.learned)) {
-    if (!taskRetro.task) throw new Error('reflect: learned/result_ref requires task (the task id this lesson is about)');
-    if (!taskRetro.learned) throw new Error('reflect: task is set but learned is required (one line: what was learned about the task)');
-    if (String(taskRetro.learned).length > LEARNED_MAX) throw new Error(`reflect: learned is ${String(taskRetro.learned).length} chars, ${LEARNED_MAX} at most`);
-    if (taskRetro.result_ref && String(taskRetro.result_ref).length > RESULT_REF_MAX) throw new Error(`reflect: result_ref is ${String(taskRetro.result_ref).length} chars, ${RESULT_REF_MAX} at most`);
-    const rtask = resolveTaskRef(taskRetro.task, knownTasks(), { project: slug });
-    if (rtask.ambiguous) throw new Error(`reflect: task #${taskRetro.task} is ${rtask.ambiguous.join(', ')}; name one of them whole.`);
-    if (!rtask.known) throw new Error(`reflect: no task #${taskRetro.task}. A lesson must name a task the hub holds.`);
-    const tObj = knownTasks().find(x => String(x.id) === rtask.id);
+  if (retroTask) {
+    const tObj = knownTasks().find(x => String(x.id) === retroTask);
     const origin = tObj._origin || { node: JOURNAL_NODE, id: tObj.id };
     const rec = {
-      by, trigger: (summary.done && summary.done.map(String).includes(String(rtask.id))) ? 'close' : 'turn',
+      by, trigger: (summary.done && summary.done.map(String).includes(String(retroTask))) ? 'close' : 'turn',
       result: rf ? rf.result : (taskRetro.result || null),
       learned: String(taskRetro.learned).trim(),
       outcome_class: (rf ? rf.obstacle : (taskRetro.obstacle || 'none')) || 'none',
@@ -3952,8 +3957,8 @@ export function runReport(a) {
     // Same append-only path/order as attempt: append the origin-keyed event line, then shareMode.
     // No cache rebuild here (keeps task cache/mtimes untouched; dossier reads fold on next claim).
     withLock(TASK_EVENTS, () => appendTaskEvent({ ts: now(), node: origin.node, ev: 'retro', id: origin.id, keyed: 'origin', r: rec }));
-    reflectAppendLocal({ ts: now(), project: tObj.project || slug, agent: by, kind: 'retro', task: rtask.id, text: `lesson #${rtask.id}: ${rec.learned}` });
-    summary.retro = { task: rtask.id, by, trigger: rec.trigger };
+    reflectAppendLocal({ ts: now(), project: tObj.project || slug, agent: by, kind: 'retro', task: retroTask, text: `lesson #${retroTask}: ${rec.learned}` });
+    summary.retro = { task: retroTask, by, trigger: rec.trigger };
   }
   /* A report addressed to someone (to, or TO: lines) reaches that role's queue (task 383). It was
    * written to the card and the journal with the addressee on it, and no reader takes either: a

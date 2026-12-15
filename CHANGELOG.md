@@ -6,6 +6,7 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A lesson refused is a report refused whole.** A `REFLECT` block in the text that names a task and a lesson was checked (lesson length, `result_ref` length, the task itself) only after the card and the journal had been written: the writer got the refusal, took the report for lost, sent it again, and the journal held it twice. The check now runs before anything is written, as it already did for the `reflect` field.
 - **`hub log -p <project>` reads that project.** The project was read only as the first word; `-p` and `--project` were taken and ignored, and the whole journal came back under a question about one project. Both forms now name it, and two different projects are refused.
 - **A verdict can judge a commit, and only a head writes one.** A gate that lets a commit into the main branch
   asked the journal whether a head had accepted it by matching the line a person reads ("decision: ACCEPT <sha>"),

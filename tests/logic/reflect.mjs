@@ -550,4 +550,16 @@ for (const [h, agent] of [[10, 'dev-m'], [11, 'dev-n']]) core.journalAppend({ ts
     'MCP: hub_law takes the rule itself — a law the head dictates, with no reflection behind it');
 }
 
+// ── a lesson refused is refused whole: nothing of the report is written ──
+// 15.12: a REFLECT block whose learned ran over the cap was refused after the card and the journal
+// were written; the writer resent the report, and the journal held it twice.
+{
+  const before = tail().length;
+  const long = 'x'.repeat(700);
+  ok(throws(() => core.runReport({ project: P, agent: 'dev-l', text: `FACT: built it\nNOTE: once\nREFLECT\ngoal: g\ntask: 1\nresult: done\nobstacle: none\ninstead: none\nrule: none\nlearned: ${long}` }),
+    /learned is 700 chars, 600 at most/) && tail().length === before, 'lesson: a REFLECT block with learned over the cap is refused, and nothing written');
+  ok(throws(() => core.runReport({ project: P, agent: 'dev-l', text: 'NOTE: once\nREFLECT\ngoal: g\ntask: nosuch-999\nresult: done\nobstacle: none\ninstead: none\nrule: none\nlearned: short' }),
+    /no task #nosuch-999/) && tail().length === before, 'lesson: a REFLECT block on a task the hub does not hold is refused, and nothing written');
+}
+
 done();
