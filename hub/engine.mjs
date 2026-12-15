@@ -435,6 +435,7 @@ const TOOLS = [
       from: { type: 'string', description: 'who is sending — the function you are performing, e.g. "dev-hubd" or "orchestrator". NOT which model you are, and NOT the target role. Required like every other write: the delivered block says "from <sender>" forever.' },
       task: { type: ['integer', 'string'], description: 'the task id this message is ABOUT, if any. Stamped into the delivered block and handed back to the consumer, so a reply (a blocker, a HOLD, a result) can be reported onto the task instead of being lost with the message. A bare number that names one task is stamped as that task\'s whole id (taskAsGiven keeps what you sent). An id matching no task comes back as taskKnown:false — the ref is still recorded.' },
       new_reader: { type: 'boolean', description: 'true for a role whose first session is about to start: a send to a queue with no sign of a reader (never read on any node, no session present, no role on record) is otherwise refused' },
+      replaces: { type: 'array', items: { type: 'string' }, description: 'ids of your own earlier blocks to this role that this message cancels and replaces; they are acked when this one is written, and the message names them for a reader already at work on one. A block that is not yours, or not in this role\'s queue, refuses the whole send (codes not-yours, no-such-block) and nothing is written; one already acked is skipped. The reply lists the ones acked as `replaced`. Use it instead of writing "cancelled" in a card.' },
     }, required: ['role', 'text', 'from'] } },
 
   { name: 'hub_queue_wait',
@@ -582,7 +583,7 @@ const DISPATCH = {
   // repoints the HUB global while hub_queue_wait's promise is still pending.
   // from: required like every other author (was `|| 'mcp'` — a transport name, i.e. a
   // placeholder); an omitted from is filled by the HUBD_AGENT floor in withAuthorFloor.
-  hub_queue_send: (a) => queueSendChecked(a.role, a.text, { from: a.from, root: teamRoot(), task: a.task, remote: a.local === false, newReader: a.new_reader === true }),
+  hub_queue_send: (a) => queueSendChecked(a.role, a.text, { from: a.from, root: teamRoot(), task: a.task, remote: a.local === false, newReader: a.new_reader === true, replaces: a.replaces }),
   // subscriber: subscriberId() — stable across a respawn (HUBD_SUBSCRIBER / HUBD_SESSION /
   // HUBD_AGENT before the process id), so a restarted role resumes its own position.
   // Resolved from THIS process, never from the caller's arguments — the

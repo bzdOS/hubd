@@ -6,6 +6,13 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A send can replace its own earlier blocks.** A head that changed its mind sent a second order about the same
+  task and wrote "cancelled" in its card; the hub could not cancel one order (closing the task cancels all of
+  them), so the executor was handed the old blocks again and worked on them. `hub queue send --replaces <id>[,<id>…]`
+  (MCP `replaces`, library `replaces`) names the sender's own earlier blocks to that role: they are checked before
+  anything is written (a block that is another sender's, or not in the queue, refuses the whole send with code
+  `not-yours` / `no-such-block`, exit 6), acked once the new block is written (`replaced` in the reply), and the new
+  block opens with a line naming them, for a reader already at work on one. A block already acked is skipped.
 - **A send says which block it wrote.** `hub queue send` printed only the file, so a sender had no id to ack,
   forward or quote its own message by, and had to find it in `hub queue list`. The line now ends in the block's
   id (`delivered, id pine-12`), `--json` prints the whole result as one object with `id` in it, and

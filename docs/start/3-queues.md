@@ -29,6 +29,9 @@ only to its own file for a role, so two machines never write the same one.
 `--task` ties the message to a task, so the answer lands on the work and not only
 in the message. The id is the block's own: `hub queue list worker` shows it, and an
 ack or a forward names it. `--json` prints the whole result as one object, `id` in it.
+To take back an order and give another, send the new one with `--replaces <id>[,<id>…]`: the blocks
+you name must be yours and in that role's queue (else the whole send is refused, nothing written);
+they are acked as the new block is written, and it opens with a line that names them.
 
 ```bash
 hub queue status worker

@@ -530,6 +530,23 @@ const htQr = htQ.isError ? {} : JSON.parse(htQ.content[0].text);
 ok(htQ.isError === false && htQr.pending === 2 && !('file' in htQr) && !('consumedHere' in htQr) && !htQ.content[0].text.includes(HT),
   `http: hub_queue_send returns no server path and no consumedHere (got ${JSON.stringify(htQr).slice(0, 200)})`);
 ok(/the server/.test(htQr.note || '') && !/this node/i.test(htQr.note || ''), `http: its note speaks of the server's node, not "this node" (got ${htQr.note})`);
+// `replaces` reaches the function through the tool: the sender's own earlier block is acked and named
+// in the reply; another sender's block refuses the whole send, with its code in the error.
+const htFirst = await httpCall('hub_queue_send', { role: 'rq', text: 'old order', from: 'remote-dev', new_reader: true });
+const htFirstId = JSON.parse(htFirst.content[0].text).id;
+const htRep = await httpCall('hub_queue_send', { role: 'rq', text: 'new order', from: 'remote-dev', new_reader: true, replaces: [htFirstId] });
+const htRepR = htRep.isError ? {} : JSON.parse(htRep.content[0].text);
+const htAcks = fs.readdirSync(path.join(HT, 'queues')).filter(f => f.startsWith('rq.') && f.endsWith('.acks')).map(f => fs.readFileSync(path.join(HT, 'queues', f), 'utf8')).join('');
+ok(htRep.isError === false && JSON.stringify(htRepR.replaced) === JSON.stringify([htFirstId]) && new RegExp(`"id":"${htFirstId}","status":"acked"`).test(htAcks),
+  `http: hub_queue_send replaces: the block named is acked and listed as replaced (got ${JSON.stringify(htRepR.replaced)})`);
+const htForeign = await httpCall('hub_queue_send', { role: 'rq', text: 'a hijack', from: 'remote-other', new_reader: true, replaces: [htRepR.id] });
+ok(htForeign.isError === true && /^Error \[not-yours\]/.test(htForeign.content[0].text),
+  `http: hub_queue_send replaces: another sender's block refuses the send, with the code (got ${htForeign.content[0].text.slice(0, 80)})`);
+ok(!fs.readFileSync(path.join(HT, 'queues', fs.readdirSync(path.join(HT, 'queues')).find(f => f.startsWith('rq.') && f.endsWith('.queue.md'))), 'utf8').includes('a hijack'), 'http: and the refused send wrote nothing');
+const htTools = await (async () => { const r = await fetch(`http://127.0.0.1:${httpPort}/`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer secret-token-0123456789' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }); return (await r.json()).result.tools; })();
+const htSendTool = htTools.find(t => t.name === 'hub_queue_send');
+ok(htSendTool && htSendTool.inputSchema.properties.replaces && htSendTool.inputSchema.properties.replaces.type === 'array' && htSendTool.inputSchema.properties.replaces.items.type === 'string',
+  'http: tools/list offers hub_queue_send with `replaces` as an array of strings');
 const htNew = await httpCall('hub_whatsnew', { agent: 'remote-dev' });
 ok(htNew.isError === false && !/author-floor/.test(htNew.content[0].text),
   'http: whatsnew does not report the server\'s own HUBD_AGENT state to a remote caller');

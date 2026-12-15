@@ -538,7 +538,10 @@ work itself the queue:
   While the claim holds it is in progress and not offered again; when it lapses — a dead session, an
   abandoned turn — it is offered again. `hub release --task <id>` gives it back.
 - **Cancelling is closing** the task. An order about a task that is already closed is held back
-  (`skipped`), so nothing is left to execute.
+  (`skipped`), so nothing is left to execute. To cancel only an order of your own and keep the task
+  open, send the role its replacement with `replaces` (`hub queue send … --replaces <id>[,<id>…]`,
+  `hub_queue_send` `replaces`): the blocks you name are acked as the new one is written, and it says so
+  to a reader that has one in hand; with nothing to put in its place, `hub queue ack <role> <id>`.
 - Messages keep working as before and ride along with the task they name.
 
 `hub queue work <role>` shows the same view without waiting. Claims are node-local, so "started" is

@@ -2246,11 +2246,11 @@ function printWork(role, r) {
 command('queue', () => {
   const sub = args[1];
   if (sub === 'send') {
-    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--new-reader] [--json]\n' +
+    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]\n' +
       '       hub queue send <role> --text "<text>" --from <who>     (text may start with "-")\n' +
       '       hub queue send <role> - --from <who> < file             (text from stdin)';
     let pos;
-    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
+    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
     const role = pos[0];
     const textFlag = getFlag('--text');
     let text = typeof textFlag === 'string' ? textFlag : pos[1];
@@ -2268,18 +2268,25 @@ command('queue', () => {
     // --agent is what every other write calls its author; senders reached for it and lost
     // their body to it. Accept it as the same thing.
     const fromFlag = typeof getFlag('--agent') === 'string' && typeof getFlag('--from') !== 'string' ? '--agent' : '--from';
+    // --replaces: the ids of the sender's own earlier blocks to this role that this one cancels
+    const replaces = getFlags('--replaces');
+    if (args.includes('--replaces') && !replaces.length) die(`--replaces takes the ids of your earlier blocks, comma-separated: --replaces pine-4,pine-5\n${USAGE}`);
     let sent;
-    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader') }); }
+    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined }); }
     catch (e) {
       // A full queue exits 4, apart from every other failure: the message is fine, its reader is not.
       if (e.code === 'queue-full') { console.error('Error [queue-full]: ' + e.message); done(4); return; }
       if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
+      // --replaces named a block that is not the sender's to replace: refused whole, nothing sent
+      if (['not-yours', 'no-such-block', 'bad-id', 'ambiguous'].includes(e.code)) { console.error(`Error [${e.code}]: ` + e.message); done(6); return; }
       throw e;
     }
     if (sent.taskKnown === false) console.error(`  warning: no task #${taskRef} in this hub — the reference was still recorded, check the id`);
     // --json: the whole result as one object, `id` the block's id (what `hub queue list` shows, what an ack names)
     if (args.includes('--json')) { console.log(JSON.stringify({ ok: true, role, ...sent })); done(0); return; }
     console.log(`→ ${path.basename(sent.file)} delivered, id ${sent.id}` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
+    if (sent.replaced) console.log(`  replaced ${sent.replaced.join(', ')}: acked`);
+    for (const f of sent.replaceFailed || []) console.error(`  warning: could not ack ${f.id}: ${f.error}`);
     if (sent.ackNote) console.log('  note: ' + sent.ackNote);
     done(0);
   } else if (sub === 'wait') {
@@ -2705,8 +2712,8 @@ const HELP = [
   ['gc --apply --by <you>', "archive it (moved, never deleted) and clear this node's litter"],
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
   ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
-  ['queue send <role> "<text>" --from <who> [--task <id>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
-    "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it"],
+  ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
+    "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6)"],
   ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
   ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],
   ['queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]', 'the same, again and again'],

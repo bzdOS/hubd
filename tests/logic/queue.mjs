@@ -1527,6 +1527,80 @@ const AK = mktmp();
 }
 
 
+// ── a send that replaces the sender's own earlier blocks: `replaces` ──
+{
+  const RQ = mktmp(), env = { HUBD_DIR: RQ, HUBD_TEAM_DIR: RQ };
+  const qfileOf = (role) => path.join(RQ, 'queues', fs.readdirSync(path.join(RQ, 'queues')).find(f => f.startsWith(role + '.') && f.endsWith('.queue.md')));
+  const ackedIds = (role) => { const af = qfileOf(role).replace(/\.queue\.md$/, '.acks'); try { return fs.readFileSync(af, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(a => a.status === 'acked').map(a => String(a.id)); } catch { return []; } };
+  const sizeOf = (role) => fs.statSync(qfileOf(role)).size;
+  const send = (text, o = {}) => queueLib.queueSendChecked('exec-r', text, { from: 'head-r', root: RQ, newReader: true, ...o });
+  const refused = (fn) => { try { fn(); return null; } catch (e) { return e; } };
+
+  const a = send('order A: build it the old way'), b = send('order B: and the tests');
+  // a block of another sender, and one of the same sender to another role
+  const x = queueLib.queueSendChecked('exec-r', 'order X from someone else', { from: 'head-x', root: RQ, newReader: true });
+  const other = queueLib.queueSendChecked('other-r', 'an order to another role', { from: 'head-r', root: RQ, newReader: true });
+
+  // refused whole: a foreign block among the ids, an unknown id, a block of another role, a malformed id
+  const before = sizeOf('exec-r');
+  const eForeign = refused(() => send('order C', { replaces: [b.id, x.id] }));
+  ok(eForeign && eForeign.code === 'not-yours' && eForeign.message.includes(x.id) && eForeign.message.includes('head-x'),
+    `replaces: another sender's block refuses the send, with the code not-yours (${eForeign && eForeign.code}: ${eForeign && eForeign.message.slice(0, 90)})`);
+  ok(sizeOf('exec-r') === before && !ackedIds('exec-r').length, 'replaces: a refused send writes nothing and acks nothing, not even the sender\'s own block named beside the foreign one');
+  const eNone = refused(() => send('order C', { replaces: [a.id.replace(/\d+$/, '9999')] }));
+  ok(eNone && eNone.code === 'no-such-block' && sizeOf('exec-r') === before, `replaces: an id no block has is refused as no-such-block, nothing written (${eNone && eNone.code})`);
+  const eOther = refused(() => send('order C', { replaces: [other.id] }));
+  ok(eOther && eOther.code === 'no-such-block' && sizeOf('exec-r') === before, `replaces: a block of another role's queue is no block of this one (${eOther && eOther.code})`);
+  const eBad = refused(() => send('order C', { replaces: ['not an id'] }));
+  ok(eBad && eBad.code === 'bad-id' && sizeOf('exec-r') === before, `replaces: a malformed id is refused as bad-id (${eBad && eBad.code})`);
+  ok(ackedIds('other-r').length === 0, 'replaces: nothing was acked in the other role\'s queue');
+
+  // replaces its own: the old block is acked, the new one is in place and says so
+  const c = send('order C, instead of A', { replaces: [a.id] });
+  ok(JSON.stringify(c.replaced) === JSON.stringify([a.id]) && c.id && c.id !== a.id, `replaces: the result lists the blocks replaced (${JSON.stringify(c.replaced)})`);
+  ok(ackedIds('exec-r').includes(a.id) && !ackedIds('exec-r').includes(b.id) && !ackedIds('exec-r').includes(x.id), 'replaces: the block named is acked, the others are not');
+  const blocks = queueLib.queueList('exec-r', { root: RQ });
+  const cb = blocks.find(q => q.id === c.id);
+  ok(blocks.map(q => q.id).join() === [a.id, b.id, x.id, c.id].join() && cb && cb.from === 'head-r' && cb.task == null
+      && cb.text.startsWith(`(replaces ${a.id}: that order is cancelled`) && cb.text.endsWith('order C, instead of A'),
+    `replaces: the new block is whole and parses as every block does, its text opening with the line that names the old one (${cb && JSON.stringify(cb.text.slice(0, 80))})`);
+  ok(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from head-r · id \S+$/m.test(fs.readFileSync(qfileOf('exec-r'), 'utf8').split('\n').filter(l => l.includes(`id ${c.id}`)).join('\n')),
+    'replaces: the header is the usual one — the note is in the body, so no reader of headers meets a new shape');
+  ok(fs.readFileSync(qfileOf('exec-r'), 'utf8').includes('order A: build it the old way'), 'replaces: the old block stays in the file — acked, not erased');
+
+  // already acked: no error, nothing done for it, no `replaced`; a send without it stays plain
+  const d = send('order D, A again', { replaces: [a.id] });
+  ok(d.id && d.replaced === undefined && ackedIds('exec-r').filter(i => i === a.id).length === 1, `replaces: a block already acked is no error and is not acked twice (${JSON.stringify(d.replaced)})`);
+  const e1 = send('plain order E');
+  ok(e1.replaced === undefined && !/replaces/.test(queueLib.queueList('exec-r', { root: RQ }).find(q => q.id === e1.id).text), 'replaces: a send without it carries no replaced and no note');
+
+  // several at once, and a bare number read as the one id it ends: the numbers an ack takes
+  const nb = /(\d+)$/.exec(b.id)[1];
+  const g = send('order G, instead of B', { replaces: [nb, a.id] });
+  ok(JSON.stringify(g.replaced) === JSON.stringify([b.id]), `replaces: a bare number names the one block it ends, an acked one in the list is skipped (${JSON.stringify(g.replaced)})`);
+  const gb = queueLib.queueList('exec-r', { root: RQ }).find(q => q.id === g.id);
+  ok(gb.text.startsWith(`(replaces ${b.id}, ${a.id}: those orders are cancelled`), `replaces: the line names every block the send names, the acked ones too (${JSON.stringify(gb.text.slice(0, 90))})`);
+
+  // the CLI: --replaces takes ids comma-separated, and --json says what was replaced
+  const f1 = cli(['queue', 'send', 'exec-r', 'order F', '--from', 'head-r', '--new-reader'], { env });
+  const f2 = cli(['queue', 'send', 'exec-r', 'order F2', '--from', 'head-r', '--new-reader'], { env });
+  const id1 = /id (\S+)$/m.exec(f1.stdout)[1], id2 = /id (\S+)$/m.exec(f2.stdout)[1];
+  const sz = sizeOf('exec-r');
+  const rf = cli(['queue', 'send', 'exec-r', 'order H', '--from', 'head-r', '--replaces', `${id1},${x.id}`, '--new-reader'], { env });
+  ok(rf.code === 6 && /Error \[not-yours\]/.test(rf.stderr) && sizeOf('exec-r') === sz && !ackedIds('exec-r').includes(id1),
+    `queue send --replaces: a foreign block refuses the whole send, exit 6, nothing written (${rf.code}: ${rf.stderr.trim().slice(0, 80)})`);
+  const rj = cli(['queue', 'send', 'exec-r', 'order H', '--from', 'head-r', '--replaces', `${id1},${id2}`, '--json', '--new-reader'], { env });
+  let jr = null; try { jr = JSON.parse(rj.stdout); } catch {}
+  ok(rj.code === 0 && jr && jr.ok === true && JSON.stringify(jr.replaced) === JSON.stringify([id1, id2]) && jr.id && ackedIds('exec-r').includes(id1) && ackedIds('exec-r').includes(id2),
+    `queue send --replaces ... --json: the ids replaced come back in the object, and are acked (${rj.stdout.trim().slice(0, 140)})`);
+  const rp = cli(['queue', 'send', 'exec-r', 'order J', '--from', 'head-r', '--replaces', jr.id, '--new-reader'], { env });
+  ok(rp.code === 0 && new RegExp(`replaced ${jr.id}`).test(rp.stdout), `queue send --replaces: the plain line says what was replaced (${rp.stdout.trim().replace(/\n/g, ' | ')})`);
+  const rn = cli(['queue', 'send', 'exec-r', 'order K', '--from', 'head-r', '--replaces'], { env });
+  ok(rn.code !== 0 && /--replaces takes the ids/.test(rn.stderr + rn.stdout), 'queue send --replaces with no ids is a usage error');
+  ok(/--replaces/.test(cli(['help'], { env }).stdout + cli(['queue', 'send'], { env }).stdout + cli(['queue', 'send'], { env }).stderr), 'queue send: --replaces is in the usage and the help');
+}
+
+
 // ── a message about a task points at it: 600 characters at most, the task holds the text (task 387) ──
 {
   const LQ = mktmp();
