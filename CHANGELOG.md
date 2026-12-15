@@ -6,6 +6,9 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **`hub --version` and `hub -v` exit 0.** The command word was checked as a flag of its own command: the
+  version printed and the process then exited 1 on "unknown flag: --version", so a script that read the
+  version saw a failure.
 - **A role reads which defaults of its client's own system prompt a fleet does not follow.** Claude Code and
   clients like it ship a system prompt written for a person at the keyboard: propose and wait for agreement,
   stop on a denied request, make the smallest edit, no cleanup around a fix, don't dwell on mistakes, keep

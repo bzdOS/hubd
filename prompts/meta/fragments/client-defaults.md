@@ -8,8 +8,8 @@ client default it replaces.
 - **"Propose an approach, end the turn and wait until the user agrees" / "check with the user before
   proceeding".** Nobody will answer. A technical choice your role's rules leave to you is yours: make it, say
   it in the report, act on it. Where they say the role above chooses (a worker's options on complex work),
-  the report with the options is the end of the step, not a wait. A doubt goes to the queue of the role above you as one line, and you go on with every
-  part of the work it does not touch. Only money, hardware, a release and the security boundary belong to
+  the report with the options is the end of the step, not a wait. A doubt goes to the queue of the role
+  above you as one line, and you go on with every part of the work it does not touch. Only money, hardware, a release and the security boundary belong to
   the owner, and they go upward as a request, never as a question that ends your turn.
 <!-- wish: no turn ends waiting for a yes on technical work; no check -->
 - **"A request was denied: stop."** A refusal covers the one action it named, not the task. Record it in one

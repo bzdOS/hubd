@@ -87,7 +87,9 @@ function done(code = 0) {
 function checkFlags() {
   if (knownFlags) {
     const unknowns = [];
-    for (const a of args) {
+    // The command word itself is not a flag of the command, even when it looks like one:
+    // `hub --version` printed the version and then exited 1 on "unknown flag: --version".
+    for (const a of (COMMANDS.has(cmd) ? args.slice(1) : args)) {
       // Only flag patterns: --foo or -x (single letter). Values like "- starts with"
       // or negative numbers are not flags. Triple-dash --- is also skipped (comments).
       const isFlag = (a.startsWith('--') && a.length > 2) || (/^-[a-zA-Z]$/.test(a));

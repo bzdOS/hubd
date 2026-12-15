@@ -104,6 +104,14 @@ const WR = mktmp();
   ok(wr('version').code === 1, 'hub: every other command keeps the exit code a crash always had');
   let good = 0; try { execSync(`node ${REPO}/hub/hub.mjs version`, { stdio: 'pipe' }); } catch (e) { good = e.status; }
   ok(good === 0, 'hub: the wrapper runs the CLI as before');
+  // The command word is not checked as a flag of its own command: `hub --version` printed the
+  // version and then exited 1 with "unknown flag: --version", so a script reading it saw a failure.
+  for (const w of ['--version', '-v']) {
+    const r = cli([w], { cwd: WR, env: { HUBD_DIR: WR } });
+    ok(r.code === 0 && /^hubd \S+/m.test(r.stdout) && !/unknown flag/.test(r.stderr || ''),
+      `hub ${w}: prints the version and exits 0 (got ${r.code}: ${r.out.split('\n')[0]})`);
+  }
+  ok(cli(['--version', '--nonsense'], { cwd: WR, env: { HUBD_DIR: WR } }).code === 1, 'hub --version --nonsense: a real unknown flag after the command still fails');
 }
 
 // ── the CLI: a flag no command reads is an error, and the help lists every command ──
