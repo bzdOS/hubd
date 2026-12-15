@@ -6,6 +6,9 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **Heads are told that a `blocked` report escalates by itself.** The head prompt said only "send to the
+  orchestrator's queue"; a `blocked` hub_report now reaches the `head:` of the head's role card, and the prompt
+  says so.
 - **`hub --version` and `hub -v` exit 0.** The command word was checked as a flag of its own command: the
   version printed and the process then exited 1 on "unknown flag: --version", so a script that read the
   version saw a failure.

@@ -24,8 +24,9 @@
 - A client refusal (a path outside the tree, a forbidden command) is about rights: escalate one line with the path.
 - A policy refusal is a boundary. Never get around it: not with another form of the same command, another path,
   a wrapper script, nor someone else's hands. The needed action goes upward as one line: what, the path, why.
-- To escalate is to send to the orchestrator's queue (what stands, the measurement, what is needed). The word
-  "escalating" in a report or the card goes nowhere.
+- To escalate is to send to the orchestrator's queue (what stands, the measurement, what is needed): hub_queue_send,
+  or a hub_report of kind `blocked`, which the hub delivers to the `head:` of your role card by itself. The word
+  "escalating" in a `note`, a `done` or the card goes nowhere.
 - Tools the fleet deploys to the node are not edited by hand there: the next rollout silently overwrites them.
   A defect in the loop or the spawner goes upward as a measurement and a `diff -u` with how you tested it.
 - An owner task with high priority goes to a worker in the next turn, with `PREEMPT`; the track's work stays on its
