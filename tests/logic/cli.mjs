@@ -208,6 +208,15 @@ const HL = mktmp();
   ok(uid && tu.code === 0 && /@new-role/.test(tu.out) && /high · @new-role/.test(tg.out), 'task update: --assignee and -i change the task, flags in any order');
   const tn = cli(['task', 'update', String(uid), '--by', 'smoke'], { env });
   ok(tn.code !== 0 && /nothing to change/.test(tn.out), 'task update: nothing to change is an error, not a silent no-op');
+  // task get --json took the flag and printed the text view anyway
+  const tj = cli(['task', 'get', String(uid), '--json'], { env });
+  let tjo = null; try { tjo = JSON.parse(tj.stdout); } catch {}
+  ok(tj.code === 0 && tjo && String(tjo.task.id) === String(uid) && tjo.task.assignee === 'new-role' && Array.isArray(tjo.blockedBy) && Array.isArray(tjo.blocks) && 'cost' in tjo,
+    `task get --json: stdout is one JSON object, the task with its links and cost (task ${tjo && tjo.task && tjo.task.id}, id ${uid})`);
+  const tjf = cli(['task', 'get', '--json', String(uid)], { env });
+  let tjfo = null; try { tjfo = JSON.parse(tjf.stdout); } catch {}
+  ok(tjfo && String(tjfo.task.id) === String(uid), 'task get: --json before the id reads the same task');
+  ok(!/^#\S+ \[/m.test(tj.stdout) && /^#\S+ \[smokeproj\] open/.test(tg.out), 'task get: the text view is unchanged without --json');
 }
 
 // ── presence and the log have a machine-readable form ──

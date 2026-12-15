@@ -845,6 +845,11 @@ command('task', () => {
     if (!id) die('Id required: hub task get <id>');
     const r = runTaskGet({ id });
     const t = r.task;
+    if (args.includes('--json')) {
+      // the whole answer of hub_task_get, with the cost the text view prints as its last line
+      let cost = null; try { cost = taskCost(t.id); } catch {}
+      console.log(JSON.stringify({ ...r, cost })); done(0);
+    }
     console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}`);
     console.log(t.text);
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
