@@ -19,7 +19,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`agenda`](#agenda) | the day, split by who can act, and the work nobody holds |
 | [`plan`](#plan) | dependency-graph trajectory: ready now · critical path · unlock order · cycles |
 | [`whereami`](#whereami) | where am I: project, digest age, tasks, claims, who is here, journal tail, git inventory — first command after a compaction |
-| [`log`](#log) | journal tail; --since: all of the window; --json: every field, to included |
+| [`log`](#log) | journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included |
 | [`watch`](#watch) | new journal entries, each shown once to the cursor &lt;name> |
 | [`reactions`](#reactions) | the declared event -> action rules of &lt;hub>/reactions.json: refused or valid, who holds each, how each last went |
 | [`recall`](#recall) | ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/&lt;project>/\*.md; a note has no date) |
@@ -129,7 +129,7 @@ Also: `hub where`
 
 ## log
 
-- `hub log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--json]` — journal tail; --since: all of the window; --json: every field, to included
+- `hub log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]` — journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included
 
 ## watch
 
@@ -423,6 +423,7 @@ The commands each flag appears with, in their usage lines.
 | `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `-k` | [report](#report) |
 | `--keep` | [role](#role) |
+| `--kind` | [log](#log) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
@@ -454,6 +455,7 @@ The commands each flag appears with, in their usage lines.
 | `--promote` | [reflect](#reflect) |
 | `--prompt` | [setup](#setup) |
 | `--reason` | [reflect](#reflect) |
+| `--ref` | [log](#log) |
 | `--reflect` | [report](#report) |
 | `--reject` | [reflect](#reflect) |
 | `--remove` | [card](#card) |
@@ -487,7 +489,7 @@ The commands each flag appears with, in their usage lines.
 | `--type` | [resource](#resource), [graph](#graph) |
 | `--uninstall` | [setup](#setup) |
 | `--vars` | [prompts](#prompts) |
-| `--verdict` | [attempt](#attempt) |
+| `--verdict` | [log](#log), [attempt](#attempt) |
 | `--verify` | [setup](#setup) |
 | `--why` | [decide](#decide), [task](#task), [attempt](#attempt), [role](#role) |
 | `--with` | [card](#card) |

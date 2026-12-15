@@ -224,6 +224,36 @@ ok(/group week/.test(cli(['stats', '--group', 'week'], { env }).out), 'stats: an
 }
 
 /* ── The same sessions from a sqlite database ── */
+/* ── A verdict on a commit, and a gate asking for it by field ── */
+{
+  core.runResourceSet({ slug: 'gate-head', type: 'role', attrs: { rank: 'head', project: 'gate' }, by });
+  core.runResourceSet({ slug: 'gate-dev', type: 'role', attrs: { rank: 'worker', project: 'gate', head: '[[gate-head]]' }, by });
+  const sha = 'b68ec46a5f0e1d2c3b4a59687766554433221100';
+  const own = throws(() => core.runReport({ project: 'gate', text: `VERDICT: accept ref=${sha.slice(0, 9)} branch=task/port — mine`, by: 'gate-dev' }));
+  ok(own && /head's to rule on/.test(own), 'VERDICT: a worker\'s verdict on its own commit is refused where the project has a head');
+  ok(/not a commit id/.test(throws(() => core.runReport({ project: 'gate', text: 'VERDICT: accept ref=main — x', by: 'gate-head' })) || ''),
+    'VERDICT: ref= is a commit id, not a branch name');
+  ok(throws(() => core.runReport({ project: 'gate', text: `VERDICT: accept ref=${sha.slice(0, 10).toUpperCase()} branch=task/port — gate green`, by: 'gate-head' })) === null,
+    'VERDICT: a head\'s verdict on a commit no task names');
+  const e = [...core.journalEntries()].filter(x => x.kind === 'verdict' && x.project === 'gate');
+  ok(e.length === 1 && !('task' in e[0]) && e[0].ref === sha.slice(0, 10) && e[0].branch === 'task/port' && e[0].verdict === 'accept',
+    'VERDICT: the commit and the branch are fields of the entry, the commit in lower case');
+  ok(e[0].text === `ACCEPT ref=${sha.slice(0, 10)} branch=task/port — gate green`, 'VERDICT: its text names what the fields hold');
+  const ask = (...a) => cli(['log', ...a], { env: { HUBD_DIR: T0, HUBD_TEAM_DIR: T0 } });
+  const hit = ask('--kind', 'verdict', '--verdict', 'accept', '--ref', sha, '--agent', 'gate-head');
+  ok(hit.code === 0 && hit.stdout.trim().split('\n').length === 1 && hit.stdout.includes('ACCEPT ref='), 'log --ref: the full id finds the verdict written with ten digits');
+  ok(ask('--kind', 'verdict', '--verdict', 'reject', '--ref', sha).stdout.trim() === '', 'log --verdict: an accept is not a reject');
+  ok(ask('--kind', 'verdict', '--ref', 'b68ec46').stdout.trim() !== '' && ask('--kind', 'verdict', '--ref', 'b68ec47').stdout.trim() === '',
+    'log --ref: a prefix either way, and nothing for another commit');
+  ok(ask('--ref', 'b68ec4').stdout.trim() === '', 'log --ref: fewer than seven digits name no commit');
+  ok(ask('--verdict', 'maybe').code === 1, 'log --verdict: only accept or reject');
+  const said = cli(['report', '-p', 'gate', '--agent', 'gate-head', '-m', `VERDICT: reject ref=${sha.slice(0, 8)} branch=task/port — red again`], { env: { HUBD_DIR: T0, HUBD_TEAM_DIR: T0 } });
+  ok(said.code === 0 && said.stdout.includes(`reject ref=${sha.slice(0, 8)} branch=task/port`) && !said.stdout.includes('#null'),
+    'report: the answer names the commit and the branch a verdict judged, not a task it has none of');
+  const S = stats.runStats({ group: 'role' });
+  ok(S.summary.verdicts.unreadable === 0, 'stats: a verdict on a commit is read by its fields, nothing unreadable');
+}
+
 let sqlite = null;
 try { sqlite = await import('node:sqlite'); } catch {}
 if (sqlite) {

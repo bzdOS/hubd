@@ -1179,7 +1179,12 @@ export const daysSince = (ts, nowMs = Date.now()) => Math.max(0, Math.floor((now
 /* The last `n` entries, of one project or all. `sinceMs`, `agent` and `to` narrow them first: a
  * window skips the journal files that end before it, and `to` is a role among the comma-joined
  * addressees of an entry. n = Infinity keeps every entry that passes. */
-export function journalTail(project, n = 12, { sinceMs = null, agent = null, to = null } = {}) {
+/* A commit as a reference matches by prefix either way: a gate holds the full id, a head may write seven digits. */
+export const refMatches = (have, want) => {
+  const a = String(have || '').toLowerCase(), b = String(want || '').toLowerCase();
+  return a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+};
+export function journalTail(project, n = 12, { sinceMs = null, agent = null, to = null, kind = null, verdict = null, ref = null } = {}) {
   const all = [...journalEntries(sinceMs ?? -Infinity)];
   all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)); // merge multiple per-host files by time
   // Alias-aware: entries written under a project's OLD slug belong to the same project, and a
@@ -1187,6 +1192,7 @@ export function journalTail(project, n = 12, { sinceMs = null, agent = null, to 
   const set = project ? projectSlugSet(project) : null;
   const filtered = all.filter(e => (!set || set.has(e.project)) && (!agent || e.agent === agent) &&
     (!to || String(e.to ?? '').split(',').map(x => x.trim()).includes(to)) &&
+    (!kind || e.kind === kind) && (!verdict || e.verdict === verdict) && (!ref || refMatches(e.ref, ref)) &&
     (sinceMs == null || parseTs(e.ts).getTime() >= sinceMs));
   return n === Infinity ? filtered : filtered.slice(-n);
 }
@@ -3432,8 +3438,9 @@ const resolveDoneId = (raw, tasks, project) => resolveTaskRef(raw, tasks, { proj
 /* VERDICT: a head's word on a piece of work, and the one place the stats read an outcome from.
  * The decisions heads wrote before it are free text: a third of them named a task, and none said
  * whose work it judged. So the line has a form, and a line not in it is refused, not filed. */
-const VERDICT_FORM = 'Write "VERDICT: accept|reject #<task> [of=<agent>] [ref=<sha>] — why" on a line of its own ' +
-  '("VERDICT: reject #pine-471 of=pine-dev — the test still fails"); ACCEPT: and REJECT: take the same rest ("ACCEPT: #pine-471 — merged").';
+const VERDICT_FORM = 'Write "VERDICT: accept|reject #<task> [of=<agent>] [ref=<sha>] [branch=<name>] — why" on a line of its own ' +
+  '("VERDICT: reject #pine-471 of=pine-dev — the test still fails"); ACCEPT: and REJECT: take the same rest ("ACCEPT: #pine-471 — merged"). ' +
+  'A verdict on a commit no task names says which: "VERDICT: accept ref=<sha> branch=task/x — why".';
 const TASK_TOKEN = /^(#\S+|[a-z][a-z0-9_-]*-\d+|\d+)$/i;
 function parseVerdictLine(word, rest) {
   let verdict = word, toks = String(rest).trim().split(/\s+/).filter(Boolean);
@@ -3442,17 +3449,20 @@ function parseVerdictLine(word, rest) {
     if (w !== 'accept' && w !== 'reject') return { error: 'it does not start with accept or reject' };
     verdict = w; toks = toks.slice(1);
   }
-  const out = { verdict, task: null, of: null, ref: null };
+  const out = { verdict, task: null, of: null, ref: null, branch: null };
   let i = 0;
   for (; i < toks.length; i++) {
     const t = toks[i].replace(/[,;:.]+$/, '');
-    const kv = /^(of|ref)=(\S+)$/i.exec(t);
+    const kv = /^(of|ref|branch)=(\S+)$/i.exec(t);
     if (kv) { out[kv[1].toLowerCase()] = kv[2]; continue; }
     if (!TASK_TOKEN.test(t)) break;
     if (out.task) return { error: 'it names two tasks; one verdict is one task, one line each' };
     out.task = t.replace(/^#/, '');
   }
-  if (!out.task) return { error: 'it names no task' };
+  /* A gate that lets a commit through asks the hub "did a head accept this commit" (hub log --kind
+   * verdict --ref): the commit is the piece of work, and a task is not always there to name it. */
+  if (!out.task && !out.ref) return { error: 'it names no task and no commit (ref=<sha>)' };
+  if (out.ref && !/^[0-9a-f]{7,40}$/i.test(out.ref)) return { error: `ref=${out.ref} is not a commit id (7 to 40 hex digits)` };
   out.why = toks.slice(i).join(' ').replace(/^[—–\-|:]+\s*/, '').trim();
   return out;
 }
@@ -3758,10 +3768,15 @@ export function runReport(a) {
   const verdicts = b.verdict.map(({ word, rest, line }) => {
     const v = parseVerdictLine(word, rest);
     if (v.error) throw new Error(`report: "${line.slice(0, 80)}" is not a verdict: ${v.error}. ${VERDICT_FORM}`);
+    /* A verdict is a head's word (14.12: a worker wrote ACCEPT on its own commit and a gate that took
+     * the journal's word let it into the main branch): a project with a live head on record takes it
+     * from that head or a fleet role, as a law. */
+    if (!v.task) { lawRuler(slug, by, 'a verdict'); return { ...v, ref: v.ref.toLowerCase(), project: slug, of: v.of || null }; }
     const r = resolveTaskRef(v.task, knownTasks(), { project: slug });
     if (r.ambiguous) throw new Error(`report: "${line.slice(0, 80)}": #${v.task} is ${r.ambiguous.join(', ')}; name one of them whole.`);
     if (!r.known) throw new Error(`report: "${line.slice(0, 80)}": no task #${v.task}. A verdict judges a task the hub holds; hub_task_list shows the ids.`);
     const t = knownTasks().find(x => String(x.id) === r.id);
+    lawRuler(t.project || slug, by, 'a verdict');
     return { ...v, task: r.id, project: t.project || slug, of: v.of || lastCloser(t) };
   });
   const summary = { ok: true, project: slug, decisions: 0, facts: 0, hypos: 0, comms: 0, next: false, done: [], doneAlready: [], doneMissed: [], tasks: [], note: false, handoff: false };
@@ -3864,10 +3879,11 @@ export function runReport(a) {
    * attempt from it, and nothing else about the task changes. Its text opens with the word in
    * capitals, the form the Summary and the board read a head's verdict by. */
   for (const v of verdicts) {
-    const text = `${v.verdict.toUpperCase()} #${v.task}${v.of ? ' of=' + v.of : ''}${v.ref ? ' ref=' + v.ref : ''}${v.why ? ' — ' + v.why : ''}`;
-    journalAppend({ ts: now(), project: v.project, agent: by, kind: 'verdict', task: v.task, verdict: v.verdict,
-      ...(v.of ? { of: v.of } : {}), ...(v.ref ? { ref: v.ref } : {}), text });
-    (summary.verdicts ||= []).push({ task: v.task, verdict: v.verdict, of: v.of || null });
+    const text = `${v.verdict.toUpperCase()}${v.task ? ' #' + v.task : ''}${v.of ? ' of=' + v.of : ''}${v.ref ? ' ref=' + v.ref : ''}` +
+      `${v.branch ? ' branch=' + v.branch : ''}${v.why ? ' — ' + v.why : ''}`;
+    journalAppend({ ts: now(), project: v.project, agent: by, kind: 'verdict', ...(v.task ? { task: v.task } : {}), verdict: v.verdict,
+      ...(v.of ? { of: v.of } : {}), ...(v.ref ? { ref: v.ref } : {}), ...(v.branch ? { branch: v.branch } : {}), text });
+    (summary.verdicts ||= []).push({ task: v.task ?? null, verdict: v.verdict, of: v.of || null, ...(v.ref ? { ref: v.ref } : {}), ...(v.branch ? { branch: v.branch } : {}) });
   }
   /* The handoff's journal entry is its history: the card keeps only the latest one. */
   if (handoffBody) {

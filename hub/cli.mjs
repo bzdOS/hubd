@@ -131,7 +131,7 @@ declareFlags(
   '--vars', '--out', '--check', '--remove', '--reflect', '--since', '--level', '--promote', '--laws', '--law', '--follow', '--interval', '--exec',
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--omp', '--claude', '--node', '--db', '--dry', '--group', '--pending',
-  '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment',
+  '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
   '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker',
 );
 
@@ -565,6 +565,11 @@ command('log', () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : null;
   const flag = (n) => { const v = getFlag(n); if (v === true) die(`${n} needs a value`); return v; };
   const since = flag('--since'), agent = flag('--agent'), to = flag('--to');
+  // --kind/--verdict/--ref ask by field: a gate asks "did the head accept this commit" without
+  // reading the line a person reads (it grepped "decision: ACCEPT <sha>" until 0.9.93).
+  const kind = flag('--kind'), verdict = flag('--verdict'), ref = flag('--ref');
+  if (verdict != null && !['accept', 'reject'].includes(verdict)) die(`--verdict: "${verdict}" is not accept or reject`);
+  const byField = kind != null || verdict != null || ref != null;
   // A window is read whole unless -n caps it too: a sensor asking for the last three hours wants
   // all of them, and a count it has to guess is how a busy hour gets cut.
   const nArg = flag('-n');
@@ -573,7 +578,8 @@ command('log', () => {
   let sinceMs = null;
   if (since != null) { try { sinceMs = sinceToMs(since); } catch (e) { die(e.message); } }
   // the card log rides along (task 387): a card's writes left the journal, not the log a person reads
-  const merged = [...journalTail(proj, Infinity, { sinceMs, agent, to }), ...(to ? [] : cardLogEntries(proj, { sinceMs: sinceMs ?? -Infinity, agent }))]
+  const merged = [...journalTail(proj, Infinity, { sinceMs, agent, to, kind, verdict, ref }),
+    ...(to || byField ? [] : cardLogEntries(proj, { sinceMs: sinceMs ?? -Infinity, agent }))]
     .sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0));
   const entries = Number.isFinite(n) ? merged.slice(-n) : merged;
   // --json: the entries as-is. Scripts were regex-parsing the text line and losing
@@ -726,7 +732,7 @@ command('report', () => {
   if (r.released) parts.push('released ' + r.released + ' task claim' + (r.released > 1 ? 's' : ''));
   if (r.private) parts.push('PRIVATE (journal.life.jsonl, local only, never synced)');
   if (r.tasks.length) parts.push('new task #' + r.tasks.join(' #'));
-  if (r.verdicts) parts.push(r.verdicts.map(v => `${v.verdict} #${v.task}${v.of ? ' of ' + v.of : ''}`).join(', '));
+  if (r.verdicts) parts.push(r.verdicts.map(v => `${v.verdict} ${v.task != null ? '#' + v.task : 'ref=' + v.ref}${v.branch ? ' branch=' + v.branch : ''}${v.of ? ' of ' + v.of : ''}`).join(', '));
   if (r.note) parts.push('note');
   if (r.reflect) parts.push(`reflection (${r.reflect.level}${r.reflect.source === 'text' ? ', read from the text' : ''})`);
   console.log(`Reported to ${r.project}: ` + (parts.length ? parts.join(', ') : 'nothing recognized — use DECIDE:/FACT:/COMM:/NEXT:/DONE:/HANDOFF:/VERDICT: prefixes (hub report with no input shows the template)'));
@@ -2612,7 +2618,8 @@ const HELP = [
   ['agenda [project]', 'the day, split by who can act, and the work nobody holds'],
   ['plan [project]', 'dependency-graph trajectory: ready now · critical path · unlock order · cycles'],
   ['whereami [cwd] [--json]', 'where am I: project, digest age, tasks, claims, who is here, journal tail, git inventory — first command after a compaction'],
-  ['log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--json]', 'journal tail; --since: all of the window; --json: every field, to included'],
+  ['log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]',
+    'journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included'],
   ['watch --as <name> [-p <proj>] [--since 1h] [--follow [--interval 5]] [--private] [--json | --exec <cmd>]', 'new journal entries, each shown once to the cursor <name>',
     'one pass and exit, or --follow; a new cursor starts now unless --since; --json: one entry per line; --exec: each entry to <cmd> on stdin, marked when it exits 0'],
   ['reactions [run] [--json]', 'the declared event -> action rules of <hub>/reactions.json: refused or valid, who holds each, how each last went',

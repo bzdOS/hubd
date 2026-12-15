@@ -6,6 +6,15 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A verdict can judge a commit, and only a head writes one.** A gate that lets a commit into the main branch
+  asked the journal whether a head had accepted it by matching the line a person reads ("decision: ACCEPT <sha>"),
+  and any role could write that line: a worker accepted its own commit and merged it past its head. `VERDICT:`
+  now takes `branch=<name>`, and a verdict that names no task is filed when it names a commit (`ref=`, 7 to 40 hex
+  digits); the commit and the branch are fields of the entry. In a project with a live head on record, a verdict
+  is the head's or a fleet role's, as a law is; anyone else's is refused with the report. `hub log` asks by field:
+  `--kind`, `--verdict accept|reject`, `--ref <sha>` (a prefix either way, seven digits at least), so a gate reads
+  `hub log --kind verdict --verdict accept --ref <sha> --agent <head>` instead of grepping text. The stats bind a
+  verdict on a commit to the attempt that made it by these fields.
 - **Heads are told that a `blocked` report escalates by itself.** The head prompt said only "send to the
   orchestrator's queue"; a `blocked` hub_report now reaches the `head:` of the head's role card, and the prompt
   says so.

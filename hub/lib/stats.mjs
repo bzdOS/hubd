@@ -225,6 +225,10 @@ function readJournalFacts(sinceMs, tasks) {
     const ms = parseTs(e.ts).getTime();
     if (e.kind === 'verdict' && e.task && (e.verdict === 'accept' || e.verdict === 'reject')) {
       verdicts.push({ ms, task: String(e.task), verdict: e.verdict, of: e.of || null, by: e.agent || null, parsed: false });
+    } else if (e.kind === 'verdict' && (e.verdict === 'accept' || e.verdict === 'reject') && (e.ref || e.branch)) {
+      // a verdict on a commit no task names: the work is in its fields, the attempt that made it is bound by them
+      byWork.push({ ms, verdict: e.verdict, by: e.agent || null, br: e.branch ? [String(e.branch)] : [],
+        sha: e.ref ? [String(e.ref).slice(0, 7)] : [], among: [] });
     } else if (e.kind === 'decision') {
       const m = LEGACY_RE.exec(e.text || '');
       if (!m) continue;
