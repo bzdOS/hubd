@@ -221,6 +221,13 @@ const HL = mktmp();
   cli(['report', '-p', 'jsonproj', '--agent', 'smoke', '-k', 'note', '-m', 'json log entry'], { env });
   let lj = null; try { lj = JSON.parse(cli(['log', 'jsonproj', '-n', '5', '--json'], { env }).stdout); } catch {}
   ok(Array.isArray(lj) && lj.some(e => e.agent === 'smoke' && e.project === 'jsonproj' && e.text.includes('json log entry') && e.ts), 'log --json: entries with ts, project, agent and text');
+  // -p named nothing to log: `hub log -p jsonproj` printed every project's journal
+  cli(['report', '-p', 'otherproj', '--agent', 'smoke', '-k', 'note', '-m', 'other project entry'], { env });
+  const of = (...a) => { try { return JSON.parse(cli(['log', ...a, '--json'], { env }).stdout).map(e => e.project); } catch { return null; } };
+  const pj1 = of('-p', 'jsonproj'), pj2 = of('--project', 'jsonproj');
+  ok(pj1 && pj1.length && pj1.every(p => p === 'jsonproj') && pj2 && pj2.length && pj2.every(p => p === 'jsonproj'),
+    'log -p / --project: the journal of that project only, as with the project as the first word');
+  ok(cli(['log', 'jsonproj', '-p', 'otherproj'], { env }).code === 1, 'log: two different projects are refused, not one picked');
 }
 
 

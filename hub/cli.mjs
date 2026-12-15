@@ -562,8 +562,12 @@ function traced(e) { return e.card && Array.isArray(e.card.sections) ? ` [${card
  * and an addressee put into it would break them on the very entries they look for. `to` and every
  * other field are in --json. */
 command('log', () => {
-  const proj = args[1] && !args[1].startsWith('-') ? args[1] : null;
   const flag = (n) => { const v = getFlag(n); if (v === true) die(`${n} needs a value`); return v; };
+  // -p/--project names the project as every other command takes it. It used to be read only as the
+  // first word, so `hub log -p mrgd` printed every project's journal under a question about one.
+  const pos = args[1] && !args[1].startsWith('-') ? args[1] : null, pf = flag('-p');
+  if (pos && pf && pos !== pf) die(`log: the project is "${pos}" or "${pf}", not both`);
+  const proj = pos || pf || null;
   const since = flag('--since'), agent = flag('--agent'), to = flag('--to');
   // --kind/--verdict/--ref ask by field: a gate asks "did the head accept this commit" without
   // reading the line a person reads (it grepped "decision: ACCEPT <sha>" until 0.9.93).
@@ -2618,7 +2622,7 @@ const HELP = [
   ['agenda [project]', 'the day, split by who can act, and the work nobody holds'],
   ['plan [project]', 'dependency-graph trajectory: ready now · critical path · unlock order · cycles'],
   ['whereami [cwd] [--json]', 'where am I: project, digest age, tasks, claims, who is here, journal tail, git inventory — first command after a compaction'],
-  ['log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]',
+  ['log [project|-p <project>] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]',
     'journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included'],
   ['watch --as <name> [-p <proj>] [--since 1h] [--follow [--interval 5]] [--private] [--json | --exec <cmd>]', 'new journal entries, each shown once to the cursor <name>',
     'one pass and exit, or --follow; a new cursor starts now unless --since; --json: one entry per line; --exec: each entry to <cmd> on stdin, marked when it exits 0'],

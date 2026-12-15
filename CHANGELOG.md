@@ -6,6 +6,7 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **`hub log -p <project>` reads that project.** The project was read only as the first word; `-p` and `--project` were taken and ignored, and the whole journal came back under a question about one project. Both forms now name it, and two different projects are refused.
 - **A verdict can judge a commit, and only a head writes one.** A gate that lets a commit into the main branch
   asked the journal whether a head had accepted it by matching the line a person reads ("decision: ACCEPT <sha>"),
   and any role could write that line: a worker accepted its own commit and merged it past its head. `VERDICT:`

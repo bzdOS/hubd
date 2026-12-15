@@ -129,7 +129,7 @@ Also: `hub where`
 
 ## log
 
-- `hub log [project] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]` — journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included
+- `hub log [project|-p <project>] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]` — journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included
 
 ## watch
 
@@ -446,7 +446,7 @@ The commands each flag appears with, in their usage lines.
 | `--only-tags` | [now](#now) |
 | `--opencode` | [sessions](#sessions) |
 | `--out` | [prompts](#prompts) |
-| `-p` | [watch](#watch), [report](#report), [decide](#decide), [next](#next), [task](#task), [graph](#graph), [claim](#claim), [usage](#usage), [stats](#stats), [serve](#serve) |
+| `-p` | [log](#log), [watch](#watch), [report](#report), [decide](#decide), [next](#next), [task](#task), [graph](#graph), [claim](#claim), [usage](#usage), [stats](#stats), [serve](#serve) |
 | `--pending` | [queue](#queue) |
 | `--prefix` | [self-update](#self-update) |
 | `--print` | [setup](#setup) |
