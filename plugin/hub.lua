@@ -277,17 +277,19 @@ end
 --            HubFallback. No vocabulary at all (env unset / file unreadable)
 --            degrades the whole view to one HubFallback widget.
 --   input:   room_id (string) — project room "!hub-<slug>:hubd".
---   output:  table { view: "HubWhole", widgets: {{type, role, data?}, ...},
---            by_role: { role = type } }.
+--   output:  table { data = { view: "HubWhole", by_role: { role = type } },
+--            widgets: {{type, role, data?}, ...} }.
 --   sideEffects: none (reads hub files through the hub_* natives only).
 -- hub_widget_view:end
 function hub_widget_view(room_id)
     local vocab = hub_widgets_vocab()
     if not vocab or not vocab.names or #vocab.names == 0 then
         return {
-            view = "HubWhole",
+            data = {
+                view = "HubWhole",
+                by_role = { whole = FALLBACK_WIDGET },
+            },
             widgets = { { type = FALLBACK_WIDGET, role = "whole" } },
-            by_role = { whole = FALLBACK_WIDGET },
         }
     end
     local room = room_id or ""
@@ -326,5 +328,8 @@ function hub_widget_view(room_id)
         widgets[#widgets + 1] = w
         by_role[role] = w.type
     end
-    return { view = "HubWhole", widgets = widgets, by_role = by_role }
+    return {
+        data = { view = "HubWhole", by_role = by_role },
+        widgets = widgets,
+    }
 end
