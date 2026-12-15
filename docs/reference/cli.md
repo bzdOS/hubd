@@ -340,7 +340,9 @@ Also: `hub res`
 
 ## queue
 
-- `hub queue send <role> "<text>" --from <who> [--task <id>] [--new-reader]` — address work to a role; a queue nobody reads is refused
+- `hub queue send <role> "<text>" --from <who> [--task <id>] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
+
+  prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it
 - `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
 - `hub queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]` — block until real content, then exit 0
 - `hub queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]` — the same, again and again

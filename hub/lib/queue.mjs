@@ -920,7 +920,10 @@ function rotateReadQueue(root, role, qfile) {
   } catch { return null; }
 }
 
-export function queueSend(role, text, { from, root, node, task } = {}) {
+/* The block a send wrote, as its caller can name it: {file, id}. The id is the one in the block's
+ * header (`pine-12`), the one a reader acks it by and `hub queue list` shows, so a sender can ack,
+ * forward or quote its own message later. queueSend keeps returning the file, as it always did. */
+export function queueSendBlock(role, text, { from, root, node, task } = {}) {
   // A queue block is a durable, mesh-synced write that says "from <sender>" forever —
   // so the sender is held to the same rule as every other author. This used to default
   // to 'unknown' (CLI) / 'mcp' (server): exactly the placeholders requireAuthor refuses
@@ -961,8 +964,11 @@ export function queueSend(role, text, { from, root, node, task } = {}) {
   // A queue reply is the one write that never touches the journal, and it is exactly how an
   // owner answers a button — so presence would miss the human's most characteristic act.
   touchPresenceIfOwner(sender);
-  return qfile;
+  return { file: qfile, id: blockId };
 }
+
+/** Append a message to a role's queue; returns the queue file it went to. */
+export function queueSend(role, text, opts = {}) { return queueSendBlock(role, text, opts).file; }
 
 /**
  * Block until new content appears in ANY of this role's queue files
@@ -2475,7 +2481,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     taskKnown = ref.known;
     if (ref.known && ref.id !== String(task).trim()) { asGiven = String(task).trim(); task = ref.id; }
   }
-  const file = queueSend(role, text, { from, root: r, task });
+  const { file, id } = queueSendBlock(role, text, { from, root: r, task });
   // the sender answering about a task has handled what it was sent about that task
   const repliedAcked = (() => { try { return task != null && task !== '' && from && from !== role ? ackRepliedBlocks(String(from), task, { root: r }) : []; } catch { return []; } })();
   // What is actually WAITING for this role, after the append. "Sent" says the write happened; it
@@ -2500,7 +2506,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
       : `${depth.pending} message(s) are in this role's queue file, oldest ${depth.oldestWaiting}. The role is in limits.json queue.exempt: ` +
         `its reader reads the file itself, without hubd's cursor or read marks, so hubd cannot see what it has read. ${Here} cannot tell ` +
         'from this count what is unread or whether the reader runs; ask the reader.';
-    return { ...(remote ? {} : { file }), ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
+    return { ...(remote ? {} : { file }), id, ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
       ...(depth ? { inFile: depth.pending, readerUnseen: true, ...(note ? { note } : {}) } : {}) };
   }
   const seenHere = (() => { try { return everConsumedHere(role, { root: r }); } catch { return false; } })();
@@ -2517,7 +2523,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
       : readOn.length
         ? `${head} ${Here} has never consumed this role; it is read on ${readOn.map(x => x.node).join(', ')} (last read ${readOn[0].at || 'at an unknown time'}), counted ${remote ? 'on the server' : 'here'} as of the last mesh sync. A depth that keeps climbing means that reader stopped: check it there.`
         : `${depth.pending} message(s) are in this role's queue as seen ${remote ? "from the server" : 'FROM HERE'}, oldest ${depth.oldestWaiting}. ${Here} has never consumed this role, and no node has left a read mark for it — so either nobody reads it, or its reader runs a hubd from before read marks and its cursor never leaves that node. Check on the node that runs the role.`;
-  return { ...(remote ? {} : { file }), ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
+  return { ...(remote ? {} : { file }), id, ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
     ...(depth ? { pending: depth.pending, oldestWaiting: depth.oldestWaiting, ...(remote ? {} : { consumedHere: seenHere }),
       ...(readOn.length ? { readOn: readOn.map(x => x.node) } : {}),
       ...(note ? { note } : {}) } : {}),

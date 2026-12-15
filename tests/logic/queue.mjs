@@ -1502,6 +1502,31 @@ const AK = mktmp();
 }
 
 
+// ── a send says which block it wrote: its id, as the line, as --json, and as `queue list` shows it ──
+{
+  const SQ = mktmp(), env = { HUBD_DIR: SQ, HUBD_TEAM_DIR: SQ };
+  const s1 = cli(['queue', 'send', 'idrole', 'first order', '--from', 'dev-s', '--new-reader'], { env });
+  const idLine = /^→ idrole\.\S+\.queue\.md delivered, id (\S+)$/m.exec(s1.stdout);
+  ok(s1.code === 0 && idLine, `queue send: the delivery line ends in the block's id (${s1.stdout.trim()})`);
+  const s2 = cli(['queue', 'send', 'idrole', 'second order', '--from', 'dev-s', '--json'], { env });
+  let j = null; try { j = JSON.parse(s2.stdout); } catch {}
+  ok(s2.code === 0 && j && j.ok === true && j.role === 'idrole' && /^\S+-\d+$/.test(j.id || '') && j.id !== idLine[1] && typeof j.pending === 'number',
+    `queue send --json: one JSON object, the id in it, and what is pending (${s2.stdout.trim().slice(0, 120)})`);
+  const l = JSON.parse(cli(['queue', 'list', 'idrole', '--json'], { env }).stdout);
+  const byId = Object.fromEntries(l.blocks.map(b => [b.id, b.text]));
+  ok(byId[j.id] === 'second order' && byId[idLine[1]] === 'first order',
+    `queue send: each id is the id of its own block in queue list --json (${JSON.stringify(byId)})`);
+  const s3 = cli(['queue', 'send', 'idrole', 'a third, about a task', '--from', 'dev-s', '--task', 'no-such-9', '--json'], { env });
+  ok(s3.code === 0 && JSON.parse(s3.stdout).id && /no task #no-such-9/.test(s3.stderr), 'queue send --json: a warning goes to stderr and leaves stdout one JSON object');
+  // the library: queueSend still returns the file, queueSendBlock the file and the id; the checked send carries the id
+  const f = queueLib.queueSend('idrole', 'by the library', { from: 'dev-s', root: SQ });
+  const bk = queueLib.queueSendBlock('idrole', 'by the library, with its id', { from: 'dev-s', root: SQ });
+  const ck = queueLib.queueSendChecked('idrole', 'checked, remote', { from: 'dev-s', root: SQ, remote: true });
+  ok(typeof f === 'string' && f === bk.file && /^\S+-\d+$/.test(bk.id) && ck.id && ck.file === undefined,
+    `queueSend returns the file; queueSendBlock {file, id}; a remote checked send has the id and no path (${JSON.stringify({ id: bk.id, ck: ck.id })})`);
+}
+
+
 // ── a message about a task points at it: 600 characters at most, the task holds the text (task 387) ──
 {
   const LQ = mktmp();

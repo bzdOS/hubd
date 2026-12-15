@@ -455,7 +455,7 @@ The fleet roster as far as it can honestly be seen from here: this node's live r
 
 ### hub_queue_send
 
-Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cross-agent/cross-node handoffs. Delivered to whoever calls hub_queue_wait (or `hub queue wait`) for that role, here or on a mesh-synced peer node. Prose, not cargo: over 16 KB, or carrying a base64/hex run over 2 KB, a git diff, a git bundle or a PEM block, it is refused — put the artifact in a file and send its path, size and sha256. Refused too while the role already holds 50 unread messages or 256 KB: its reader is behind, check it before sending more. And refused when the queue has no reader at all (never read anywhere, nobody of the role present, no role on record), unless new_reader; the owner and broadcast queues never are.
+Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cross-agent/cross-node handoffs. Delivered to whoever calls hub_queue_wait (or `hub queue wait`) for that role, here or on a mesh-synced peer node. Prose, not cargo: over 16 KB, or carrying a base64/hex run over 2 KB, a git diff, a git bundle or a PEM block, it is refused — put the artifact in a file and send its path, size and sha256. Refused too while the role already holds 50 unread messages or 256 KB: its reader is behind, check it before sending more. And refused when the queue has no reader at all (never read anywhere, nobody of the role present, no role on record), unless new_reader; the owner and broadcast queues never are. The reply carries `id`, the id of the block written (`pine-12`): the one to ack, forward or quote later.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

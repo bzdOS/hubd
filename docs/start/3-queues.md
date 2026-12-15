@@ -20,14 +20,15 @@ hub queue send worker "load-test checkout with 200 items on staging; report p95 
 ```
 
 ```text
-→ worker.oak.queue.md delivered  (about task #oak-4)
+→ worker.oak.queue.md delivered, id oak-1  (about task #oak-4)
 ```
 
 The role needs no setup: its file appears with the first send, named after the
 role and the node that wrote it (`queues/worker.oak.queue.md`). Each node appends
 only to its own file for a role, so two machines never write the same one.
 `--task` ties the message to a task, so the answer lands on the work and not only
-in the message.
+in the message. The id is the block's own: `hub queue list worker` shows it, and an
+ack or a forward names it. `--json` prints the whole result as one object, `id` in it.
 
 ```bash
 hub queue status worker
@@ -82,7 +83,7 @@ hub queue send worker "rerun the load test with the batched query; compare p95" 
 ```
 
 ```text
-→ worker.oak.queue.md delivered  (about task #oak-4)
+→ worker.oak.queue.md delivered, id oak-2  (about task #oak-4)
 ```
 
 Over MCP, the worker's `hub_queue_wait` returns the block with its id and the tasks
@@ -166,7 +167,7 @@ hub brief
 ```
 
 ```text
-→ alice.oak.queue.md delivered  (about task #oak-2)
+→ alice.oak.queue.md delivered, id oak-3  (about task #oak-2)
 ── HUB BRIEF · 2026-10-07 12:58 ──────────────────
 …
 QUEUES:
@@ -224,7 +225,7 @@ HUBD_QUEUE_MAX_MSGS=1 hub queue send reviewer "and the cart index too" --from de
 ```
 
 ```text
-→ reviewer.oak.queue.md delivered
+→ reviewer.oak.queue.md delivered, id oak-4
 Error [queue-full]: queue full: reviewer already holds 1 unread message(s), 82 bytes; the limit is 1 messages / 262144 bytes (HUBD_QUEUE_MAX_MSGS / HUBD_QUEUE_MAX_BYTES, or queue in <hub>/limits.json). They wait 1 in reviewer.oak.queue.md, unread since 2026-12-07 14:17: no reader there has read or acked past them. Its reader is behind or stopped, and more messages only bury the first ones: check it (hub queue status reviewer) before sending again. An escalation goes to a role of rank fleet, which is never refused.
 ```
 

@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A send says which block it wrote.** `hub queue send` printed only the file, so a sender had no id to ack,
+  forward or quote its own message by, and had to find it in `hub queue list`. The line now ends in the block's
+  id (`delivered, id pine-12`), `--json` prints the whole result as one object with `id` in it, and
+  `hub_queue_send` returns `id` too. In the library `queueSendBlock` returns `{file, id}`; `queueSend` still
+  returns the file.
 - **`DONE: #<id>` answers the blocks its author was sent about the task.** A send about a task already
   acked the sender's own blocks about it ("a reply is an ack"); the report that closes the task did not, so a
   role that did the work and closed the task kept an unacked block, its loop took the turn for undone and
