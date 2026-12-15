@@ -41,6 +41,8 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   const e = err(() => core.runTaskUpdate({ id: t1, status: 'done', why: SYMPTOM, by: 'app-head' }));
   ok(e && e.code === 'defect-ground' && /class, sites, refactor-code, refactor-tests, guard/.test(e.message) && st(t1).status === 'open',
     `a defect without the fields is not closed (${e && e.message.slice(0, 80)})`);
+  ok(e && !/force/i.test(e.message) && /"guard: </.test(e.message),
+    'the refusal names what is missing and the five lines, and does not hand the caller the bypass (no "force" in it)');
   const e1 = err(() => core.runTaskUpdate({ id: t1, status: 'done', why: SYMPTOM + '\n' + CLASS.replace('refactor code:', 'refactor:').replace(/refactor tests:[^\n]*\n/, ''), by: 'app-head' }));
   ok(e1 && /Missing: refactor-code, refactor-tests/.test(e1.message) && /no longer does/.test(e1.message) && st(t1).status === 'open',
     `a single refactor: line is refused, by the fields' names (${e1 && e1.message.slice(-200)})`);
@@ -48,6 +50,7 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   const t2 = bug();
   const c = cli(['task', 'done', t2, '--why', SYMPTOM, '--by', 'app-head'], { env });
   ok(c.code !== 0 && st(t2).status === 'open' && /is a defect/.test(c.out + c.err), 'CLI: hub task done refuses it the same');
+  ok(!/force/i.test(c.out + c.err), 'CLI: the refusal does not offer --force either');
   const t3 = core.runTaskAdd({ project: 'app', text: 'add a dark theme', by: 'app-head' }).task.id;
   ok(!err(() => core.runTaskUpdate({ id: t3, status: 'done', why: SYMPTOM, by: 'app-head' })), 'a task that is no defect closes as before');
 }
@@ -72,6 +75,8 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   const t5 = bug();
   const r = core.runReport({ project: 'app', by: 'app-head', text: `FACT: ${SYMPTOM}\nDONE: ${t5}` });
   ok(st(t5).status === 'open' && r.doneDefectBare && r.doneDefectBare[0].id === t5 && /is a defect/.test(r.doneDefectNote), 'DONE: in a report without the fields: open, and the report says why');
+  ok(!/force/i.test(r.doneDefectNote) && r.doneDefectNote.includes('class: <the mechanism'),
+    'the report\'s note for it lists the five lines and does not offer force');
   core.runReport({ project: 'app', by: 'app-head', text: `FACT: ${SYMPTOM}\n${CLASS}\nDONE: ${t5}` });
   ok(st(t5).status === 'done', 'DONE: with the fields as lines of the report: closed');
 }

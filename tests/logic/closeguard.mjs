@@ -52,11 +52,11 @@ const t8 = add();
 ok(/may not close/.test(err(() => core.runTaskUpdate({ id: t8.id, status: 'done', why: W, by: 'sweep@x', _sweep: true }))), 'a "sweep" by name or a plain flag is no sweep');
 
 // a hub with no role cards is left as it was
-// a close by someone else, said by name: it goes through, and the ground says whose task it was (task 386)
+// a close by someone else, said by name (documented, not offered by the refusal): it goes through, and the ground says whose task it was (task 386)
 {
   const tf = add();
   const m2 = err(() => core.runTaskUpdate({ id: tf.id, status: 'done', why: W, by: 'app-dev' }));
-  ok(/dispatch of your own, close that task's id/.test(m2) && /force: true/.test(m2), 'the refusal says to close one\'s own dispatch, and names the flag');
+  ok(/dispatch of your own, close that task's id/.test(m2) && !/force/i.test(m2), 'the refusal says to close one\'s own dispatch, and does not hand over the flag');
   ok(!err(() => core.runTaskUpdate({ id: tf.id, status: 'done', why: W, by: 'app-dev', force: true })) && st(tf.id) === 'done' &&
     /^closed by app-dev, not by its assignee app-ops: free -m/.test(core.runTaskGet({ id: tf.id }).task.why),
     'with force: true another worker closes it, and the ground says it was not the assignee\'s close');

@@ -70,10 +70,13 @@ export const isDefectBypass = (why) => String(why || '').includes(DEFECT_BYPASS)
 export const DEFECT_LINES = '"class: <the mechanism, not the symptom>", "sites: <how many found, and where>", ' +
   '"refactor code: <commit or branch after which the code cannot repeat it>", "refactor tests: <the tests refactored for the class, not one case added>", ' +
   '"guard: <the test or check that goes red on a new instance>" (Russian labels read too)';
+/* The refusal says what the ground lacks and the five lines, and nothing else: it is read by the role
+ * that just failed the guard, and a weak model takes the shortest way past it that it is offered.
+ * `force` still closes (journaled, in the audit); it is documented for whoever means it (protocol.md,
+ * the tool's parameter), not handed to the caller who has not done the work. */
 export const defectRefusal = (id, missing) =>
   `task #${id} is a defect, and a defect is closed by fixing its class: its ground needs five lines, ${DEFECT_LINES}. ` +
-  `Missing: ${missing.join(', ')}` + (missing.some(k => k.startsWith('refactor-')) ? ' (one "refactor:" line no longer does: the code and the tests are refactored both)' : '') + '. ' +
-  `To close it without them, say so: force: true (CLI: --force); the bypass is journaled and hub audit lists it.`;
+  `Missing: ${missing.join(', ')}` + (missing.some(k => k.startsWith('refactor-')) ? ' (one "refactor:" line no longer does: the code and the tests are refactored both)' : '') + '.';
 
 /* The guess: words a bug report is written in, English and Russian. Used to suggest a tag only. */
 const DEFECT_WORDS = new RegExp([

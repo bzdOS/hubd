@@ -3892,7 +3892,7 @@ export function runReport(a) {
   }
   if (summary.doneMissed.length) summary.doneForm = DONE_FORM;
   if (summary.doneNotYours) summary.doneNotYoursNote = `not closed: ${summary.doneNotYours.map(x => `#${x.id} is ${x.assignee}'s`).join(', ')} — a task assigned to another role is closed by that role; naming it in your report is enough.`;
-  if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add the lines ${DEFECT_LINES} to the report, or close it with hub task done <id> --force.`;
+  if (summary.doneDefectBare) summary.doneDefectNote = `not closed: ${summary.doneDefectBare.map(x => `#${x.id} is a defect and the report lacks ${x.missing.join(', ')}`).join('; ')} — add the lines ${DEFECT_LINES} to the report.`;
   if (summary.doneNoGround) summary.doneGround = `not closed: ${summary.doneNoGround.join(', ')} — a DONE: line closes on the ground the report gives; add a FACT: line with what was checked and what it showed.`;
   /* A DONE: is the last word a role says about a task, so it answers the blocks the role was sent
    * about it, as a send about the task does (ackRepliedBlocks): without it the block stayed unacked,
@@ -4983,10 +4983,13 @@ function checkCloser(t, by, a) {
   if (heads.some(h => sameAuthor(by, h))) return;
   const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
   if (me && me.rank === 'fleet') return;
-  // Said by name, a close by someone else goes through, and the ground says whose task it was (task 386).
+  /* Said by name, a close by someone else goes through, and the ground says whose task it was (task 386).
+   * The refusal below does not offer the flag: it is read by the role that just failed the guard,
+   * and the report's own note (doneNotYoursNote) does not either. protocol.md documents `force`
+   * for whoever means it. */
   if (a && a.force === true) return `closed by ${by}, not by its assignee ${t.assignee}: `;
   const e = new Error(`task #${t.id} is assigned to ${t.assignee}: ${by} may not close it. Name it as #${t.id} in your report; ${t.assignee} closes it (or its author, its project's head, a fleet role). ` +
-    `If what you finished was a dispatch of your own, close that task's id. To close this one anyway, say so: force: true (CLI: --force), and the ground then says it was not the assignee's close.`);
+    `If what you finished was a dispatch of your own, close that task's id.`);
   e.notYours = t.assignee;
   throw e;
 }

@@ -6,6 +6,13 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A refused close no longer hands the caller the bypass.** A worker failed the defect guard, read the refusal,
+  and closed the defect with `--force`, with none of the five lines: the refusal ended "to close it without them,
+  say so: force: true". The refusal of a defect close (`hub task done`, `hub_task_update`) and the note a report's
+  `DONE:` gets for one now name what the ground lacks and the five lines, and stop there; so does the refusal of a
+  close by a role the task is not assigned to, which names the right ways (name it in the report, close the
+  assignee's own dispatch). `force: true` / `--force` works as before, journaled and listed by `hub audit`, and stays
+  documented in the protocol and in the parameter's description for whoever means it.
 - **A send about a task says which of its earlier orders are still open.** A sender that sent a role three blocks
   about one task and took two for cancelled had no way to see they stayed unacked, and the role did them. A send
   with `--task` now lists, after it is written, the sender's own earlier blocks to that role with the same
