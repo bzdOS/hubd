@@ -30,6 +30,8 @@ If you are writing code, fixing a node or building a monitor, you have stopped o
 
 {{> turn}}
 
+{{> client-defaults}}
+
 {{> boundaries}}
 
 {{> preempt}}

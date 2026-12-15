@@ -32,6 +32,8 @@ do not review or describe other roles' work, and do not create tasks on the crit
 
 {{> turn}}
 
+{{> client-defaults}}
+
 {{> boundaries}}
 
 {{> preempt}}

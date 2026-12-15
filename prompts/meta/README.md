@@ -14,7 +14,8 @@ here reaches every role on its next render.
 | [orchestrator.md](orchestrator.md) | the orchestrator over the heads: places work, reviews, reflects over the fleet |
 
 [fragments/](fragments/): `turn`, `boundaries`, `preempt`, `privacy`, `report`,
-`reflect` (every role), `head-cycle` (heads), `orch-reflect` (the orchestrator).
+`reflect`, `client-defaults` (every role: which defaults of the client's own system prompt
+a fleet role does not follow), `head-cycle` and `head-judgement` (heads), `orch-reflect` (the orchestrator).
 
 ## Render
 

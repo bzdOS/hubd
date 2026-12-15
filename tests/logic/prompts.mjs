@@ -82,13 +82,26 @@ ok(/^## FLEET-REFLECT/m.test(P.renderPrompt('orchestrator', VARS)), 'prompts: th
   const per = (f) => wishes.filter(w => w === f).length;
   // Reflect's three: a rule is not the block restated, partial with none only for a run not finished,
   // the values in the dispatch's language. No check can tell any of them.
-  ok(wishes.length === 12 && per('head-cycle') === 3 && per('turn') === 3 && per('report') === 1 && per('boundaries') === 1 && per('orch-reflect') === 1 &&
-    per('reflect') === 3, `prompts: each of the nine lessons is marked as a wish, on a line of its own, and reflect's three (got ${JSON.stringify(wishes)})`);
+  ok(wishes.length === 16 && per('client-defaults') === 4 && per('head-cycle') === 3 && per('turn') === 3 && per('report') === 1 && per('boundaries') === 1 && per('orch-reflect') === 1 &&
+    per('reflect') === 3, `prompts: each of the nine lessons is marked as a wish, on a line of its own, reflect's three and client-defaults' four (got ${JSON.stringify(wishes)})`);
   // The lessons extend existing lines; a repeated line would cost every role on every step.
   for (const [t, n] of [['worker', 2], ['head', 2], ['orchestrator', 3]]) {
     const s = P.renderPrompt(t, VARS);
     ok(s.split('Do not claim what you have not measured').length - 1 === n && !s.includes('<!--'),
       `prompts: ${t} says "Do not claim what you have not measured" ${n} times, as before the lessons, and shows no wish mark`);
+  }
+}
+// A client's own system prompt is written for a person at the keyboard; a fleet role has none. Every role
+// reads, once, which of those defaults it does not follow, and each line names the default it replaces.
+{
+  const DEFAULTS = ['end the turn and wait until the user agrees', 'A request was denied: stop.',
+    "Don't refactor or improve beyond what the task requires", 'Make the smallest edit that satisfies the request',
+    "Don't dwell on your mistakes", 'report and do not fix', 'Keep the summary to a sentence or two',
+    "don't write planning or decision documents", 'Default to no comments'];
+  for (const t of ['worker', 'head', 'orchestrator']) {
+    const s = P.renderPrompt(t, VARS);
+    ok(s.split("## Your client's own prompt, where a fleet differs").length - 1 === 1 && DEFAULTS.every(d => s.includes(d)),
+      `prompts: the ${t} reads once which client defaults a fleet replaces, each named`);
   }
 }
 // a value is inserted as it is: neither re-expanded nor stripped inside
@@ -226,7 +239,8 @@ ok(JSON.stringify(P.lineDiff('a\nb\nc', 'a\nx\nc')) === JSON.stringify(['+2: x',
 {
   const files = JSON.parse(execSync('npm pack --dry-run --json --ignore-scripts', { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))[0].files.map(f => f.path);
   ok(['worker', 'head', 'orchestrator'].every(t => files.includes(`prompts/meta/${t}.md`)) &&
-    files.filter(f => f.startsWith('prompts/meta/fragments/')).length === 9 && files.includes('hub/lib/prompts.mjs'),
-    'prompts: npm pack ships prompts/meta, its 9 fragments and the renderer');
+    fs.readdirSync(path.join(REPO, 'prompts/meta/fragments')).filter(f => f.endsWith('.md')).every(f => files.includes(`prompts/meta/fragments/${f}`)) &&
+    files.includes('hub/lib/prompts.mjs'),
+    'prompts: npm pack ships prompts/meta, every fragment on disk and the renderer');
 }
 done();

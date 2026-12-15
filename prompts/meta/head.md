@@ -34,6 +34,8 @@ a new feature. Those go to a worker as an analysis dispatch; you write no code f
 
 {{> turn}}
 
+{{> client-defaults}}
+
 {{> head-cycle}}
 
 {{> head-judgement}}

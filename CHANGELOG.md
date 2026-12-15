@@ -6,6 +6,16 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A role reads which defaults of its client's own system prompt a fleet does not follow.** Claude Code and
+  clients like it ship a system prompt written for a person at the keyboard: propose and wait for agreement,
+  stop on a denied request, make the smallest edit, no cleanup around a fix, don't dwell on mistakes, keep
+  numbers out of a short summary. A fleet role has nobody at the keyboard, so every one of these either stalls
+  the role or makes it pick the fix that is cheapest to check over the one at the source. A new fragment,
+  `client-defaults`, included by the worker, head and orchestrator templates, names each such default and
+  what replaces it.
+- **A head's blocked report with no addressee reaches a queue.** It goes to the role named by `head:` on the
+  head's role card; with none, the answer says it reached no queue. `hub report --to <role>` sends a report to
+  named queues from the command line.
 - **A shared hub stays group-writable even after its own directory lost group write.** The sync's permission
   repair and the per-file `shareMode` told a shared hub by the group-write bit of the hub directory alone; a hub
   directory that had dropped to 2755 turned both off, and files the root sync created stayed rw-r--r-- — roles in
