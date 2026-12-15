@@ -198,6 +198,77 @@ local function attempts_data(events, tail)
     return { n = #out, attempts = out }
 end
 
+-- sender_signature:start
+--   purpose: Normalise the agent signature of one hub event. The writer stamps
+--            the sender as agent (older/other lines use by or sender); the card
+--            shows that signature on the root and on every answer. Returns a
+--            shallow copy of the event with a uniform `sender` field; the input
+--            table is not mutated and no hub data is written.
+--   input:   one event table from hub_tasks / hub_room_events
+--   output:  event copy carrying sender = agent or by or sender or user_id
+--            (nil when the line has no sender field)
+--   sideEffects: none (in-memory copy only; reads no files, writes no hub data)
+-- sender_signature:end
+local function sender_signature(ev)
+    local row = {}
+    for k, v in pairs(ev) do
+        row[k] = v
+    end
+    row.sender = ev.agent or ev.by or ev.sender or ev.user_id
+    return row
+end
+
+-- card_data:start
+--   purpose: Card (task thread) part of the view: one card per task root in the
+--            task event stream. Events are grouped by task id (an answer line
+--            may reference the root through `task`); the first add/create/open
+--            event — or the first seen event when the stream starts mid-task —
+--            is the root, and every later event on that task is an answer.
+--            Root and answers keep their fields and carry the sender signature.
+--            Read-only aggregation of the hub_tasks / hub_room_events surface.
+--   input:   task events from hub_tasks(room_id) (array of event tables)
+--   output:  table { n = <cards>, cards = { { id, root, answers, n_answers } } };
+--            root and answers are signed event copies; an empty stream gives
+--            n = 0 and cards = {}.
+--   sideEffects: none (reads hub files through the hub_* natives only)
+-- card_data:end
+local function card_data(events)
+    local order, cards = {}, {}
+    for _, ev in ipairs(events) do
+        if type(ev) == "table" then
+            local key = ev.id or ev.task
+            if type(key) == "string" and key ~= "" then
+                local card = cards[key]
+                if card == nil then
+                    card = { id = key, root = nil, answers = {}, n_answers = 0, count = 0 }
+                    cards[key] = card
+                    order[#order + 1] = key
+                end
+                card.count = card.count + 1
+                local is_add = ev.ev == "add" or ev.ev == "create"
+                    or ev.ev == "open" or ev.ev == "reopen"
+                if card.root == nil and (is_add or card.count == 1) then
+                    card.root = sender_signature(ev)
+                else
+                    card.answers[#card.answers + 1] = sender_signature(ev)
+                    card.n_answers = card.n_answers + 1
+                end
+            end
+        end
+    end
+    local list = {}
+    for _, key in ipairs(order) do
+        local c = cards[key]
+        list[#list + 1] = {
+            id = c.id,
+            root = c.root,
+            answers = c.answers,
+            n_answers = c.n_answers,
+        }
+    end
+    return { n = #list, cards = list }
+end
+
 -- hub_widget_view:start
 --   purpose: The "HubWhole" rfw description of one project room: each part of
 --            VIEW_ROLES carries the widget name its vocabulary role assigns
@@ -231,6 +302,15 @@ function hub_widget_view(room_id)
         laws = { laws = laws },
         journal = journal_data(tail),
         attempts = attempts_data(events, tail),
+        -- thread_card:start
+        --   purpose: Card (task root plus its answers, each with the agent
+        --            signature) for the thread role; the widget name comes
+        --            only from the vocabulary, else the loop serves fallback.
+        --   input:   hub_tasks(room) task events for the project room.
+        --   output:  data.thread card part; a nil part leaves the role on
+        --            HubFallback. Read-only; no plugin storage, no writes.
+        -- thread_card:end
+        thread = card_data(hub_tasks(room)),
     }
     local widgets, by_role = {}, {}
     for _, role in ipairs(VIEW_ROLES) do
