@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { ok, mktmp, cli, done } from './_h.mjs';
-import { selfUpdate, selfUpdateTrunk, trunkVersion, prefixOf, pickAsset, installedAt } from '../../hub/lib/selfupdate.mjs';
+import { selfUpdate, selfUpdateTrunk, trunkVersion, prefixOf, pickAsset, installedAt, cmpSemver } from '../../hub/lib/selfupdate.mjs';
 
 // a release tree as GitHub serves it: download/v<ver>/<asset>, latest/download/<asset>
 const R = mktmp();
@@ -80,5 +80,15 @@ ok(tr.prefixes[0].status === 'installed' && installedAt(W) === '9.9.3-dev.gab12c
 ok((await selfUpdateTrunk({ ref: commit, prefixes: [W] })).prefixes[0].status === 'already', 'trunk: the same commit again: already');
 const ct = cli(['self-update', '--trunk', commit, '--prefix', W, '--dry'], { env: { HUBD_TRUNK_URL: process.env.HUBD_TRUNK_URL } });
 ok(ct.code === 0 && new RegExp(`commit ${commit}`).test(ct.out) && /already/.test(ct.out), `CLI: hub self-update --trunk (${ct.out.trim().split('\n').pop()})`);
+
+// latest never goes down: a trunk build newer than the newest release stays; a named version or --force installs
+const lw = await selfUpdate({ prefixes: [W] });
+ok(lw.prefixes[0].status === 'newer here' && installedAt(W) === '9.9.3-dev.gab12cd3', `latest over a newer trunk build: left as it is (${lw.prefixes[0].status} ${installedAt(W)})`);
+const cw = cli(['self-update', '--prefix', W, '--dry'], { env: { HUBD_RELEASES_URL: process.env.HUBD_RELEASES_URL } });
+ok(cw.code === 0 && /newer here\s+\S+\s+9\.9\.3-dev\.gab12cd3 → 9\.9\.2/.test(cw.out), `CLI: latest names the newer install (${cw.out.trim().split('\n').pop()})`);
+ok((await selfUpdate({ version: '9.9.2', prefixes: [W] })).prefixes[0].status === 'installed' && installedAt(W) === '9.9.2', 'a named version installs, older or not');
+ok([['0.9.93-dev.14', '0.9.91', 1], ['0.9.93-dev.14', '0.9.93', -1], ['0.9.10', '0.9.9', 1], ['0.9.93-dev.14', '0.9.93-dev.9', 1],
+  ['0.9.92-dev.gab12cd3', '0.9.92-dev.14', 1], ['1.0.0', '1.0.0', 0], ['1.0.0-rc.1', '1.0.0-rc.1.1', -1]].every(([a, b, r]) => cmpSemver(a, b) === r && cmpSemver(b, a) === -r),
+  'cmpSemver: numbers as numbers, a pre-release before its release');
 
 done();

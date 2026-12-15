@@ -13,6 +13,11 @@
  * what pins the content. HUBD_TRUNK_URL replaces https://codeload.github.com/bzdOS/hubd/tar.gz, and
  * HUBD_TRUNK_API the commits API a branch name is resolved through.
  *
+ * `latest` never goes down: a prefix that runs a newer version than the newest release (a trunk
+ * build, a dev version installed by hand) is left as it is and reported "newer here"; a named
+ * version, or --force, installs what was asked. A fleet's routine `hub self-update` on a node that
+ * runs a trunk build used to put the older release back over it.
+ *
  * HUBD_RELEASES_URL replaces https://github.com/bzdOS/hubd/releases (a mirror, or file:// in tests);
  * under it a version is download/v<version>/<asset>, and the newest is latest/download/<asset>. */
 import fs from 'node:fs';
@@ -110,18 +115,38 @@ export async function selfUpdate({ version = 'latest', prefixes = [], dry = fals
   try {
     const tgz = path.join(tmp, asset.name);
     fs.writeFileSync(tgz, buf);
-    out.prefixes = installInto(tgz, asset.version, targets, { dry, force, npm });
+    out.prefixes = installInto(tgz, asset.version, targets, { dry, force, npm, keepNewer: !want });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   out.others = otherInstalls(targets).filter(x => x.version !== out.version);
   return out;
 }
 
-function installInto(tgz, version, targets, { dry, force, npm }) {
+/** Semver order of two versions: -1, 0 or 1. X.Y.Z numerically; at the same X.Y.Z a pre-release
+ *  (0.9.93-dev.14) is older than the release, and pre-releases compare part by part, numbers as
+ *  numbers. Build metadata (+...) is ignored. */
+export function cmpSemver(a, b) {
+  const split = (v) => { const [core, pre] = String(v).replace(/\+.*$/, '').split(/-(.*)/s); return [core.split('.').map(n => parseInt(n, 10) || 0), pre ? pre.split('.') : []]; };
+  const [ca, pa] = split(a), [cb, pb] = split(b);
+  for (let i = 0; i < 3; i++) if ((ca[i] || 0) !== (cb[i] || 0)) return (ca[i] || 0) < (cb[i] || 0) ? -1 : 1;
+  if (!pa.length || !pb.length) return pa.length === pb.length ? 0 : (pa.length ? -1 : 1);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if (i >= pa.length) return -1;
+    if (i >= pb.length) return 1;
+    const na = /^\d+$/.test(pa[i]), nb = /^\d+$/.test(pb[i]);
+    if (na && nb) { const d = Number(pa[i]) - Number(pb[i]); if (d) return d < 0 ? -1 : 1; continue; }
+    if (na !== nb) return na ? -1 : 1;
+    if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+function installInto(tgz, version, targets, { dry, force, npm, keepNewer = false }) {
   const rows = [];
   for (const prefix of targets) {
     const from = installedAt(prefix);
     const row = { prefix, from, to: version };
     if (from === version && !force) { rows.push({ ...row, status: 'already' }); continue; }
+    if (keepNewer && from && !force && cmpSemver(from, version) > 0) { rows.push({ ...row, status: 'newer here' }); continue; }
     if (dry) { rows.push({ ...row, status: 'would install' }); continue; }
     const r = spawnSync(npm, ['install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', '--loglevel', 'error', tgz],
       { encoding: 'utf8', env: { ...process.env, NO_UPDATE_NOTIFIER: '1', npm_config_update_notifier: 'false' } });
