@@ -2287,6 +2287,7 @@ command('queue', () => {
     console.log(`→ ${path.basename(sent.file)} delivered, id ${sent.id}` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
     if (sent.replaced) console.log(`  replaced ${sent.replaced.join(', ')}: acked`);
     for (const f of sent.replaceFailed || []) console.error(`  warning: could not ack ${f.id}: ${f.error}`);
+    if (sent.openSameTaskNote) console.log('  note: ' + sent.openSameTaskNote);
     if (sent.ackNote) console.log('  note: ' + sent.ackNote);
     done(0);
   } else if (sub === 'wait') {
@@ -2713,7 +2714,7 @@ const HELP = [
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
   ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
   ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
-    "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6)"],
+    "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)"],
   ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
   ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],
   ['queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]', 'the same, again and again'],

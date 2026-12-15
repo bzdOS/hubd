@@ -342,7 +342,7 @@ Also: `hub res`
 
 - `hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
 
-  prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6)
+  prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
 - `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
 - `hub queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]` — block until real content, then exit 0
 - `hub queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]` — the same, again and again

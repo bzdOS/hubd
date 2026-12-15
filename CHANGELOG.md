@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **A send about a task says which of its earlier orders are still open.** A sender that sent a role three blocks
+  about one task and took two for cancelled had no way to see they stayed unacked, and the role did them. A send
+  with `--task` now lists, after it is written, the sender's own earlier blocks to that role with the same
+  `· task #` that nobody has acked (`openSameTask: [{id, at}]` in the reply, one line `note:` in the CLI): the block
+  just written and the ones it replaced are not in it, nor are other senders' blocks, other tasks' or acked ones.
+  It is read from the headers and the ack log, not from the text.
 - **A send can replace its own earlier blocks.** A head that changed its mind sent a second order about the same
   task and wrote "cancelled" in its card; the hub could not cancel one order (closing the task cancels all of
   them), so the executor was handed the old blocks again and worked on them. `hub queue send --replaces <id>[,<id>…]`

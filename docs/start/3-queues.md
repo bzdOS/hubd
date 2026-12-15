@@ -32,6 +32,8 @@ ack or a forward names it. `--json` prints the whole result as one object, `id` 
 To take back an order and give another, send the new one with `--replaces <id>[,<id>…]`: the blocks
 you name must be yours and in that role's queue (else the whole send is refused, nothing written);
 they are acked as the new block is written, and it opens with a line that names them.
+A send `--task` also says, in a `note:` line (`openSameTask` in `--json`), which of your earlier blocks to that role about
+the same task are still unacked, so an order you took for cancelled does not stay open unseen.
 
 ```bash
 hub queue status worker

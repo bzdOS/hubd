@@ -2517,6 +2517,32 @@ function replaceTargets(role, replaces, sender, root) {
   return { ids, pending };
 }
 
+/* The sender's earlier orders to `role` about `task` that are still unacked: what a send about a task
+ * should say, because a sender that sent three and thought two cancelled has no way to see that the
+ * reader will still be handed them (a reader that has not taken a block is handed it, one that took
+ * it and died is handed it again, until it is acked). Read from the headers (`from`, `· task #`) and
+ * the ack log, never from the text. `skip` holds ids not to name: the block just written, those just
+ * replaced. Oldest first. */
+function openOrdersAbout(role, sender, tasks, root, skip) {
+  const want = new Set(tasks.filter(Boolean).map(t => String(t).trim().replace(/^#/, '')));
+  if (!want.size) return [];
+  const qdir = path.join(root, 'queues');
+  const fileRe = roleFileRe(role);
+  let files = []; try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+  const out = [];
+  for (const f of files) {
+    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    const mine = blocksIn(text).filter(b => b.id != null && b.from === sender && b.task && !skip.has(b.id)
+      && parseTaskRefs('· task #' + b.task).some(t => want.has(t)));
+    if (!mine.length) continue;
+    const acked = new Set(readAcks(acksPath(path.join(qdir, f))).filter(a => a.status === 'acked').map(a => idOf(a.id)));
+    for (const b of mine) if (!acked.has(b.id)) out.push({ id: b.id, at: b.ts });
+  }
+  return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : idCompare(a.id, b.id)));
+}
+export const openOrdersNote = (role, task, open) =>
+  `your earlier unacked orders to ${role} on #${task}: ${open.map(o => `${o.id} (${o.at})`).join(', ')} — if this one supersedes them, resend with --replaces or ack them`;
+
 export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
@@ -2546,6 +2572,17 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     try { queueAck(role, old, { root: r }); replaced.push(old); } catch (e) { replaceFailed.push({ id: old, error: e.message }); }
   }
   const replaceInfo = { ...(replaced.length ? { replaced } : {}), ...(replaceFailed.length ? { replaceFailed } : {}) };
+  /* A send about a task says which of the sender's earlier orders to this role about it are still
+   * open, after this write and its replaces: the ones it left standing. Never fatal, and never for a
+   * send about no task. */
+  const openInfo = (() => {
+    try {
+      if (task == null || task === '') return {};
+      const skip = new Set([id, ...(replacing?.ids || [])]);
+      const open = openOrdersAbout(role, String(from).trim(), [task, asGiven], r, skip);
+      return open.length ? { openSameTask: open, openSameTaskNote: openOrdersNote(role, task, open) } : {};
+    } catch { return {}; }
+  })();
   // the sender answering about a task has handled what it was sent about that task
   const repliedAcked = (() => { try { return task != null && task !== '' && from && from !== role ? ackRepliedBlocks(String(from), task, { root: r }) : []; } catch { return []; } })();
   // What is actually WAITING for this role, after the append. "Sent" says the write happened; it
@@ -2571,7 +2608,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
         `its reader reads the file itself, without hubd's cursor or read marks, so hubd cannot see what it has read. ${Here} cannot tell ` +
         'from this count what is unread or whether the reader runs; ask the reader.';
     return { ...(remote ? {} : { file }), id, ...(taskKnown === undefined ? {} : { task, taskKnown, ...(asGiven ? { taskAsGiven: asGiven } : {}) }),
-      ...replaceInfo,
+      ...replaceInfo, ...openInfo,
       ...(depth ? { inFile: depth.pending, readerUnseen: true, ...(note ? { note } : {}) } : {}) };
   }
   const seenHere = (() => { try { return everConsumedHere(role, { root: r }); } catch { return false; } })();
@@ -2596,7 +2633,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
      * whether it had been read; 37% of a day's messages were ever acked. What a sender acts on is
      * `pending`, what nobody has read. A block whose reader's session ended in
      * the middle of its turn still comes back to the next reader (redeliverable), unseen here. */
-    ...(repliedAcked.length ? { repliedAcked } : {}), ...replaceInfo };
+    ...(repliedAcked.length ? { repliedAcked } : {}), ...replaceInfo, ...openInfo };
 }
 
 /* A report that closed a task answers the blocks its author was sent about it. The root is the one

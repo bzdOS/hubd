@@ -547,6 +547,13 @@ const htTools = await (async () => { const r = await fetch(`http://127.0.0.1:${h
 const htSendTool = htTools.find(t => t.name === 'hub_queue_send');
 ok(htSendTool && htSendTool.inputSchema.properties.replaces && htSendTool.inputSchema.properties.replaces.type === 'array' && htSendTool.inputSchema.properties.replaces.items.type === 'string',
   'http: tools/list offers hub_queue_send with `replaces` as an array of strings');
+// A send about a task over the tool says which of the sender's earlier orders about it are still open.
+const htT1 = await httpCall('hub_queue_send', { role: 'rq', text: 'order on a task', from: 'remote-dev', task: 'pine-5', new_reader: true });
+const htT2 = await httpCall('hub_queue_send', { role: 'rq', text: 'the same task again', from: 'remote-dev', task: 'pine-5', new_reader: true });
+const htT1r = JSON.parse(htT1.content[0].text), htT2r = JSON.parse(htT2.content[0].text);
+ok(htT1r.openSameTask === undefined && htT2r.openSameTask && htT2r.openSameTask.length === 1 && htT2r.openSameTask[0].id === htT1r.id
+    && /^your earlier unacked orders to rq on #pine-5: \S+ \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\) — if this one supersedes them, resend with --replaces or ack them$/.test(htT2r.openSameTaskNote || ''),
+  `http: hub_queue_send about a task returns openSameTask and the phrase (got ${JSON.stringify(htT2r.openSameTask)} / ${htT2r.openSameTaskNote})`);
 const htNew = await httpCall('hub_whatsnew', { agent: 'remote-dev' });
 ok(htNew.isError === false && !/author-floor/.test(htNew.content[0].text),
   'http: whatsnew does not report the server\'s own HUBD_AGENT state to a remote caller');

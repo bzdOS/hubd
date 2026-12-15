@@ -1601,6 +1601,67 @@ const AK = mktmp();
 }
 
 
+// ── a send about a task names the sender's earlier orders about it that are still open: `openSameTask` ──
+{
+  const OQ = mktmp(), env = { HUBD_DIR: OQ, HUBD_TEAM_DIR: OQ };
+  const send = (text, o = {}) => queueLib.queueSendChecked('exec-o', text, { from: 'head-o', root: OQ, newReader: true, ...o });
+  const ids = (r) => (r.openSameTask || []).map(x => x.id);
+  const o1 = send('first order', { task: 'pine-7' });
+  ok(o1.openSameTask === undefined && o1.openSameTaskNote === undefined, `openSameTask: the first send about a task has nothing before it (${JSON.stringify(o1.openSameTask)})`);
+  const o2 = send('second order', { task: 'pine-7' });
+  ok(JSON.stringify(ids(o2)) === JSON.stringify([o1.id]) && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(o2.openSameTask[0].at),
+    `openSameTask: an earlier open order of the sender on the same task comes back with its time (${JSON.stringify(o2.openSameTask)})`);
+  const o3 = send('third order', { task: 'pine-7' });
+  ok(JSON.stringify(ids(o3)) === JSON.stringify([o1.id, o2.id]) && !ids(o3).includes(o3.id),
+    `openSameTask: both open ones, oldest first, and never the block just written (${JSON.stringify(ids(o3))})`);
+  ok(o3.openSameTaskNote === `your earlier unacked orders to exec-o on #pine-7: ${o1.id} (${o3.openSameTask[0].at}), ${o2.id} (${o3.openSameTask[1].at}) — if this one supersedes them, resend with --replaces or ack them`,
+    `openSameTask: the note is the phrase, with each id and its time (${o3.openSameTaskNote})`);
+
+  // other sender, other task, other role, no task: not named
+  const ox = queueLib.queueSendChecked('exec-o', 'someone else on the same task', { from: 'head-x', root: OQ, newReader: true, task: 'pine-7' });
+  ok(ox.openSameTask === undefined, `openSameTask: another sender's orders are not named to this one (${JSON.stringify(ox.openSameTask)})`);
+  const oo = send('another task', { task: 'pine-8' });
+  ok(oo.openSameTask === undefined, `openSameTask: a send about another task does not name the first task's orders (${JSON.stringify(oo.openSameTask)})`);
+  const op = queueLib.queueSendChecked('other-o', 'to another role', { from: 'head-o', root: OQ, newReader: true, task: 'pine-7' });
+  ok(op.openSameTask === undefined, 'openSameTask: the orders to another role are not named');
+  const on = send('no task at all');
+  ok(on.openSameTask === undefined && on.openSameTaskNote === undefined, 'openSameTask: a send without a task has no field');
+
+  // acked ones are not named; a block replaced in this very send is not either; the others still are
+  queueLib.queueAck('exec-o', o1.id, { root: OQ });
+  const o4 = send('fourth order', { task: 'pine-7' });
+  ok(!ids(o4).includes(o1.id) && ids(o4).join() === [o2.id, o3.id].join(), `openSameTask: an acked block is not named (${ids(o4)})`);
+  const o5 = send('fifth order, instead of two', { task: 'pine-7', replaces: [o2.id, o3.id] });
+  ok(JSON.stringify(o5.replaced) === JSON.stringify([o2.id, o3.id]) && ids(o5).join() === [o4.id].join(),
+    `openSameTask: with replaces, the blocks replaced are not named; the one left standing is (${ids(o5)})`);
+  const o6 = send('sixth order, instead of the rest', { task: 'pine-7', replaces: [o4.id] });
+  ok(ids(o6).join() === [o5.id].join(), `openSameTask: after replacing, the standing one is the previous send (${ids(o6)})`);
+  queueLib.queueAck('exec-o', o5.id, { root: OQ });
+  queueLib.queueAck('exec-o', o6.id, { root: OQ });
+  ok(send('after all acked', { task: 'pine-7' }).openSameTask === undefined, 'openSameTask: nothing open, no field');
+
+  // a bare number the hub knows as a task is stamped as the whole id; the earlier send used the same
+  const w1 = send('by whole id', { task: 'pine-9' }), w2 = send('again', { task: 'pine-9' });
+  ok(ids(w2).join() === w1.id, `openSameTask: the same task spelled the same way matches (${ids(w2)})`);
+
+  // the CLI: a note line in the plain output, the field as is in --json
+  const c1 = cli(['queue', 'send', 'exec-c', 'cli first', '--from', 'head-c', '--task', 'pine-3', '--new-reader'], { env });
+  const idC1 = /id (\S+)/.exec(c1.stdout)[1];
+  ok(c1.code === 0 && !/note:/.test(c1.stdout), 'queue send --task: the first send prints no note');
+  const c2 = cli(['queue', 'send', 'exec-c', 'cli second', '--from', 'head-c', '--task', 'pine-3', '--new-reader'], { env });
+  ok(c2.code === 0 && new RegExp(`^  note: your earlier unacked orders to exec-c on #pine-3: ${idC1} \\(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\) — if this one supersedes them, resend with --replaces or ack them$`, 'm').test(c2.stdout),
+    `queue send --task: the plain output carries the note (${c2.stdout.trim().replace(/\n/g, ' | ').slice(0, 220)})`);
+  const c3 = cli(['queue', 'send', 'exec-c', 'cli third', '--from', 'head-c', '--task', 'pine-3', '--json', '--new-reader'], { env });
+  let cj = null; try { cj = JSON.parse(c3.stdout); } catch {}
+  ok(cj && Array.isArray(cj.openSameTask) && cj.openSameTask.length === 2 && cj.openSameTask[0].id === idC1 && Object.keys(cj.openSameTask[0]).sort().join() === 'at,id',
+    `queue send --task --json: the field as is, {id, at} per block (${JSON.stringify(cj && cj.openSameTask)})`);
+  const c4 = cli(['queue', 'send', 'exec-c', 'cli fourth', '--from', 'head-c', '--task', 'pine-3', '--replaces', [...cj.openSameTask.map(x => x.id), cj.id].join(','), '--json', '--new-reader'], { env });
+  ok(JSON.parse(c4.stdout).openSameTask === undefined && JSON.parse(c4.stdout).replaced.length === 3, 'queue send --task --replaces: what it replaced is not left in the note');
+  const c5 = JSON.parse(cli(['queue', 'send', 'exec-c', 'cli fifth', '--from', 'head-c', '--task', 'pine-3', '--replaces', idC1, '--json', '--new-reader'], { env }).stdout);
+  ok(c5.openSameTask && c5.openSameTask.length === 1 && c5.openSameTask[0].id === JSON.parse(c4.stdout).id, 'queue send --task: a replaces that names only some leaves the others in the note');
+}
+
+
 // ── a message about a task points at it: 600 characters at most, the task holds the text (task 387) ──
 {
   const LQ = mktmp();
