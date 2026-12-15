@@ -1418,6 +1418,23 @@ const AK = mktmp();
     'to=<unknown>: the reply says it was not delivered and nothing is queued');
   const r4 = core.runReport({ project: 'shop', by: 'shop-head', to: 'fleet', text: 'COMM: for every reader' });
   ok(!r4.delivered && !r4.undelivered, 'to=fleet stays a journal addressee: no queue, no warning');
+  // a head's blocked report with no addressee: the role card says who is above it
+  const r5 = core.runReport({ project: 'shop', by: 'shop-head', kind: 'blocked', text: 'FACT: the stand is down, the next step is the fleet\'s' });
+  ok(!r5.delivered && /reached no queue/.test(r5.undeliveredNote || '') && /head:/.test(r5.undeliveredNote || ''),
+    `blocked from a head whose card names no head: — the reply says it reached no queue (${r5.undeliveredNote})`);
+  core.runResourceSet({ slug: 'shop-head', type: 'role', attrs: { rank: 'head', project: 'shop', head: '[[mesh-orchestrator]]' }, by: 'owner' });
+  const before = queueLib.peekQueueDepth('mesh-orchestrator', { root: RQ }).pending;
+  const r6 = core.runReport({ project: 'shop', by: 'shop-head', kind: 'blocked', text: 'FACT: the stand is down, the next step is the fleet\'s' });
+  ok(r6.delivered && r6.delivered[0].to === 'mesh-orchestrator' && r6.routedBlocked === 'mesh-orchestrator' &&
+    queueLib.peekQueueDepth('mesh-orchestrator', { root: RQ }).pending === before + 1,
+    `blocked from a head with head: on its card — delivered to that role's queue (${JSON.stringify(r6.delivered)})`);
+  const r7 = core.runReport({ project: 'shop', by: 'shop-head', kind: 'note', text: 'FACT: an ordinary fact' });
+  ok(!r7.delivered && !r7.undeliveredNote, 'a note from the same head with no addressee is not routed');
+  core.runResourceSet({ slug: 'shop-dev', type: 'role', attrs: { rank: 'worker', project: 'shop', head: '[[shop-head]]' }, by: 'owner' });
+  const r8 = core.runReport({ project: 'shop', by: 'shop-dev', kind: 'blocked', text: 'FACT: waiting on the head' });
+  ok(!r8.delivered && !r8.undeliveredNote, "a worker's blocked report is not routed: its head's sensor reads the journal by author");
+  const r9 = core.runReport({ project: 'shop', by: 'shop-head', kind: 'blocked', private: true, text: 'a private aside' });
+  ok(!r9.delivered, 'a private blocked report stays local');
   if (prevDir === undefined) delete process.env.HUBD_TEAM_DIR; else process.env.HUBD_TEAM_DIR = prevDir;
   core.setHubBase(T0); core.ensureHubDirs();
 }

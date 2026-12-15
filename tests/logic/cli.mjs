@@ -240,4 +240,19 @@ const HL = mktmp();
 }
 
 
+// ── report --to: the CLI addresses a report as hub_report's `to` does ──
+// The flag existed on `log` only: a script that filed a report could name its addressee in a TO:
+// line inside the text, and nowhere else.
+{
+  const R = mktmp(), env = { HUBD_DIR: R, HUBD_TEAM_DIR: R };
+  cli(['resource', 'set', 'peer-role', '--type', 'role', '--attr', 'rank=worker', '-m', 'a peer'], { env: { ...env, HUBD_AGENT: 'owner' } });
+  const r = cli(['report', '-p', 'toproj', '--agent', 'alice', '--to', 'peer-role', '-m', 'COMM: the build box is back'], { env });
+  let lj = null; try { lj = JSON.parse(cli(['log', 'toproj', '--to', 'peer-role', '--json'], { env }).stdout); } catch {}
+  const q = fs.readdirSync(path.join(R, 'queues')).filter(f => f.startsWith('peer-role.') && f.endsWith('.queue.md')).map(f => fs.readFileSync(path.join(R, 'queues', f), 'utf8')).join('');
+  ok(r.code === 0 && /delivered to the queue of peer-role/.test(r.stdout) && /the build box is back/.test(q) && Array.isArray(lj) && lj.length >= 1,
+    `report --to: delivered to the role's queue and addressed in the journal (code ${r.code}, ${JSON.stringify(r.stdout)})`);
+  ok(cli(['report', '-p', 'toproj', '--agent', 'alice', '--to', '-m', 'x'], { env }).code === 1, 'report --to with no role is refused');
+}
+
+
 done();

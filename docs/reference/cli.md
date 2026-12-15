@@ -149,7 +149,7 @@ Also: `hub where`
 
 ## report
 
-- `hub report [-p <proj>] --agent <you> [--reflect <json|file>]` — structured report → card sections (no input prints the template)
+- `hub report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]` — structured report → card sections (no input prints the template)
 
   DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn's reflection as checked fields
 
@@ -421,6 +421,7 @@ The commands each flag appears with, in their usage lines.
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
 | `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `-k` | [report](#report) |
 | `--keep` | [role](#role) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
@@ -477,7 +478,7 @@ The commands each flag appears with, in their usage lines.
 | `--tasks` | [queue](#queue) |
 | `--text` | [task](#task) |
 | `--timeout` | [queue](#queue) |
-| `--to` | [log](#log) |
+| `--to` | [log](#log), [report](#report) |
 | `--tokens-in` | [usage](#usage) |
 | `--tokens-out` | [usage](#usage) |
 | `--tried` | [attempt](#attempt) |

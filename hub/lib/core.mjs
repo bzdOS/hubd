@@ -3943,6 +3943,20 @@ export function runReport(a) {
    * written to the card and the journal with the addressee on it, and no reader takes either: a
    * head's question that held up a live step sat there unread. */
   const toList = (b.to.length ? b.to.join(',') : String(a.to || '')).split(/[,\s]+/).map(x => x.trim()).filter(Boolean);
+  /* A head's `blocked` report with no addressee goes to the role above it — the `head:` of its role
+   * card (task 383, second half). A head filed "escalating to the orchestrator" as a journal line
+   * and held its track for an hour and a half: the journal has no reader that acts, and the only
+   * catch was a sensor guessing an escalation from the words. The kind says it waits on someone;
+   * the role card says who. A worker's report is not routed: its head's sensor reads the journal
+   * by author. With no `head:` on the card the reply says the report reached no queue. */
+  if (!toList.length && !a.private && a.kind === 'blocked') {
+    const me = roleRegistry().get(String(by).toLowerCase());
+    if (me && me.rank === 'head') {
+      if (me.head) { toList.push(me.head); summary.routedBlocked = me.head; }
+      else summary.undeliveredNote = `a blocked report from a head reached no queue: the role card of ${by} names no head: above it, ` +
+        'and the journal has no reader that acts — name the addressee with to, or set head: on the role card.';
+    }
+  }
   if (toList.length && !a.private) {
     const body = [...b.comm, ...b.handoff, ...b.note];
     const lines = body.length ? body : String(a.text || '').split('\n').filter(l => l.trim() && !/^\s*TO\s*:/i.test(l));

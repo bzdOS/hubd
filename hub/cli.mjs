@@ -707,7 +707,9 @@ command('report', () => {
     done(0);
   }
   let r;
-  try { r = runReport({ project: proj, agent, text, kind, reflect, private: args.includes('--private'), force: args.includes('--force') }); }
+  const toArg = getFlag('--to');
+  if (toArg === true || (typeof toArg === 'string' && toArg.startsWith('-'))) die('--to needs a role: hub report --to <role>[,<role>] …');
+  try { r = runReport({ project: proj, agent, text, kind, reflect, ...(toArg ? { to: toArg } : {}), private: args.includes('--private'), force: args.includes('--force') }); }
   catch (e) { die(e.message); }   // a strict refusal is a message to read, not a stack trace
   const parts = [];
   if (r.nextReplaced) console.error(`  next step replaced — was${r.nextReplaced.by ? ' (' + r.nextReplaced.by + (r.nextReplaced.at ? ', ' + r.nextReplaced.at : '') + ')' : ''}: ${r.nextReplaced.text}`);
@@ -735,7 +737,7 @@ command('report', () => {
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
   if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
   if (r.doneDefectNote) console.error('  warning: ' + r.doneDefectNote);
-  if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}`);
+  if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}${r.routedBlocked ? ' (blocked, no addressee: the head: of your role card)' : ''}`);
   if (r.undeliveredNote) console.error('  warning: ' + r.undeliveredNote);
   const onlyNote = r.note && !r.reflect && !r.decisions && !r.facts && !r.hypos && !r.comms && !r.next && !r.handoff && !r.done.length && !r.tasks.length;
   if (onlyNote) console.error('  hint: a note-only report is usually coordination — "I\'m on it" is a `hub claim`, not a report (see HUBD.md).');
@@ -2614,7 +2616,7 @@ const HELP = [
   ['reactions [run] [--json]', 'the declared event -> action rules of <hub>/reactions.json: refused or valid, who holds each, how each last went',
     'run: one pass now, as the MCP server does every 30 s'],
   ['recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]', 'ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/<project>/*.md; a note has no date)'],
-  ['report [-p <proj>] --agent <you> [--reflect <json|file>]', 'structured report → card sections (no input prints the template)',
+  ['report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]', 'structured report → card sections (no input prints the template)',
     'DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn\'s reflection as checked fields'],
   ['reflect --project <proj> [--since 7d] [--level turn|head|fleet] [--json]', 'the reflection digest: results and obstacles per role, the latest facts, repeated rules'],
   ['reflect --promote --project <proj> [--since 7d]', "candidates for the project's laws: a rule said by 2 roles"],
