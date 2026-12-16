@@ -4,6 +4,19 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## 0.9.94 — unreleased
+- **A role card does not read a queue.** The check that refuses a send to a queue nobody reads let
+  through any role with a card: a stub card written once with no status kept a queue taking orders
+  three months after its last reader left, and a head whose card said `live` was 47 blocks deep, 53
+  days after its last read. A card still lets a role that never read take its first blocks (it is
+  about to start); a queue whose role stopped reading over `queue-reader-stale` days ago is refused
+  like any other, and the refusal says to switch the role off if it no longer runs. `--new-reader`
+  still sends.
+- **A retired role is a role gone.** A card with `status: retired` (the resource word for a role
+  replaced for good) was read as a running role: tasks went to it and its queue took blocks, fifty
+  of them for a head replaced two weeks before. It is now refused like a role switched off, toward
+  the role its card names in `heir` or `replaced_by`.
+
 ## 0.9.93 — 2026-12-16
 - **The board is live: `hub serve` pushes each change over Server-Sent Events.** The Live view re-read
   the whole board every few seconds, whether anything had changed or not, and a card that moved simply

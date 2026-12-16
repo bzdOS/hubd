@@ -2432,13 +2432,18 @@ export function queueReaderGone(role, { root, nowMs = Date.now() } = {}) {
   try { if (subscriberRoles(r).includes(name)) return null; } catch {}
   try { if (queueLimits().exempt.includes(name)) return null; } catch {}
   // a team with no role cards has nothing to tell a typo from a role not started yet: its first sends
-  // (a tutorial, a new hub) go through as before; the check is for a team that keeps its roles on record
-  // a role switched off on its card is no reader: its card only says the name was a role once
-  try { const reg = roleRegistry(); if (!reg.size || (reg.has(name) && reg.get(name).status !== 'off')) return null; } catch {}
+  // (a tutorial, a new hub) go through as before; the check is for a team that keeps its roles on record.
+  // A card says the name is a role, not that anything reads it: it lets a role that was never read take
+  // its first blocks (it is about to start), but a queue its role stopped reading is not read because a
+  // card says live. A card written once as a stub, with no status, kept a queue unread for three months
+  // taking orders; a head's card said live 53 days after its last read, 47 blocks deep.
+  let onRecord = false;
+  try { const reg = roleRegistry(); if (!reg.size) return null; onRecord = reg.has(name) && reg.get(name).status !== 'off' && reg.get(name).status !== 'retired'; } catch {}
   // a session of the role alive now: a record from September of a session long gone is no reader
   try { if (loadPresence().some(p => (p.role === name || p.agent === name) && (p.alive ?? presenceAlive(p, nowMs)))) return null; } catch {}
   const last = queueLastRead(name, { root: r });
   if (last == null) {
+    if (onRecord) return null;   // a role on record that never read: its first session is to come
     let files = [];
     try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f)); } catch {}
     if (files.some(f => fileEverRead(r, f))) return null;   // read, from before any time was kept
@@ -2446,14 +2451,15 @@ export function queueReaderGone(role, { root, nowMs = Date.now() } = {}) {
   }
   const days = readerStaleDays();
   if (nowMs - last < days * 86400000) return null;
-  return { lastRead: new Date(last).toISOString().slice(0, 16).replace('T', ' '), days };
+  return { lastRead: new Date(last).toISOString().slice(0, 16).replace('T', ' '), days, onRecord };
 }
 export const queueHasNoReader = (role, opts) => !!queueReaderGone(role, opts);
 
 function noReaderError(role, gone) {
   const why = gone.never
     ? 'no node has ever read it, no session of it is present, and it is no role on record'
-    : `it was last read ${gone.lastRead} (over ${gone.days} days ago), no session of it is alive, and it is no role on record`;
+    : `it was last read ${gone.lastRead} (over ${gone.days} days ago) and no session of it is alive` +
+      (gone.onRecord ? ` (its role card says it runs; if it does not, switch it off: hub role off ${role} --heir <role> --why "<word>")` : ', and it is no role on record');
   const e = new Error(`queue "${role}" has no reader: ${why} — the message would sit in a file nobody reads. ` +
     `A reply goes to the queue of the role that reads it, not to the name a message was signed with (from=). ` +
     `Check the name (hub queue status lists the roles that are read; a role is <function>, e.g. "relay-dev"). ` +

@@ -1373,9 +1373,18 @@ const AK = mktmp();
     fs.writeFileSync(path.join(NR, 'rules.json'), JSON.stringify({ laws: { 'queue-reader-stale': { days: 10000 } } }));
     ok(queueLib.readerStaleDays() === 10000 && msg('gone-role') === '', 'stale reader: the limit is read from rules.json');
     fs.rmSync(path.join(NR, 'rules.json'));
-    // a card switched off is no reader; a card that is on still is one
+    // a card says the name is a role, not that anything reads it: a stale queue stays refused, and says how to switch it off
     core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { rank: 'worker', project: 'relay' }, by: 'owner' });
-    ok(msg('gone-role') === '', 'stale reader: a role on record is sent to');
+    const mc = msg('gone-role');
+    ok(/last read 2026-09-01/.test(mc) && /its role card says it runs/.test(mc) && /hub role off gone-role/.test(mc),
+      `stale reader: a role on record that stopped reading is refused, with how to switch it off (${mc.slice(0, 120)})`);
+    ok(msg('gone-role', { newReader: true }) === '', 'stale reader on record: --new-reader still sends');
+    // a retired card is a role gone: refused like off, toward the role that replaced it
+    core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { status: 'retired', replaced_by: '[[relay-dev]] — the owner moved it' }, by: 'owner' });
+    const mr = msg('gone-role', { newReader: true });
+    ok(/role gone-role is retired/.test(mr) && /address relay-dev instead/.test(mr), `retired: refused, toward the role in replaced_by (${mr.slice(0, 120)})`);
+    ok(core.roleOffState('gone-role')?.heir === 'relay-dev', 'retired: roleOffState names the successor');
+    core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { status: 'live', replaced_by: '' }, by: 'owner' });
     core.runResourceSet({ slug: 'gone-role', type: 'role', attrs: { status: 'off' }, by: 'owner' });
     ok(/switched off/.test(msg('gone-role')), 'stale reader: a role switched off on its card is no reader (refused as switched off)');
   }

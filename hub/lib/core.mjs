@@ -3292,20 +3292,26 @@ export function roleRegistry() {
  * like any other), and hands every open task of the role to the heir. While the card says off,
  * nothing may be addressed to the role: an assignee, a queue block, a head's order — each is
  * refused with the heir's name, the one place it should have gone. `hub role on` lifts the switch
- * and gives nothing back: the heir holds what it was handed. */
+ * and gives nothing back: the heir holds what it was handed.
+ *
+ * A card with status: retired (the resource vocabulary's word for a role replaced for good, its
+ * successor in `replaced_by`) is a role gone the same way. Only `off` was read here, so a head
+ * retired and replaced by another role went on taking blocks until its queue held fifty nobody read. */
+const ROLE_GONE = new Set(['off', 'retired']);
 export function roleOffState(name, reg) {
   if (!name) return null;
   let r; try { r = (reg || roleRegistry()).get(slugify(name)); } catch { return null; }
-  if (!r || r.status !== 'off') return null;
-  const heir = r.attrs.heir ? (extractLinks(r.attrs.heir)[0] || slugify(r.attrs.heir)) : null;
-  return { role: r.role, since: r.attrs.off_since || null, heir, why: r.attrs.off_why || null };
+  if (!r || !ROLE_GONE.has(r.status)) return null;
+  const to = r.attrs.heir || r.attrs.replaced_by;
+  const heir = to ? (extractLinks(to)[0] || slugify(String(to).split(/[\s—]/)[0])) : null;
+  return { role: r.role, status: r.status, since: r.attrs.off_since || null, heir, why: r.attrs.off_why || null };
 }
 
 /** Throws when `name` is a role switched off. `what` says what was being addressed to it. */
 export function refuseOffRole(name, what) {
   const off = roleOffState(name);
   if (!off) return;
-  throw Object.assign(new Error(`role ${off.role} is switched off${off.since ? ' since ' + off.since : ''}` +
+  throw Object.assign(new Error(`role ${off.role} is ${off.status === 'retired' ? 'retired' : 'switched off'}${off.since ? ' since ' + off.since : ''}` +
     `${off.why ? ' (' + off.why + ')' : ''}: ${what} cannot go to it — address ${off.heir || 'a live role of its project'} instead`),
     { code: 'role-off', role: off.role, heir: off.heir });
 }
@@ -3344,7 +3350,7 @@ export function runRoleOn(a = {}) {
   if (!String(a.role || '').trim()) throw new Error('role required: the role to switch on');
   const role = slugify(a.role);
   const off = roleOffState(role);
-  if (!off) throw new Error(`role ${role} is not switched off`);
+  if (!off || off.status !== 'off') throw new Error(`role ${role} is not switched off`);
   runResourceSet({ slug: role, status: 'live', attrs: { off_since: '', heir: '', off_why: '' }, by: author });
   journalAppend({ ts: now(), project: roleRegistry().get(role)?.project || 'general', agent: author, kind: 'note',
     text: `role ${role} switched on; its tasks stay with ${off.heir || 'whoever holds them'}` });
