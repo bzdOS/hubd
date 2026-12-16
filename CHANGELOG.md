@@ -16,6 +16,11 @@ a version here never migrates or deletes data.
   replaced for good) was read as a running role: tasks went to it and its queue took blocks, fifty
   of them for a head replaced two weeks before. It is now refused like a role switched off, toward
   the role its card names in `heir` or `replaced_by`.
+- **A card line is written once.** Only a report sent again word for word was taken back; a worker
+  whose `DONE:` was refused sent its report again with one line added, and every `DECIDE:`, `FACT:`
+  and `COMM:` line of it landed on the card, and the decision in the journal, a second time (fifteen
+  cards held such pairs). A line already in its live section, the minute it was written aside, is
+  not written again; the response counts it as `repeated` and says to send only what is new.
 
 ## 0.9.93 — 2026-12-16
 - **The board is live: `hub serve` pushes each change over Server-Sent Events.** The Live view re-read

@@ -881,6 +881,21 @@ await (async () => {
   const f2 = core.runReport({ project: 'p', by: 'loop-dev', text: 'FACT: the stand answers 200' });
   ok(!f1.repeat && f2.repeat && (core.readCard('p').match(/the stand answers 200/g) || []).length === 1,
     'report: a repeated FACT: is not appended to the card twice');
+  // 16.12: a worker's DONE: was refused as not its task and it sent the report again with a line
+  // added; every DECIDE:/FACT:/COMM: line of it went onto the card, and into the journal, twice.
+  const first = 'DECIDE: added the graph block | the head asked\nFACT: branch pushed\nCOMM: push done';
+  const g1 = core.runReport({ project: 'p', by: 'resend-dev', text: first });
+  const g2 = core.runReport({ project: 'p', by: 'resend-dev', text: first + '\nFACT: card reread' });
+  const card = core.readCard('p');
+  const count = (re) => (card.match(re) || []).length;
+  ok(!g1.repeat && !g2.repeat && g2.decisions === 0 && g2.facts === 1 && g2.comms === 0 && g2.repeated === 3 &&
+    /on the card already/.test(g2.repeatedNote) && count(/added the graph block/g) === 1 && count(/branch pushed/g) === 1 &&
+    count(/push done/g) === 1 && count(/card reread/g) === 1,
+    'report: a report sent again with a line added writes only the new line to the card');
+  ok(core.journalSince(1).filter(e => e.agent === 'resend-dev' && e.kind === 'decision').length === 1,
+    'report: a decision already on the card is not journaled again');
+  const g3 = core.runReport({ project: 'p', by: 'resend-dev', text: 'DECIDE: added the graph block | the head asked again' });
+  ok(g3.decisions === 1 && !g3.repeated, 'report: a decision with another reason is another line and files');
 })();
 
 done();

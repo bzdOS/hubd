@@ -3716,6 +3716,21 @@ export function setReportDelivery(fn) { reportDelivery = fn; }
 let reportReplyAck = null;
 export function setReportReplyAck(fn) { reportReplyAck = fn; }
 
+/* START_REPORT_LINE_ONCE
+ * A card line is written once. The whole-report guard below takes back only a report sent again
+ * word for word; a writer that resends its report with one line added (16.12: a worker's DONE: was
+ * refused as not its task, it sent the report again with a note) wrote every DECIDE:/FACT:/COMM:
+ * line a second time, and the journal held the decision twice. So a line whose text is in its live
+ * section already, the minute it was written aside, is not appended again and its decision is not
+ * journaled again; the response counts it as `repeated`. */
+const DATED_LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d: /;
+const undatedLine = (l) => String(l).trimEnd().replace(DATED_LINE, '- ');
+function cardHoldsLine(text, heading, line) {
+  const want = undatedLine(line);
+  return (sectionBody(text, heading) || '').split('\n').some(l => undatedLine(l) === want);
+}
+/* END_REPORT_LINE_ONCE */
+
 /* START_REPORT_REPEAT
  * The same report sent again is the report already filed: a model in a tool loop sent one
  * report five times in 90 seconds (five identical "done" lines in the journal),
@@ -3833,20 +3848,24 @@ export function runReport(a) {
     const prevCard = readCard(project);
     let text = prevCard || cardBaseFor(project);
     const written = [], decisions = [];
-    const add = (key, line) => { const h = liveHeading(text, key); text = editSection(text, h, line, 'append'); written.push(h); };
+    const add = (key, line) => {
+      const h = liveHeading(text, key);
+      if (cardHoldsLine(text, h, line)) { summary.repeated = (summary.repeated || 0) + 1; return false; }
+      text = editSection(text, h, line, 'append'); written.push(h); return true;
+    };
     for (const d of b.decide) {
       // Split on the FIRST "|" only: a destructuring of split('|') kept two parts and silently
       // dropped the rest, so "a | because b | and c" lost "and c" from the card AND the journal.
       const cut = d.indexOf('|');
       const what = (cut === -1 ? d : d.slice(0, cut)).trim();
       const why = cut === -1 ? '' : d.slice(cut + 1).trim();
-      add('decisions', `- ${now()}: ${what}${why ? ' — ' + why : ''}`);
+      if (!add('decisions', `- ${now()}: ${what}${why ? ' — ' + why : ''}`)) continue;
       summary.decisions++;
       decisions.push({ ts: now(), project: slug, agent: by, kind: 'decision', text: what + (why ? ' — ' + why : '') });
     }
-    for (const f of b.fact) { add('facts', `- fact: ${f}`); summary.facts++; }
-    for (const h of b.hypo) { add('facts', `- hypothesis: ${h}`); summary.hypos++; }
-    for (const c of b.comm) { add('communication', `- ${now()}: ${c}`); summary.comms++; }
+    for (const f of b.fact) if (add('facts', `- fact: ${f}`)) summary.facts++;
+    for (const h of b.hypo) if (add('facts', `- hypothesis: ${h}`)) summary.hypos++;
+    for (const c of b.comm) if (add('communication', `- ${now()}: ${c}`)) summary.comms++;
     if (b.next.length) {
       /* NEXT: replaces the section by design — "one concrete physical step". What it used to do as
        * well was replace it SILENTLY: a side session's one-line NEXT: wiped a step the owner had
@@ -3877,19 +3896,22 @@ export function runReport(a) {
       summary.handoff = hh;
       if (prev && prev.at) summary.handoffReplaced = prev.at;
     }
-    fs.mkdirSync(PROJ, { recursive: true });
-    // The cap is applied HERE, on the write that grows the card, because a card that is allowed to
-    // grow on one node arrives over-sized on every other one.
-    const rot = rotateCardOverflow(text, slug, by);
-    if (rot.moved.length) summary.rotated = rot.moved;
-    atomicWrite(cardPath(project), rot.text);
-    /* The write's trace rides on an entry this report files anyway: its last decision, else its
-     * note (below), and only a report with neither files a `card` entry for it. The decisions are
-     * journaled after the write, not as they are read, so a NEXT: refused above leaves no decision
-     * in the journal that never reached the card. */
-    trace = cardTrace(prevCard, rot.text, written, 'report', rot.moved);
-    if (decisions.length) { decisions[decisions.length - 1].card = trace; trace = null; }
-    for (const e of decisions) journalAppend(e);
+    if (summary.repeated) summary.repeatedNote = `${summary.repeated} line(s) of this report are on the card already and were not written again; send only what is new.`;
+    if (written.length) {
+      fs.mkdirSync(PROJ, { recursive: true });
+      // The cap is applied HERE, on the write that grows the card, because a card that is allowed to
+      // grow on one node arrives over-sized on every other one.
+      const rot = rotateCardOverflow(text, slug, by);
+      if (rot.moved.length) summary.rotated = rot.moved;
+      atomicWrite(cardPath(project), rot.text);
+      /* The write's trace rides on an entry this report files anyway: its last decision, else its
+       * note (below), and only a report with neither files a `card` entry for it. The decisions are
+       * journaled after the write, not as they are read, so a NEXT: refused above leaves no decision
+       * in the journal that never reached the card. */
+      trace = cardTrace(prevCard, rot.text, written, 'report', rot.moved);
+      if (decisions.length) { decisions[decisions.length - 1].card = trace; trace = null; }
+      for (const e of decisions) journalAppend(e);
+    }
   }
   const doneTasks = b.done.length ? knownTasks() : [];
   // A DONE: line closes on the ground the rest of the report gives: its facts, decisions, notes.
