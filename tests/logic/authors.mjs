@@ -135,6 +135,21 @@ ok(/only heartbeats made SINCE are missing/.test(ps3.lagNote || ''),
 ok(ps3.agents.find(r => r.agent === 'dozing')?.alive === true,
   'runPresence: a row from a lagging node is still judged by its OWN last_seen and ttl, not by the snapshot age');
 
+/* One name seen on two nodes: the old sighting keeps its own age. A bare "+nodeB" read as "this
+ * role also runs on nodeB", and a step only nodeB can run was routed to a role living elsewhere. */
+const psOld = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 16).replace('T', ' ');
+fs.writeFileSync(path.join(psRoot, 'presence.oldmac.json'), JSON.stringify({
+  node: 'oldmac', written: psFresh,
+  agents: [{ agent: 'remote-worker', role: 'hv', node: 'oldmac', last_seen: psOld, ttlMin: 15 }],
+}));
+const psAlso = core.runPresence({}).agents.find(r => r.agent === 'remote-worker');
+ok(psAlso && psAlso.observedOn === 'faraway' && psAlso.alsoOn?.length === 1 && psAlso.alsoOn[0].node === 'oldmac'
+   && psAlso.alsoOn[0].last_seen === psOld && psAlso.alsoOn[0].minAgo >= 6 * 1440 - 2,
+  `runPresence: an older sighting elsewhere is listed with its own last_seen and age, not as a bare node name (got ${JSON.stringify(psAlso && psAlso.alsoOn)})`);
+ok(!core.runPresence({}).agents.find(r => r.agent === 'dozing').alsoOn,
+  'runPresence: a role seen on one node only carries no alsoOn');
+fs.unlinkSync(path.join(psRoot, 'presence.oldmac.json'));
+
 /* Membership is not "ever wrote a journal": that set never shrinks, and a warning about retired
  * machines is one a reader learns to skip. */
 fs.writeFileSync(path.join(psRoot, 'journal.retired.jsonl'),

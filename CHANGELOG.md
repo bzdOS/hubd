@@ -6,6 +6,10 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **Presence says when a role was seen on another node, not only where.** A role that once heartbeated on a
+  second node kept a bare `+nodeB` in its row forever, which read as "this role also runs on nodeB"; a step only
+  nodeB could run was routed to a role living elsewhere, on a sighting six days old. `alsoOn` entries are now
+  `{node, last_seen, minAgo}` and the CLI prints `also seen: nodeB 6d ago`; the same node is never listed twice.
 - **The same report sent again is the report already filed.** A model in a tool loop filed one report five times
   in 90 seconds, and the journal held five identical lines. The whole report (project, author, kind, addressee,
   privacy, text, reflection) is now the key: the same one from the same process within ten minutes answers

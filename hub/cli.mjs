@@ -1094,7 +1094,8 @@ command('presence', () => {
   for (const p of data.agents) {
     const mark = p.alive ? '●' : '○';
     const where = p.observedOn ? (p.live ? '' : '←' + p.observedOn) : '';
-    const also = p.alsoOn && p.alsoOn.length ? ' +' + [...new Set(p.alsoOn)].join(',') : '';
+    const ago = (m) => m == null ? '?' : m < 120 ? m + 'm' : m < 2880 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd';
+    const also = p.alsoOn && p.alsoOn.length ? '  also seen: ' + p.alsoOn.map(x => `${x.node} ${ago(x.minAgo)} ago`).join(', ') : '';
     // a structured state reads as "<state> <minutes in it>"; the free-text status is the fallback
     const since = p.state_since ? Math.max(0, Math.round((Date.now() - parseTs(p.state_since).getTime()) / 60000)) : null;
     const st = p.off ? 'OFF' : p.state ? p.state + (since != null ? ' ' + since + 'm' : '') : (p.status || '·');

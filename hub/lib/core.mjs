@@ -7270,15 +7270,22 @@ export function runPresence(a = {}) {
   /* One agent identity can appear on two nodes — it moved, or the name is reused. Keep the
    * freshest heartbeat and say where the others were, rather than picking silently: a name used
    * by two processes is itself worth seeing (the same call the version-skew report makes). */
+  /* Each `alsoOn` entry carries its own heartbeat, not just a node name. A bare "+nodeB" beside a
+   * role read as "this role also runs on nodeB": a head routed a step that only nodeB can run to a
+   * role that lives elsewhere — the nodeB sighting was six days old, another one three months. */
+  const sighting = (r) => ({ node: r.observedOn, last_seen: r.last_seen || null, minAgo: ageMin(r.last_seen) });
+  const withAlso = (also, r, keep) => r.observedOn === keep
+    ? (also || []) : [...(also || []).filter(x => x.node !== r.observedOn), sighting(r)];
   const best = new Map();
   for (const r of rows) {
     const cur = best.get(r.agent);
     if (!cur || String(cur.last_seen || '') < String(r.last_seen || '')) {
-      best.set(r.agent, cur ? { ...r, alsoOn: [...(cur.alsoOn || []), cur.observedOn] } : r);
-    } else if (cur.observedOn !== r.observedOn) {
-      cur.alsoOn = [...(cur.alsoOn || []), r.observedOn];
+      best.set(r.agent, cur ? { ...r, alsoOn: withAlso(cur.alsoOn, cur, r.observedOn) } : r);
+    } else {
+      cur.alsoOn = withAlso(cur.alsoOn, r, cur.observedOn);
     }
   }
+  for (const rec of best.values()) if (rec.alsoOn && !rec.alsoOn.length) delete rec.alsoOn;
   let hubReal = HUB;
   try { hubReal = fs.realpathSync(HUB); } catch {}
   // elsewhere = an agent ON THIS NODE heartbeats into a different hub directory than the one being
