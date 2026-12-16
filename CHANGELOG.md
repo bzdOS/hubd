@@ -4,7 +4,15 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
-## 0.9.93 — unreleased
+## 0.9.93 — 2026-12-16
+- **The board is live: `hub serve` pushes each change over Server-Sent Events.** The Live view re-read
+  the whole board every few seconds, whether anything had changed or not, and a card that moved simply
+  jumped. The server now watches the hub folder and sends a change to every open page at
+  `GET /api/events`: a card slides to its new column, a new one fades in, a changed one flashes, the
+  activity log grows at the top; nothing is sent while nothing changes. A dropped stream reconnects,
+  and a browser without EventSource polls as before. The board follows the design system: one strip
+  of who is on shift and what each is doing, light and dark after the system theme, no external fonts
+  or scripts. The README shows it, and its screenshots are retaken.
 
 - **Presence says when a role was seen on another node, not only where.** A role that once heartbeated on a
   second node kept a bare `+nodeB` in its row forever, which read as "this role also runs on nodeB"; a step only
