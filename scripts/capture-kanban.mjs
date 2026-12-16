@@ -8,9 +8,9 @@
  *
  * Two things it deliberately does NOT do:
  *
- *   It does not fake motion. The board polls /api/kanban every 3s, so this edits the demo hub
- *   between frames and lets the page notice by itself — what you see is the product reacting to a
- *   real write, not a CSS animation.
+ *   It does not fake motion. The board listens to /api/events, so this edits the demo hub between
+ *   frames and lets the page notice by itself — what you see is the product reacting to a real
+ *   write (the card sliding to its new column), not a recording of a mock-up.
  *
  *   It does not touch your hub. Everything happens in a temp directory with invented English
  *   projects, because the output gets published and a recording of a real hub leaks whatever is in it.
@@ -77,6 +77,11 @@ for (const [text, proj, imp, who] of TASKS) {
 }
 hub('task', 'done', 'demo-11', '--why', 'filmed: closed before the take', '--by', 'qa-atlas');   // the two already in DONE TODAY when filming starts
 hub('task', 'done', 'demo-12', '--why', 'filmed: closed before the take', '--by', 'sre-relay');
+// Three agents on shift: the strip above the board, and a blue outline on the cards of an agent
+// that is in a turn right now.
+hub('heartbeat', 'dev-atlas', '--role', 'dev', '--status', 'wiring the ranking flag', '--state', 'turn');
+hub('heartbeat', 'dev-relay', '--role', 'dev', '--status', 'load-testing the ingest queue', '--state', 'turn');
+hub('heartbeat', 'sre-relay', '--role', 'sre', '--status', 'waiting for the runner image', '--state', 'waiting');
 
 // The journal is written directly so the timeline reads like a worked day rather than one minute
 // of scripting. Timestamps are minutes BEFORE NOW, not clock times on a date: filmed in the
@@ -165,25 +170,30 @@ const hold = async (ms) => {                        // for beats: same image, he
 const scrollTo = (y) => cdp('Runtime.evaluate', { expression: `window.scrollTo(0,${y})` });
 const edit = (call) => execFileSync(process.execPath, ['-e',
   `import(${JSON.stringify(path.join(REPO, 'hub/lib/core.mjs'))}).then(m=>m.${call})`], { env: ENV, stdio: 'ignore' });
-// One board update = one edit + the poll that notices it. Wait with the shutter CLOSED, then
-// capture the new state; a cut is what the product actually does, and holding either side of it
-// gives the eye time to see WHICH card moved.
-// 440ms is about a glance: long enough to see WHICH card moved, short enough that six beats do not
-// turn into a slideshow. (Holds are deliberate stills; the first cut of this GIF was 70% frozen by
-// accident, which is a different sin from pacing.)
-const step = async (call) => { edit(call); await sleep(3400); await hold(440); };
+// One board update = one edit + the push that carries it. The page answers in about half a second
+// and the card then takes under half a second to slide, so the shutter is open for the move itself
+// (frames that did not change are dropped) and then the new board is held for about a glance: long
+// enough to see WHICH card moved, short enough that six beats do not turn into a slideshow.
+// (Holds are deliberate stills; the first cut of this GIF was 70% frozen by accident, which is a
+// different sin from pacing.)
+const step = async (call) => {
+  edit(call);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 1500) { await sleep(30); await shotUnique(); }
+  await hold(440);
+};
 
 /* Six beats, and deliberately not six of the same kind. A board where work only LEAVES reads as
- * a project winding down, so one beat files a new task (a card appears in QUEUED) and one files a
+ * a project winding down, so one beat files a new task (a card appears in Open) and one files a
  * decision (a line appears in ACTIVITY with no card moving at all) — which is what a coordination
  * log mostly is. */
 await hold(560);                                                  // the board, before anything
-await step(`runTaskUpdate({id:'demo-1',assignee:'dev-atlas',by:'product-atlas'})`);   // QUEUED -> IN PROGRESS
-await step(`runTaskUpdate({id:'demo-9',status:'done',by:'dev-relay'})`);              // IN PROGRESS -> DONE
+await step(`runTaskUpdate({id:'demo-1',assignee:'dev-atlas',by:'product-atlas'})`);   // Open -> In progress
+await step(`runTaskUpdate({id:'demo-9',status:'done',why:'filmed: closed during the take',by:'dev-relay'})`);              // In progress -> Done today
 await step(`runTaskAdd({project:'relay',text:'Rotate the signing key before it expires',importance:'high',by:'sre-relay'})`);   // work ARRIVES
 await step(`runReport({project:'atlas',by:'dev-atlas',text:'DECIDE: hold the 10% rollout until Monday | weekend traffic is not the sample we want'})`);
 await step(`runTaskUpdate({id:'demo-2',assignee:'sre-relay',by:'dev-relay'})`);       // another one picked up
-await step(`runTaskUpdate({id:'demo-8',status:'done',by:'dev-atlas'})`);              // and another finished
+await step(`runTaskUpdate({id:'demo-8',status:'done',why:'filmed: closed during the take',by:'dev-atlas'})`);              // and another finished
 await hold(320);
 const stillFrame = n - 1;   // the board with every move landed — the one frame worth publishing alone
 
@@ -209,7 +219,7 @@ if (WANT_GIF) {
   fs.mkdirSync(media, { recursive: true });
   execFileSync('ffmpeg', ['-y', '-framerate', String(FPS), '-i', path.join(FRAMES, 'f%03d.png'), '-vf', vf, gif], { stdio: 'ignore' });
   // The still fallback is the frame captured after the LAST move landed (index recorded during the
-  // storyboard, not guessed): three full columns plus the live activity lines, never mid-transition.
+  // storyboard, not guessed): every column plus the live activity lines, never mid-transition.
   fs.copyFileSync(path.join(FRAMES, `f${String(stillFrame).padStart(3, '0')}.png`), path.join(media, 'kanban.png'));
   console.log(`${n} frames -> ${gif} (${Math.round(fs.statSync(gif).size / 1024)}KB) + kanban.png`);
 } else {
