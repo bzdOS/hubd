@@ -846,4 +846,26 @@ await (async () => {
     'no shell: once the install under it moves on, every answer says to restart it');
 })();
 
+// ── a report sent again is the report already filed (16.12: a model in a tool loop filed one
+// report five times in 90 seconds) ──
+(() => {
+  const rr = mktmp(); core.setHubBase(rr); core.ensureHubDirs();
+  const text = 'Memprobe peak analysis complete: post-fix replay peak 1.51 GB';
+  const lines = () => core.journalSince(1).filter(e => e.agent === 'loop-dev' && e.text === text).length;
+  const r1 = core.runReport({ project: 'p', by: 'loop-dev', kind: 'done', text });
+  const r2 = core.runReport({ project: 'p', by: 'loop-dev', kind: 'done', text });
+  const r3 = core.runReport({ project: 'p', by: 'loop-dev', kind: 'done', text: text + '  ' });
+  ok(r1.ok && !r1.repeat && r2.ok && r2.repeat && r3.repeat && /not written again/.test(r2.repeatNote) && lines() === 1,
+    `report: the same report sent again answers "already filed" and the journal holds it once (${lines()} lines)`);
+  core.runReport({ project: 'p', by: 'loop-dev', kind: 'note', text });
+  core.runReport({ project: 'p', by: 'other-dev', kind: 'done', text });
+  core.runReport({ project: 'q', by: 'loop-dev', kind: 'done', text });
+  ok(core.journalSince(1).filter(e => e.text === text).length === 4,
+    'report: another kind, author or project is another report and files');
+  const f1 = core.runReport({ project: 'p', by: 'loop-dev', text: 'FACT: the stand answers 200' });
+  const f2 = core.runReport({ project: 'p', by: 'loop-dev', text: 'FACT: the stand answers 200' });
+  ok(!f1.repeat && f2.repeat && (core.readCard('p').match(/the stand answers 200/g) || []).length === 1,
+    'report: a repeated FACT: is not appended to the card twice');
+})();
+
 done();

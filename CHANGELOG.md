@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## 0.9.93 — unreleased
 
+- **The same report sent again is the report already filed.** A model in a tool loop filed one report five times
+  in 90 seconds, and the journal held five identical lines. The whole report (project, author, kind, addressee,
+  privacy, text, reflection) is now the key: the same one from the same process within ten minutes answers
+  `repeat: <when it was filed>` and writes nothing, so a retry is safe. A report the hub took only in part (no queue
+  reached, a `DONE:` refused) still files when sent again, once the cause is fixed.
 - **A refused close no longer hands the caller the bypass.** A worker failed the defect guard, read the refusal,
   and closed the defect with `--force`, with none of the five lines: the refusal ended "to close it without them,
   say so: force: true". The refusal of a defect close (`hub task done`, `hub_task_update`) and the note a report's

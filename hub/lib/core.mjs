@@ -3710,11 +3710,33 @@ export function setReportDelivery(fn) { reportDelivery = fn; }
 let reportReplyAck = null;
 export function setReportReplyAck(fn) { reportReplyAck = fn; }
 
+/* START_REPORT_REPEAT
+ * The same report sent again is the report already filed: a model in a tool loop sent one
+ * report five times in 90 seconds (five identical "done" lines in the journal),
+ * and a writer that took a slow reply for a lost one does the same. The whole report — project,
+ * author, kind, addressee, privacy, text, reflection — is the key; the same key from the same
+ * process within REPORT_REPEAT_MS answers with the time it was filed and writes nothing, so a
+ * retry is safe and the journal holds the report once. Anything different files as before, and so
+ * does a repeat of a report the hub took only in part (no queue reached, a DONE: refused). */
+export const REPORT_REPEAT_MS = 10 * 60000;
+const lastReports = new Map();
+function reportRepeatKey(a, slug, by) {
+  return [slug, String(by).toLowerCase(), a.kind || 'note', a.private ? 'private' : '', String(a.to || ''),
+    String(a.text || '').trim(), a.reflect != null ? JSON.stringify(a.reflect) : '', String(a.task || '')].join('\u0000');
+}
+/* END_REPORT_REPEAT */
+
 export function runReport(a) {
   const project = a.project || 'general';
   const slug = slugify(project);
   const by = requireAuthor(a.by ?? a.agent, 'by');
   assertProse(a.text, 'report');
+  const repeatKey = reportRepeatKey(a, slug, by);
+  const filed = lastReports.get(repeatKey);
+  if (filed && Date.now() - filed.ms < REPORT_REPEAT_MS) {
+    return { ok: true, project: slug, repeat: filed.ts,
+      repeatNote: `this exact report was filed ${filed.ts} and is not written again; send what changed, or nothing.` };
+  }
   // Checked before anything is written: a refused reflection must not leave half a report behind.
   const rf = a.reflect != null ? checkReflect(a.reflect) : null;
   if (rf) {
@@ -4028,6 +4050,12 @@ export function runReport(a) {
       }
     }
   }
+  for (const [k, v] of lastReports) if (Date.now() - v.ms >= REPORT_REPEAT_MS) lastReports.delete(k);
+  /* Only a report the hub took whole is "already filed": one that reached no queue or had a DONE:
+   * refused may be sent again once the cause is fixed, and must then file. */
+  const partly = summary.undelivered || summary.undeliveredNote || summary.doneMissed.length || summary.doneNotYours ||
+    summary.doneDefectBare || summary.doneNoGround;
+  if (!partly) lastReports.set(repeatKey, { ms: Date.now(), ts: now() });
   return summary;
 }
 
