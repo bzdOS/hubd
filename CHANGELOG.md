@@ -15,6 +15,9 @@ a version here never migrates or deletes data.
 - **A task can move to another project.** `hub task update <id> -p <project>` (MCP: `project`): a task
   filed under a name that is no project had no way out. The target must have a card; the old
   project stays on the task as previousProject.
+- **Ids with signs between them, or a branch name alone, are not a task.** "#pine-1208 (+ #mac-503)"
+  passed the id-only check and was filed, then closed by its own author as empty; a bare
+  `task/<branch>` was filed twice. Both are refused with what to write instead.
 - **A report's fields are not a law candidate.** The reflection block read a key as letters only, so
   `result_ref: …` continued the rule before it, and `hub reflect --promote` listed
   "none · result_ref: …" as candidates (×4, ×3, ×2 in one day, two of them back after the head

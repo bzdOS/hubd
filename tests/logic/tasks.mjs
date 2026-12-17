@@ -147,7 +147,11 @@ for (const [what, text] of [['an absent', undefined], ['a blank', '  \n '], ['a 
 }
 ok(core.runTaskList({ status: 'all' }).tasks.length === 0, 'task add: and nothing was filed');
 // A task whose whole text is another task's id was filed to hang a report on a task already closed.
-for (const text of ['pine-1473', '#pine-1473', ' pine-1473. ', '1473', 'pine-1473, oak-2']) {
+{
+  const m = threw(() => core.runTaskAdd({ project: 'p', by: 'dev-t', text: 'task/render-local-source' }));
+  ok(/only a branch name/.test(m || ''), `task add: a branch name alone is refused (got ${m})`);
+}
+for (const text of ['pine-1473', '#pine-1473', ' pine-1473. ', '1473', 'pine-1473, oak-2', '#pine-1473 (+ #oak-2)']) {
   const m = threw(() => core.runTaskAdd({ project: 'p', by: 'dev-t', text }));
   ok(/is only a task id/.test(m || '') && /DONE: pine-1473|DONE: 1473/.test(m || '') && /status.*open/.test(m || ''),
     `task add: "${text}" is refused and the refusal says how to report on it or reopen it (got ${m})`);

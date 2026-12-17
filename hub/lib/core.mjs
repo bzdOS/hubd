@@ -5057,14 +5057,23 @@ function requireTaskText(text) {
   /* A text that is nothing but a task id ("pine-1473") was filed to have an open task to hang a
    * done report on, when the task it names was already closed. A report needs no open task: a
    * DONE: line on a closed one is taken as "already closed", and its FACT: lines are written. */
-  const ids = text.trim().replace(/[.;:]+$/, '').split(/[\s,]+/).filter(Boolean);
-  if (ids.every(w => TASK_ID_ONLY_RE.test(w))) {
+  /* Nor is "#pine-1208 (+ #mac-503)": two ids and the signs between them, filed by a head and
+   * closed by the same head twenty minutes later as "an empty task that links". What separates the
+   * ids is not words, so the pieces are read without it. */
+  const ids = text.trim().split(/[\s,;:.()+&\[\]]+/).filter(Boolean);
+  if (ids.length && ids.every(w => TASK_ID_ONLY_RE.test(w))) {
     const id = ids[0].replace(/^#/, '');
     throw new Error(`task text "${text.trim().slice(0, 80)}" is only a task id: a task is the work, in words. ` +
       `To report on #${id} when it is closed, report with a line "DONE: ${id}" (taken as already closed; ` +
       `the report's FACT:/NOTE: lines are written) or name "#${id}" in a note; to work on it again, ` +
       `hub_task_update {id: "${id}", status: "open"}.`);
   }
+  /* A branch name alone ("task/render-local-source") was filed twice in one minute as a task by a
+   * role that had a branch and no task to push it under. One word with a slash in it is a ref. */
+  const words = text.trim().split(/\s+/);
+  if (words.length === 1 && words[0].includes('/') && words[0].length <= 200)   // longer is cargo, refused as cargo
+    throw new Error(`task text "${words[0].slice(0, 80)}" is only a branch name: a task is the work, in words. ` +
+      `Say what the branch is to do and how it is accepted; the branch goes in the text after that.`);
 }
 /* A task is closed on a ground: what was measured and what it showed. Heads closed sixteen tasks
  * in one minute with nothing said, one of them with two of its five frames made; a rule in their
