@@ -1620,7 +1620,7 @@ command(['now', 'whatnext'], () => {
   console.log(t.text);
   console.log(`\nwhy: ${r.why}`);
   if (role) {
-    const k = r.skipped, passed = [[k.assigned, 'assigned to others'], [k.claimed, 'claimed by others'], [k.tags, 'off the tags'], [k.owner, "the owner's"]]
+    const k = r.skipped, passed = [[k.assigned, 'assigned to others'], [k.claimed, 'claimed by others'], [k.tags, 'off the tags'], [k.owner, "the owner's"], [k.stood, 'it reported blocked, no news since']]
       .filter(([n]) => n).map(([n, w]) => `${n} ${w}`);
     console.log(`(${r.eligible} of ${r.ready} ready for ${role}, ${r.blockedCount} blocked` + (passed.length ? `; passed over: ${passed.join(', ')}` : '') +
       (r.runnerUp ? `; next after it: #${r.runnerUp.id}` : '') + ')');

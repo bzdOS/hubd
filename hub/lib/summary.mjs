@@ -49,6 +49,8 @@ import {
   HUB, parseTs, escRe, readJson, loadTasks, readCard, digestOf, sectionBody, liveHeading, hasHeading, isPlaceholder,
   journalSinceMs, roleRegistry, eligibleOpen, taskTitle,
 } from './core.mjs';
+export { namesTask } from './tasknames.mjs';
+import { firstTaskNamed, namesTask } from './tasknames.mjs';
 import { trackLayout } from './board.mjs';
 import { escalationState, ANSWERED_HOURS } from './escalations.mjs';
 import { nodeSnapshots, SNAPSHOT_STALE_MIN, DISK_FULL_PCT } from './nodes.mjs';
@@ -69,18 +71,6 @@ export function verdictWords() {
     }
   }
   return words;
-}
-
-const hasLetter = (id) => /\D/.test(String(id));
-/** The pattern that finds task `id` named in a text (see the header). */
-export function namesTask(id) {
-  return new RegExp('(?<![\\p{L}\\p{N}_#-])' + (hasLetter(id) ? '#?' : '#') + escRe(String(id)) + '(?![\\p{L}\\p{N}_-])', 'u');
-}
-const CANDIDATE = /(?<![\p{L}\p{N}_#-])(#?)([\p{L}\p{N}_][\p{L}\p{N}_-]*)/gu;
-/** The first task a text names, and where: { id, index } or null. */
-function firstTaskNamed(text, byId) {
-  for (const m of String(text || '').matchAll(CANDIDATE)) if (byId.has(m[2]) && (m[1] || hasLetter(m[2]))) return { id: m[2], index: m.index };
-  return null;
 }
 
 const head = (nowMs) => ({ v: 1, asOf: new Date(nowMs).toISOString().slice(0, 16).replace('T', ' '),

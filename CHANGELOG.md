@@ -5,6 +5,12 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A task a role reported blocked is not handed to it again until something happens on it.** A
+  worker got the same task, waiting on somebody else, some eighteen times in a day. `hub now --for`
+  passes over a task the role's newest blocked report is about, until another agent writes an entry
+  about it or the task itself changes; the count is `skipped.stood`. After a day it is asked again.
+- **A refused `VERDICT:` line says where a measurement goes.** An agent wrote what a measurement
+  showed as a verdict, was refused, and dropped the result. The refusal now names `FACT:`.
 - **A report names the orders its author left open.** A worker carried out one order in four turns,
   filed a report each time and never acked the block, so the order was handed out again: the answer
   said "ok" and nothing else. `hub_report` and `hub report` now name the blocks the author was

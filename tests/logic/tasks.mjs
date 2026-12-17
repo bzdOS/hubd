@@ -668,6 +668,33 @@ ok(core.loadTasks().tasks.length === 1 && JSON.parse(fs.readFileSync(path.join(F
   const ex2 = core.runClaim({ project: 'shop', area: 'src/**', agent: 'worker-e', exclusive: true });
   ok(ex.ok && ex2.ok === false && ex2.refused && ex2.holder.agent === 'worker-d', 'claim exclusive: an area claim is refused the same way');
 
+  // a task the role reported blocked is not handed to it again until something happens on it
+  {
+    const J = path.join(NF, 'journal.cedar.jsonl'), had = fs.existsSync(J) ? fs.readFileSync(J, 'utf8') : null;
+    const at = (min) => new Date(Date.now() - min * 60000).toISOString().slice(0, 16).replace('T', ' ');
+    const line = (min, agent, kind, text) => fs.appendFileSync(J, JSON.stringify({ ts: at(min), project: 'shop', agent, kind, text }) + '\n');
+    const pick = () => core.runNext({ project: 'shop', for: 'worker-a' });
+    fs.writeFileSync(J, '');                   // the lines of the tasks' own creation are newer than the reports below
+    ok(ids(pick()) === String(tMine.id), 'next for: before any report the role gets its own task');
+    line(50, 'worker-a', 'blocked', `#${tMine.id}: waits on the signature; #${tLast.id} is next`);
+    const s1 = pick();
+    ok(ids(s1) !== String(tMine.id) && s1.skipped.stood === 1 && sum(s1) + s1.skipped.stood === s1.ready,
+      `next for: the task its own blocked report is about is passed over, the one it only mentions is not (${ids(s1)}, ${JSON.stringify(s1.skipped)})`);
+    line(40, 'worker-a', 'note', `#${tMine.id} still waits`);
+    ok(pick().skipped.stood === 1, "next for: the role's own later note is not news");
+    ok(ids(core.runNext({ project: 'shop', for: 'worker-b' })) === String(tLast.id), "next for: one role's blocked report does not hide work from another");
+    line(35, 'role-z', 'note', `#${tLast.id} taken; #${tMine.id} still waits`);
+    ok(pick().skipped.stood === 1, "next for: another agent's passing mention is not news");
+    line(30, 'role-z', 'note', `#${tMine.id}: signed, go on`);
+    ok(ids(pick()) === String(tMine.id), "next for: another agent's line about the task hands it out again");
+    line(20, 'worker-a', 'blocked', `#${tMine.id}: waits on the stamp`);
+    ok(pick().skipped.stood === 1, 'next for: a newer blocked report stands again');
+    core.runTaskUpdate({ id: String(tMine.id), importance: 'high', by: 'role-z' });
+    ok(ids(pick()) === String(tMine.id), 'next for: a change of the task hands it out again');
+    core.runTaskUpdate({ id: String(tMine.id), importance: 'med', by: 'role-z' });
+    if (had === null) fs.rmSync(J); else fs.writeFileSync(J, had);
+  }
+
   // nothing to take: the reason is the counts
   const none = core.runNext({ project: 'shop', for: 'worker-f', onlyTags: ['tv'] });
   ok(none.task === null && sum(none) === none.ready && /^nothing for worker-f: 7 ready, 2 assigned to others, 2 claimed by others, 1 off the tags, 2 the owner's$/.test(none.why),

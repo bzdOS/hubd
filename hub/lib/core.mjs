@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { execSync, execFileSync } from 'node:child_process';
 import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingTurn, promoteCandidates, readReflect, reflectDigest,
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
+import { firstTaskNamed, namesTask } from './tasknames.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
 import { signTaskEvent, privilegedTaskEvent } from './keys.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
@@ -3541,7 +3542,8 @@ const resolveDoneId = (raw, tasks, project) => resolveTaskRef(raw, tasks, { proj
  * whose work it judged. So the line has a form, and a line not in it is refused, not filed. */
 const VERDICT_FORM = 'Write "VERDICT: accept|reject #<task> [of=<agent>] [ref=<sha>] [branch=<name>] — why" on a line of its own ' +
   '("VERDICT: reject #pine-471 of=pine-dev — the test still fails"); ACCEPT: and REJECT: take the same rest ("ACCEPT: #pine-471 — merged"). ' +
-  'A verdict on a commit no task names says which: "VERDICT: accept ref=<sha> branch=task/x — why".';
+  'A verdict on a commit no task names says which: "VERDICT: accept ref=<sha> branch=task/x — why". ' +
+  'What a measurement showed is no verdict: file it as "FACT: …".';
 const TASK_TOKEN = /^(#\S+|[a-z][a-z0-9_-]*-\d+|\d+)$/i;
 function parseVerdictLine(word, rest) {
   let verdict = word, toks = String(rest).trim().split(/\s+/).filter(Boolean);
@@ -6780,6 +6782,35 @@ const urgencyReasons = (t, today, today3) => {
 const normTag = (x) => String(x).trim().toLowerCase().replace(/^#/, '');
 const tagList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map(normTag).filter(Boolean);
 
+/** Tasks `role` stood down from: its newest blocked report is about the task and nothing has happened
+ * on the task since. An entry is about the task it names first; one it mentions further on is no
+ * news of that one, or a head that lists every open task in its notes would make news of them all.
+ * News is an entry of another agent about the task, or a change of the task by anyone else; the
+ * role's own later notes are not news. A report older than STOOD_HOURS no longer counts, so a wait
+ * that ended without a word is asked about again within the day. One role was handed the same task,
+ * waiting on somebody else, some eighteen times in a day, and spent a turn each time on saying so.
+ * `tasks` is every task, so that the first name is found whichever task it is. Returns a Set of ids. */
+const STOOD_HOURS = 24;
+export function stoodDownTasks(role, tasks, nowMs = Date.now()) {
+  const byId = new Map(tasks.map(t => [String(t.id), t]));
+  const since = nowMs - STOOD_HOURS * 3600000;
+  const said = new Map(), settled = new Set();  // task id -> ts of the role's report; ids with news after it
+  for (const e of journalSinceMs(since)) {      // newest first
+    if (e.agent === role && e.kind !== 'blocked') continue;
+    const hit = firstTaskNamed(e.text, byId);
+    if (!hit || said.has(hit.id)) continue;
+    if (e.agent !== role) settled.add(hit.id);
+    else if (!settled.has(hit.id)) said.set(hit.id, String(e.ts));
+  }
+  if (said.size) {
+    for (const { e } of readLogEntries(taskEventFiles(), taskEventNodeOf, since)) {
+      const at = said.get(String(e.id));
+      if (at && e.ev === 'set' && e.by !== role && String(e.ts) > at) said.delete(String(e.id));
+    }
+  }
+  return new Set(said.keys());
+}
+
 /* `for`: the first ready task, in the urgency order, that this role may take. A worker that asked
  * only for its own tasks and then looked at the one top task of the project gave up whenever that
  * top task was someone else's, while unassigned work sat further down the same list. The role's
@@ -6788,13 +6819,14 @@ const tagList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('
  * skipTags is a ban on every task, the role's own included: an epic or a held task assigned to a
  * worker is a mistake in the hand-out, the worker must not sit on it, and why names each own task
  * kept back so the mistake is seen. onlyTags narrows the unassigned work only: a task assigned to
- * the role was assigned on purpose. Each ready task is counted under exactly one reason it was
+ * the role was assigned on purpose. `stood` holds the ids the role reported blocked with no news
+ * since (stoodDownTasks): they are passed over, assigned or not. Each ready task is counted under exactly one reason it was
  * passed over, so ready = eligible + the skipped counts.
  *
  * A pure function: the ready tasks, the live claims, the owner roles and the dates come in, the
  * choice goes out. No file, no clock, so the same inputs give the same task on every node, and
  * the cases are checked as a table (tests/logic/tasks.mjs). */
-export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, today, today3, goalOf = () => null }) {
+export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, stood = new Set(), today, today3, goalOf = () => null }) {
   role = String(role);
   const only = tagList(onlyTags), skip = tagList(skipTags);
   const isOwner = isOwnerTask(owners instanceof Set ? owners : new Set(owners));
@@ -6803,7 +6835,7 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     const area = String(c.area || '');
     if (c.agent !== role && area.startsWith('task:')) startedBy.set(area.slice(5), c.agent);
   }
-  const skipped = { assigned: 0, claimed: 0, tags: 0, owner: 0 };
+  const skipped = { assigned: 0, claimed: 0, tags: 0, owner: 0, stood: 0 };
   const skippedOwn = [];   // the role's own tasks a skipTags tag kept back: { id, tag }
   const mine = [], free = [];
   for (const t of [...ready].sort(byUrgency(today3))) {
@@ -6813,6 +6845,7 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     else if (t.assignee && t.assignee !== role) skipped.assigned++;
     else if (t.assignee === role && banned) { skipped.tags++; skippedOwn.push({ id: t.id, tag: banned }); }
     else if (startedBy.has(String(t.id))) skipped.claimed++;
+    else if (stood.has(String(t.id))) skipped.stood++;
     else if (t.assignee === role) mine.push(t);
     else if (banned || (only.length && !tags.some(x => only.includes(x)))) skipped.tags++;
     else free.push(t);
@@ -6827,7 +6860,8 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
   if (!take.length) {
     return { task: null, ...base,
       why: `nothing for ${role}: ${ready.length} ready, ${skipped.assigned} assigned to others, ${skipped.claimed} claimed by others, ` +
-        `${skipped.tags} off the tags, ${skipped.owner} the owner's` + keptBack };
+        `${skipped.tags} off the tags, ${skipped.owner} the owner's` +
+        (skipped.stood ? `, ${skipped.stood} it reported blocked, no news since` : '') + keptBack };
   }
   const t = take[0];
   let pick = `assigned to ${role}`;
@@ -6846,7 +6880,7 @@ export function runNext(a = {}) {
     if (a.assignee) throw new Error('for and assignee ask different questions: for <role> already takes the role\'s own tasks first');
     const { list, blocked } = eligibleOpen(loadTasks().tasks, { project: a.project });
     const r = pickForRole({ ready: list, claims: activeClaims(loadClaims().claims), owners: ownerRoles(),
-      role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, today, today3, goalOf: onGoal(goalsOf(loadTasks().tasks)) });
+      role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, stood: stoodDownTasks(String(a.for), loadTasks().tasks), today, today3, goalOf: onGoal(goalsOf(loadTasks().tasks)) });
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length };
   }
