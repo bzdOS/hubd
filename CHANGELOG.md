@@ -5,6 +5,13 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **The audit reads the ledger against itself.** A hand audit found what no pass looked at: tasks in
+  statuses the hub does not have ("closed", "in_progress"), open tasks under a project with no card,
+  the same text open twice, a goal its own open defects depended on, roles switched off in the
+  fleet and live on their cards with tasks. New findings: `task-status-unknown`,
+  `task-project-without-card`, `task-duplicate`, `goal-names-no-work`, `goal-edge-reversed`,
+  `role-silent-with-work`. `hub task update` refuses a status other than open or done.
+  `hub audit --json` prints the findings as data.
 - **A report's fields are not a law candidate.** The reflection block read a key as letters only, so
   `result_ref: …` continued the rule before it, and `hub reflect --promote` listed
   "none · result_ref: …" as candidates (×4, ×3, ×2 in one day, two of them back after the head

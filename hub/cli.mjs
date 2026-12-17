@@ -2022,6 +2022,8 @@ command('audit', () => {
   let r;
   try { r = runAudit({ days, apply, queues, by: apply ? authorOrDie('--by') : undefined }); }
   catch (e) { die(e.message); }
+  // the findings as data: a caller that carries them on (a fleet's own auditor) reads fields, not lines
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(r.findings.length ? 1 : 0); }
   console.log(`── AUDIT · ${r.generated} · window ${days}d ──`);
   for (const n of r.notes) console.log('  note: ' + n);
   const N = r.numbers;

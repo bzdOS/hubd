@@ -231,6 +231,78 @@ core.setHubBase(TL); core.ensureHubDirs();
   if (prev === undefined) delete process.env.HUBD_SECRETS_DIR; else process.env.HUBD_SECRETS_DIR = prev;
   fs.rmSync(path.dirname(link), { recursive: true, force: true });
 }
+// ── audit: the ledger against itself (statuses, stray projects, duplicates, the goal, silent roles) ──
+{
+  const LG = mktmp();
+  core.setHubBase(LG); core.ensureHubDirs();
+  const card = (slug, goal) => fs.writeFileSync(path.join(LG, 'projects', slug + '.md'),
+    `# ${slug}\n\n- slug: ${slug}\n- set: 2026-08-09 10:00 by dev-t\n\n## Digest\n\nx\n` + (goal ? `\n## Goal\n\n#${goal}\n` : ''));
+  card('shop');
+  const add = (project, text, extra = {}) => core.runTaskAdd({ project, text, by: 'dev-t', ...extra }).task;
+  const quiet = core.runAudit({}).findings.map(f => f.id);
+  ok(!['task-status-unknown', 'task-project-without-card', 'task-duplicate', 'goal-names-no-work', 'goal-edge-reversed', 'role-silent-with-work'].some(i => quiet.includes(i)),
+    'audit ledger: an empty ledger raises none of the ledger findings');
+  const a1 = add('shop', 'ship the checkout page to the first buyers');
+  let refused = '';
+  try { core.runTaskUpdate({ id: a1.id, status: 'closed', by: 'dev-t' }); } catch (e) { refused = e.message; }
+  ok(/open or done/.test(refused) && core.runTaskGet({ id: a1.id }).task.status === 'open',
+    'task update: a status the hub does not have is refused, and the task stays open');
+  // one written by an older install, as the five real ones were
+  fs.appendFileSync(path.join(LG, `tasks.${core.JOURNAL_NODE}.events.jsonl`),
+    JSON.stringify({ ts: core.now(), node: core.JOURNAL_NODE, ev: 'set', id: a1._origin ? a1._origin.id : a1.id, patch: { status: 'closed' } }) + '\n');
+  const f1 = core.runAudit({}).findings;
+  ok(f1.some(f => f.id === 'task-status-unknown' && String(f.task) === String(a1.id)),
+    'audit ledger: a task in a status that is neither open nor done is a finding');
+  core.runTaskUpdate({ id: a1.id, status: 'done', why: 'shipped, the buyers paid', by: 'dev-t' });
+  ok(!core.runAudit({}).findings.some(f => f.id === 'task-status-unknown'), 'audit ledger: closing it properly clears the finding');
+
+  const s1 = add('some-role-name', 'a stub the spawner filed under the name of a role');
+  const s2 = add('some-role-name', 'another stub under the same name of a role');
+  const fs2 = core.runAudit({}).findings.filter(f => f.id === 'task-project-without-card');
+  ok(fs2.length === 1 && fs2[0].what.includes('#' + s1.id) && fs2[0].what.includes('#' + s2.id),
+    `audit ledger: open tasks in a project with no card are ONE finding per project (got ${fs2.length})`);
+
+  const d1 = add('shop', 'Write the refund policy page');
+  const d2 = add('shop', 'write the  refund policy page');
+  const fd = core.runAudit({}).findings.filter(f => f.id === 'task-duplicate');
+  ok(fd.length === 1 && fd[0].what.includes('#' + d1.id) && fd[0].what.includes('#' + d2.id),
+    `audit ledger: the same text open twice in one project is one finding (got ${fd.length})`);
+  core.runTaskUpdate({ id: d2.id, status: 'done', why: 'duplicate of the other one', by: 'dev-t' });
+  ok(!core.runAudit({}).findings.some(f => f.id === 'task-duplicate'), 'audit ledger: closing the copy clears it');
+
+  const goal = add('shop', 'the first hundred buyers have paid');
+  card('shop', goal.id);
+  const g1 = core.runAudit({}).findings.filter(f => f.project === 'shop' && f.id.startsWith('goal-'));
+  ok(g1.length === 1 && g1[0].id === 'goal-names-no-work' && g1[0].severity === 'high',
+    `audit ledger: an open goal that waits on no open task is a finding (got ${g1.map(f => f.id)})`);
+  const w1 = add('shop', 'the payment form loses the card number on reload', { depends_on: [goal.id] });
+  const g2 = core.runAudit({}).findings.filter(f => f.project === 'shop' && f.id.startsWith('goal-'));
+  ok(g2.length === 1 && g2[0].id === 'goal-edge-reversed' && g2[0].what.includes('#' + w1.id),
+    `audit ledger: work that depends ON the goal is the reversed edge, said once (got ${g2.map(f => f.id)})`);
+  core.runTaskUpdate({ id: w1.id, depends_on: [], by: 'dev-t' });
+  core.runTaskUpdate({ id: goal.id, depends_on: [w1.id], by: 'dev-t' });
+  ok(!core.runAudit({}).findings.some(f => f.id.startsWith('goal-')), 'audit ledger: the goal waiting on its open work is no finding');
+  core.runTaskUpdate({ id: w1.id, status: 'done', why: 'fixed and checked on reload', by: 'dev-t' });
+  core.runTaskUpdate({ id: goal.id, status: 'done', why: 'a hundred paid', by: 'dev-t' });
+  ok(core.runAudit({}).findings.some(f => f.id === 'goal-names-no-work' && /is closed/.test(f.what)),
+    'audit ledger: a goal that was reached and not replaced is a finding');
+
+  fs.mkdirSync(path.join(LG, 'resources'), { recursive: true });
+  const role = (name, status) => fs.writeFileSync(path.join(LG, 'resources', name + '.md'),
+    `---\ntype: role\nrank: worker\nproject: "[[shop]]"\n${status ? 'status: ' + status + '\n' : ''}---\n\n# ${name}\n`);
+  role('shop-dev'); role('shop-old'); role('shop-gone', 'off');
+  add('shop', 'tune the search box for long queries', { assignee: 'shop-dev' });
+  add('shop', 'move the old banners to the archive', { assignee: 'shop-old' });
+  ok(core.runAudit({}).notes.some(n => /role-silent-with-work/.test(n)) && !core.runAudit({}).findings.some(f => f.id === 'role-silent-with-work'),
+    'audit ledger: with no presence record at all the role pass says it checked nothing');
+  role('shop-desk');
+  add('shop', 'answer the three letters from buyers', { assignee: 'shop-desk' });
+  core.runReport({ project: 'shop', by: 'shop-desk', text: 'DECIDE: the two letters are answered from the desk, the third waits for the price' });
+  core.runHeartbeat({ agent: 'shop-dev', role: 'shop-dev' });
+  const fr = core.runAudit({}).findings.filter(f => f.id === 'role-silent-with-work');
+  ok(fr.length === 1 && /shop-old/.test(fr[0].what) && /no heartbeat/.test(fr[0].what),
+    `audit ledger: a live role card holding open tasks with no heartbeat in the window is a finding; one with a heartbeat, one that writes the journal and an off one are not (got ${fr.map(f => f.what)})`);
+}
 core.setHubBase(T0); core.ensureHubDirs();
 
 done();

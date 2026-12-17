@@ -1852,6 +1852,12 @@ const AUDIT_DEFAULTS = {
   'button-stale': 'A package waiting on the owner is either decided or withdrawn — an unanswered button is a decision made by default.',
   'card-behind-journal': 'A card that stopped following its own project misinforms every session that reads it next.',
   'task-without-project': 'Work with no project cannot be prioritised against anything.',
+  'task-status-unknown': 'A task is open or done; any other status is a task neither list shows.',
+  'task-project-without-card': 'A task belongs to a project that has a card; a project that is only a word on tasks has no head, no goal and no reader.',
+  'task-duplicate': 'One piece of work is one task; the same text open twice is done twice or by nobody.',
+  'goal-names-no-work': 'A goal says what the project works toward: an open goal waits on open work, and a reached one is replaced.',
+  'goal-edge-reversed': 'The goal waits on its work, not the work on the goal: a task that depends on the goal can never be handed out toward it.',
+  'role-silent-with-work': 'Work assigned to a role that does not run is work assigned to nobody.',
   'owner-backlog': 'A decision only the owner can make is either made or withdrawn; carrying it is the third option nobody chose.',
   'report-at-end-only': 'A finding is written as FACT: at the moment of the finding; a report that lies entirely in the last minutes of a session is the findings that were not.',
   'work-without-journal': 'Commits without a journal are work nobody else can build on; the repository knows what changed, only the journal knows what was learned.',
@@ -1967,6 +1973,92 @@ export function runAudit(a = {}) {
     findings.push({ id: 'task-without-project', key: `task-without-project:${t.id}`, severity: 'low', task: t.id,
       what: `#${t.id} has no project`, fix: 'assign one, or close it' });
   }
+
+  /* (5a) The ledger against itself. An audit by hand (17.12) found what no pass here looked at:
+   * five tasks in statuses the hub does not have (closed, in_progress), so neither the open list
+   * nor the closed one showed them; tasks filed under "projects" that were a role's or a node's
+   * name; the same order open twice; a goal whose 47 dependencies were all closed while the three
+   * open defects of the track depended ON the goal; thirteen roles switched off in the fleet and
+   * still live on their cards, holding tasks. Each is computable from the ledger alone. */
+  // START_LEDGER_INTEGRITY
+  for (const t of tasks.filter(t => t.status !== 'open' && t.status !== 'done')) {
+    findings.push({ id: 'task-status-unknown', key: `task-status-unknown:${t.id}`, severity: 'med', project: t.project, task: t.id,
+      what: `#${t.id} [${t.project || 'no project'}] has status "${t.status}": neither open nor done, so no list shows it`,
+      fix: `hub task done ${t.id} --why "<ground>" --by <you>, or hub task update ${t.id} --status open --by <you>` });
+  }
+  const cardSlugs = new Set(projectCards({ includeReserved: true }).map(c => c.slug));
+  const strays = new Map();
+  for (const t of open) {
+    if (!t.project || cardSlugs.has(t.project) || cardSlugs.has(canonProject(t.project))) continue;
+    strays.set(t.project, [...(strays.get(t.project) || []), t.id]);
+  }
+  for (const [p, ids] of strays) {
+    findings.push({ id: 'task-project-without-card', key: `task-project-without-card:${p}`, severity: 'med',
+      what: `${ids.length} open task(s) in "${p}", which has no card: ${ids.slice(0, 6).map(i => '#' + i).join(' ')}${ids.length > 6 ? ' …' : ''}`,
+      fix: 'move them to the project they are work for, or give the project a card (hub card)' });
+  }
+  const sameText = new Map();
+  for (const t of open) {
+    const body = String(t.text || '').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
+    if (!body) continue;
+    const k = (t.project || '') + '\n' + body;
+    sameText.set(k, [...(sameText.get(k) || []), t]);
+  }
+  for (const group of sameText.values()) {
+    if (group.length < 2) continue;
+    const ids = group.map(t => String(t.id)).sort();
+    findings.push({ id: 'task-duplicate', key: `task-duplicate:${ids[0]}`, severity: 'low', project: group[0].project, task: group[0].id,
+      what: `${ids.map(i => '#' + i).join(' ')} [${group[0].project || 'no project'}] are open with the same text`,
+      fix: 'keep one, close the rest with the id of the kept one as the ground' });
+  }
+  const taskById = new Map(tasks.map(t => [String(t.id), t]));
+  for (const c of cards) {
+    const g = projectGoal(c.slug);
+    if (!g) continue;
+    const goal = taskById.get(String(g));
+    if (!goal) continue;   // a Goal section in prose: the first number in it is not a task id
+    if (goal.status !== 'open') {
+      findings.push({ id: 'goal-names-no-work', key: `goal-names-no-work:${c.slug}:${g}`, severity: 'high', project: c.slug,
+        what: `${c.slug}: its goal #${g} is closed, so the project works toward nothing the hub can read`,
+        fix: `hub goal ${c.slug} <task-id> --by <head>, or hub goal ${c.slug} --clear` });
+      continue;
+    }
+    const reversed = open.filter(t => (Array.isArray(t.depends_on) ? t.depends_on : []).some(d => String(d) === String(g)));
+    if (reversed.length) {
+      findings.push({ id: 'goal-edge-reversed', key: `goal-edge-reversed:${c.slug}:${g}`, severity: 'high', project: c.slug, task: goal.id,
+        what: `${c.slug}: ${reversed.slice(0, 6).map(t => '#' + t.id).join(' ')}${reversed.length > 6 ? ' …' : ''} depend on the goal #${g}; the goal waits on none of them, so hub now never hands them out as work toward it`,
+        fix: `turn the edge: hub task update ${g} --needs <those ids> --by <head>, and drop #${g} from theirs` });
+    }
+    if (goalClosure(tasks, g).size === 1 && !reversed.length) {
+      findings.push({ id: 'goal-names-no-work', key: `goal-names-no-work:${c.slug}:${g}`, severity: 'high', project: c.slug, task: goal.id,
+        what: `${c.slug}: its goal #${g} is open and waits on no open task, so nothing is handed out toward it`,
+        fix: `close it if it is reached, or name what is left: hub task update ${g} --needs <ids> --by <head>` });
+    }
+  }
+  const lastBeat = new Map();
+  const beat = (rec) => {
+    const ms = rec && rec.last_seen ? parseTs(rec.last_seen).getTime() : NaN;
+    if (!Number.isFinite(ms)) return;
+    for (const name of new Set([rec.role, rec.agent].filter(Boolean))) if (!(lastBeat.get(name) >= ms)) lastBeat.set(name, ms);
+  };
+  for (const rec of loadPresence()) beat(rec);
+  for (const snap of presenceSnapshots()) for (const rec of snap.agents || []) beat(rec);
+  // a session at a terminal sends no heartbeat and still works: its line in the journal is its pulse.
+  // The owner is a role nobody runs; what waits on the owner is the owner-backlog finding.
+  const wroteInWindow = new Set(windowAll.map(e => e.agent).filter(Boolean));
+  const ownerNames = new Set(ownerRoles());
+  if (lastBeat.size) {
+    for (const [name, role] of roleRegistry()) {
+      if (ROLE_GONE.has(role.status) || role.status === 'standby' || role.rank === 'owner' || ownerNames.has(name)) continue;
+      const held = open.filter(t => t.assignee === name);
+      const seen = lastBeat.get(name);
+      if (!held.length || seen >= nowMs - days * 86400000 || wroteInWindow.has(name)) continue;
+      findings.push({ id: 'role-silent-with-work', key: `role-silent-with-work:${name}`, severity: 'med', project: role.project || undefined,
+        what: `role ${name} holds ${held.length} open task(s) and ${seen ? 'last ran ' + Math.round((nowMs - seen) / 86400000) + 'd ago' : 'has sent no heartbeat'}, with no journal line in ${days}d; its card says ${role.status}`,
+        fix: `if it is switched off: hub role off ${name} --heir <role> --why "<the owner's word>" --by <you>; if not, start it` });
+    }
+  } else notes.push('role-silent-with-work: this hub holds no presence record, so the pass checked nothing');
+  // END_LEDGER_INTEGRITY
 
   /* (6) The owner's own backlog — ONE finding, not one per task. Thirty-one separate incidents
    * saying "the owner has not decided this" is a backlog about a backlog, and the reader it needs
@@ -5938,6 +6030,11 @@ export function runTaskUpdate(a) {
   // wrong place.
   if (a.id == null || a.id === '') throw new Error('id required: the task id as hub_task_list reports it');
   const author = requireAuthor(a.by, 'by');
+  /* A task is open or done. The CLI passed --status through as typed, and "closed" and
+   * "in_progress" were written as they came: five tasks that neither the open list nor the closed
+   * one showed, for a month. */
+  if (a.status != null && a.status !== 'open' && a.status !== 'done')
+    throw new Error(`status is open or done, got "${a.status}": to close a task, status=done with why`);
   if (a.text != null) { requireTaskText(a.text); assertProse(a.text, 'task text'); }
   const res = withLock(TASK_EVENTS, () => {
     const db = loadTasks();
