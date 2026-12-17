@@ -3810,6 +3810,25 @@ export function setReportDelivery(fn) { reportDelivery = fn; }
  * in lib/queue.mjs), registered the same way and for the same reason. */
 let reportReplyAck = null;
 export function setReportReplyAck(fn) { reportReplyAck = fn; }
+/* START_REPORT_OPEN_BLOCKS
+ * The blocks of its own queue the author was handed in the last day and has not acked, named in the
+ * answer to its report (lib/queue.mjs registers the count, as above). A report is where a worker
+ * believes the order is finished: one role did the same order in four turns, each report taken with
+ * "ok", and never acked the block, so its loop gave the order out again; one turn tried an ack
+ * without an id, one a tool that does not exist. The answer names the ids and the call. */
+let reportOpenBlocks = null;
+export function setReportOpenBlocks(fn) { reportOpenBlocks = fn; }
+function withOpenBlocks(summary, by) {
+  let ids = []; try { ids = reportOpenBlocks ? reportOpenBlocks(by) : []; } catch {}
+  if (ids.length) {
+    summary.openBlocks = ids;
+    summary.openBlocksNote = `a report does not close an order: ${ids.length} block(s) of your queue are still open. ` +
+      `Each one you have carried out: hub_queue_ack({role: "${by}", ids: ${JSON.stringify(ids)}}), or hub queue ack ${by} ${ids.join(' ')}. ` +
+      'Leave out the ones not carried out: they come back.';
+  }
+  return summary;
+}
+/* END_REPORT_OPEN_BLOCKS */
 
 /* START_REPORT_LINE_ONCE
  * A card line is written once. The whole-report guard below takes back only a report sent again
@@ -3850,8 +3869,8 @@ export function runReport(a) {
   const repeatKey = reportRepeatKey(a, slug, by);
   const filed = lastReports.get(repeatKey);
   if (filed && Date.now() - filed.ms < REPORT_REPEAT_MS) {
-    return { ok: true, project: slug, repeat: filed.ts,
-      repeatNote: `this exact report was filed ${filed.ts} and is not written again; send what changed, or nothing.` };
+    return withOpenBlocks({ ok: true, project: slug, repeat: filed.ts,
+      repeatNote: `this exact report was filed ${filed.ts} and is not written again; send what changed, or nothing.` }, by);
   }
   // Checked before anything is written: a refused reflection must not leave half a report behind.
   const rf = a.reflect != null ? checkReflect(a.reflect) : null;
@@ -4204,7 +4223,7 @@ export function runReport(a) {
   const partly = summary.undelivered || summary.undeliveredNote || summary.doneMissed.length || summary.doneNotYours ||
     summary.doneDefectBare || summary.doneNoGround;
   if (!partly) lastReports.set(repeatKey, { ms: Date.now(), ts: now() });
-  return summary;
+  return withOpenBlocks(summary, by);
 }
 
 /** `since` for a reader: a duration back from now (`7d`, `12h`, `30m`) or a time (`2026-10-01`,

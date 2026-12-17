@@ -41,7 +41,7 @@ import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
 import { createRoleKey, loadRoleKey } from './lib/keys.mjs';
-import { queueAck, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
+import { queueAck, openBlocksOf, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -749,6 +749,7 @@ command('report', () => {
   }
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
   if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
+  if (r.openBlocksNote) console.error('  ' + r.openBlocksNote);
   if (r.taskNamesExistingNote) console.error('  warning: ' + r.taskNamesExistingNote);
   if (r.doneDefectNote) console.error('  warning: ' + r.doneDefectNote);
   if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}${r.routedBlocked ? ' (blocked, no addressee: the head: of your role card)' : ''}`);
@@ -2524,7 +2525,10 @@ command('queue', () => {
     // Every id given is acked: a role loop acks the blocks of a turn in one call, and an id past
     // the first used to be dropped in silence, so the loop's own count said done and the queue did not.
     const rest = positionals(2, {});
-    if (rest.length < 2) die('Usage: hub queue ack <role> <block-id> [<block-id>...]');
+    if (rest.length < 2) {
+      let open = []; try { open = rest.length ? openBlocksOf(rest[0]) : []; } catch {}
+      die('Usage: hub queue ack <role> <block-id> [<block-id>...]' + (open.length ? `\nopen blocks of ${rest[0]}: ${open.join(' ')}` : ''));
+    }
     let failed = 0;
     for (const id of rest.slice(1)) {
       try {

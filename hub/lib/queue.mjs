@@ -32,7 +32,7 @@ import { startToken } from './session.mjs';
 import { segmentBytes } from './core.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
-  roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
+  roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, setReportOpenBlocks, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -2680,6 +2680,14 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
 /* A report that closed a task answers the blocks its author was sent about it. The root is the one
  * the report's own delivery below uses. */
 setReportReplyAck((role, task) => ackRepliedBlocks(role, task, { root: resolveQueueRoot() }));
+
+/** Ids of the blocks `role` was handed within a day and has not acked, the newest 10, oldest first. */
+export function openBlocksOf(role, { root } = {}) {
+  const dayAgo = Date.now() - 86400000;
+  return getUnacked(role, { root: root ?? resolveQueueRoot() }).blocks
+    .filter(b => b.ts && parseTs(b.ts).getTime() >= dayAgo).map(b => String(b.id)).slice(-10);
+}
+setReportOpenBlocks(role => openBlocksOf(role));
 
 /* A report addressed to a role (hub_report to / TO:) is delivered to its queue (task 383). A role is
  * one with a role card or a queue file; a short name stands for the one fleet role that ends in it. Anything else is said back as not delivered, never dropped silently. */

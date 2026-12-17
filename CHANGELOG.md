@@ -5,6 +5,11 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A report names the orders its author left open.** A worker carried out one order in four turns,
+  filed a report each time and never acked the block, so the order was handed out again: the answer
+  said "ok" and nothing else. `hub_report` and `hub report` now name the blocks the author was
+  handed within a day and has not acked (`openBlocks`), with the call that acks them, also when the
+  report is a repeat. `hub queue ack <role>` without an id lists them.
 - **A block id is never taken outside the counter's lock.** On a node whose disk stalled, senders
   stood in line for the id counter past the two seconds a lock waited, and each then dropped the
   counter and numbered its block from a scan: 150 sends at once got 140 distinct ids. The counter's

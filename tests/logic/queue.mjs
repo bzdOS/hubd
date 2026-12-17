@@ -1550,6 +1550,17 @@ const AK = mktmp();
   const both = core.runReport({ project: 'dn', by: 'dn-dev', text: `DONE: #${tB}, #${tD}\nFACT: B and D build, ls build/ shows 5 frames each` });
   ok(both.done.length === 2 && both.repliedAcked.length === 2 && JSON.stringify(waiting('dn-dev')) === JSON.stringify([String(tC)]),
     `report acks: one report closing two tasks answers the blocks of both (${JSON.stringify(both.repliedAcked)})`);
+
+  // a report that leaves blocks open names them, also when it is a repeat that is not written again
+  const left = queueLib.openBlocksOf('dn-dev', { root: DQ });
+  const said = core.runReport({ project: 'dn', by: 'dn-dev', text: 'FACT: the C part builds too, 5 frames' });
+  ok(left.length === 1 && JSON.stringify(said.openBlocks) === JSON.stringify(left) && said.openBlocksNote.includes(`hub queue ack dn-dev ${left[0]}`),
+    `report open blocks: the answer names the block not acked and the call that acks it (${JSON.stringify(said.openBlocks)})`);
+  const twice = core.runReport({ project: 'dn', by: 'dn-dev', text: 'FACT: the C part builds too, 5 frames' });
+  ok(twice.repeat && JSON.stringify(twice.openBlocks) === JSON.stringify(left), 'report open blocks: a repeated report is told the same');
+  queueLib.queueAck('dn-dev', left[0], { root: DQ });
+  const clean = core.runReport({ project: 'dn', by: 'dn-dev', text: 'FACT: the C part is in the trunk' });
+  ok(!clean.openBlocks && !clean.openBlocksNote, 'report open blocks: with every block acked the answer says nothing');
   if (prevDir === undefined) delete process.env.HUBD_TEAM_DIR; else process.env.HUBD_TEAM_DIR = prevDir;
   core.setHubBase(T0); core.ensureHubDirs();
 }
