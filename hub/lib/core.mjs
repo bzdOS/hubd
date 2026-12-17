@@ -3826,7 +3826,7 @@ function withOpenBlocks(summary, by) {
     summary.openBlocks = ids;
     summary.openBlocksNote = `a report does not close an order: ${ids.length} block(s) of your queue are still open. ` +
       `Each one you have carried out: hub_queue_ack({role: "${by}", ids: ${JSON.stringify(ids)}}), or hub queue ack ${by} ${ids.join(' ')}. ` +
-      'Leave out the ones not carried out: they come back.';
+      `Leave out the ones not carried out: they come back. One that must wait for a time: hub queue defer ${by} <id> --until <time>.`;
   }
   return summary;
 }

@@ -41,7 +41,7 @@ import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
 import { createRoleKey, loadRoleKey } from './lib/keys.mjs';
-import { queueAck, openBlocksOf, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
+import { queueAck, queueDefer, openBlocksOf, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 
@@ -2252,11 +2252,11 @@ function printWork(role, r) {
 command('queue', () => {
   const sub = args[1];
   if (sub === 'send') {
-    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]\n' +
+    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]\n' +
       '       hub queue send <role> --text "<text>" --from <who>     (text may start with "-")\n' +
       '       hub queue send <role> - --from <who> < file             (text from stdin)';
     let pos;
-    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
+    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces', '--not-before'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
     const role = pos[0];
     const textFlag = getFlag('--text');
     let text = typeof textFlag === 'string' ? textFlag : pos[1];
@@ -2278,19 +2278,20 @@ command('queue', () => {
     const replaces = getFlags('--replaces');
     if (args.includes('--replaces') && !replaces.length) die(`--replaces takes the ids of your earlier blocks, comma-separated: --replaces pine-4,pine-5\n${USAGE}`);
     let sent;
-    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined }); }
+    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined, notBefore: args.includes('--not-before') ? getFlag('--not-before') : undefined }); }
     catch (e) {
       // A full queue exits 4, apart from every other failure: the message is fine, its reader is not.
       if (e.code === 'queue-full') { console.error('Error [queue-full]: ' + e.message); done(4); return; }
       if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
       // --replaces named a block that is not the sender's to replace: refused whole, nothing sent
-      if (['not-yours', 'no-such-block', 'bad-id', 'ambiguous'].includes(e.code)) { console.error(`Error [${e.code}]: ` + e.message); done(6); return; }
+      if (['not-yours', 'no-such-block', 'bad-id', 'ambiguous', 'bad-time'].includes(e.code)) { console.error(`Error [${e.code}]: ` + e.message); done(6); return; }
       throw e;
     }
     if (sent.taskKnown === false) console.error(`  warning: no task #${taskRef} in this hub — the reference was still recorded, check the id`);
     // --json: the whole result as one object, `id` the block's id (what `hub queue list` shows, what an ack names)
     if (args.includes('--json')) { console.log(JSON.stringify({ ok: true, role, ...sent })); done(0); return; }
     console.log(`→ ${path.basename(sent.file)} delivered, id ${sent.id}` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
+    if (sent.notBefore) console.log(`  held until ${sent.notBefore}: not handed out before`);
     if (sent.replaced) console.log(`  replaced ${sent.replaced.join(', ')}: acked`);
     for (const f of sent.replaceFailed || []) console.error(`  warning: could not ack ${f.id}: ${f.error}`);
     if (sent.openSameTaskNote) console.log('  note: ' + sent.openSameTaskNote);
@@ -2538,6 +2539,19 @@ command('queue', () => {
       } catch (e) { failed++; console.log(`  ack ${id}: ${e && e.message ? e.message : e}`); }
     }
     done(failed ? 1 : 0);
+  } else if (sub === 'defer') {
+    // An order that must wait for a time goes back with that time, instead of staying open and being
+    // handed out again at once.
+    const DU = 'Usage: hub queue defer <role> <block-id> [<block-id>...] --until <2026-12-18T08:41:22Z | 90m | 12h | 2d>';
+    let rest; try { rest = positionals(2, { values: ['--until'] }); } catch (e) { die(e.message + '\n' + DU); }
+    const until = getFlag('--until');
+    if (rest.length < 2 || typeof until !== 'string') die(DU);
+    let failed = 0;
+    for (const id of rest.slice(1)) {
+      try { const r = queueDefer(rest[0], id, until, { root: resolveQueueRoot() }); console.log(`  defer ${r.id}: handed out again at ${r.until}`); }
+      catch (e) { failed++; console.log(`  defer ${id}: ${e && e.message ? e.message : e}`); }
+    }
+    done(failed ? 1 : 0);
   } else if (sub === 'repair') {
     try { if (positionals(2, { booleans: ['--apply', '--json'] }).length) die('Usage: hub queue repair [--apply] [--json]'); } catch (e) { die(e.message); }
     const apply = args.includes('--apply');
@@ -2581,7 +2595,7 @@ command('queue', () => {
     if (!apply && r.files.some(f => f.drop && !f.held)) console.log(`Nothing changed: --apply folds every flood of ${r.min}+ copies.`);
     done(0);
   } else {
-    die('queue subcommands: send, wait, monitor, work, status, list, resolve, ack, gc, repair, dedupe');
+    die('queue subcommands: send, wait, monitor, work, status, list, resolve, ack, defer, gc, repair, dedupe');
   }
 });
 
@@ -2722,7 +2736,7 @@ const HELP = [
   ['gc --apply --by <you>', "archive it (moved, never deleted) and clear this node's litter"],
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
   ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
-  ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
+  ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
     "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)"],
   ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
   ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],
@@ -2732,6 +2746,9 @@ const HELP = [
   ['queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]', 'the blocks, each pending or read; moves no cursor'],
   ['queue resolve [file...]', 'a conflicted queue file: ours in place, theirs appended'],
   ['queue gc [--days 30] [--apply]', 'archive queue files nobody ever read'],
+  ['queue ack <role> <id>...', 'a block is carried out; without an id, the role\'s open blocks'],
+  ['queue defer <role> <id>... --until <time>', 'a block that cannot be carried out yet: handed out again at that time, not open until then',
+    'the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before <time> holds a block from the start'],
   ['queue repair [--apply] [--json]', 'dead waiter markers, readers of a dead process, cursors this node cannot write',
     'judged by the pid, not by age; --apply removes the markers and moves the readers to .qstate/_archive/; exit 1 while a cursor cannot be written'],
   ['queue dedupe <role> [--min 5] [--apply] [--json]', 'fold one message said --min times or more about one task into its newest copy',

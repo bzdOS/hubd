@@ -1755,4 +1755,58 @@ const AK = mktmp();
   core.setHubBase(T0); core.ensureHubDirs();
 }
 
+
+// ── an order that waits for a time is neither handed out nor open until then ──
+{
+  const WQ = mktmp();
+  const env = { HUBD_DIR: WQ, HUBD_TEAM_DIR: WQ };
+  const acksOf = (role) => { const d = path.join(WQ, 'queues'); return path.join(d, fs.readdirSync(d).find(f => f.startsWith(role + '.') && f.endsWith('.acks'))); };
+  // the time comes: the lines of the log are moved into the past
+  const due = (role) => { const f = acksOf(role); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/"until":"[^"]+"/g, '"until":"2026-01-01T00:00:00.000Z"')); };
+  const take = (role) => queueLib.queueWait(role, { timeout: 0, root: WQ });
+  const state = (role) => queueLib.queueLedger({ root: WQ, role }).roles[0];
+  const send = (role, text, o = {}) => queueLib.queueSendChecked(role, text, { from: 'head-w', root: WQ, newReader: true, ...o });
+
+  const a = send('hold-w', 'start the soak check'), b = send('hold-w', 'and this one now');
+  ok((await take('hold-w')).text.includes('start the soak'), 'defer: the order is handed out');
+  const d = queueLib.queueDefer('hold-w', a.id, '12h', { root: WQ });
+  const s1 = state('hold-w');
+  ok(d.status === 'deferred' && JSON.stringify(s1.unackedIds) === JSON.stringify([b.id]) && s1.deferred.length === 1 && s1.deferred[0].id === a.id && s1.deferred[0].until === d.until,
+    `defer: until its time the block is not open, and is listed apart (${JSON.stringify(s1.deferred)})`);
+  ok((await take('hold-w')).changed === false, 'defer: and is not handed out again');
+  due('hold-w');
+  const back = await take('hold-w');
+  ok(back.changed && back.text.includes('start the soak') && !back.text.includes('this one now') && /held until 2026-01-01/.test(back.text) && JSON.stringify(back.redelivered) === JSON.stringify([a.id]),
+    `defer: at its time the next wait hands it out, with no session of its own needed (${back.text.split('\n').slice(0, 2).join(' | ').slice(0, 160)})`);
+  ok(state('hold-w').unackedIds.includes(a.id) && !state('hold-w').deferred && (await take('hold-w')).changed === false, 'defer: handed out once, and open again');
+  queueLib.queueAck('hold-w', a.id, { root: WQ });
+  let e = null; try { queueLib.queueDefer('hold-w', a.id, '1h', { root: WQ }); } catch (x) { e = x; }
+  ok(e && /already acked/.test(e.message), 'defer: an acked block is not put off');
+
+  const c = send('hold-n', 'not before the window', { notBefore: '2h' }), c2 = send('hold-n', 'a plain one');
+  const n1 = await take('hold-n');
+  ok(c.notBefore && n1.text.includes('a plain one') && !n1.text.includes('not before the window') && JSON.stringify(state('hold-n').unackedIds) === JSON.stringify([c2.id]),
+    'not-before: the reader gets the block after it and not the held one');
+  const seg = process.env.HUBD_SEGMENT_BYTES; process.env.HUBD_SEGMENT_BYTES = '1';
+  send('hold-n', 'another');
+  if (seg === undefined) delete process.env.HUBD_SEGMENT_BYTES; else process.env.HUBD_SEGMENT_BYTES = seg;
+  await take('hold-n'); due('hold-n');
+  const n2 = await take('hold-n');
+  ok(n2.changed && n2.text.includes('not before the window'), 'not-before: its file is not archived under it, and it comes in time');
+
+  for (const bad of ['tomorrow', '2026-12-18 08:41', '2020-01-01T00:00:00Z', '90d', true]) {
+    let x = null; try { send('hold-b', 'x', { notBefore: bad }); } catch (y) { x = y; }
+    ok(x && x.code === 'bad-time', `not-before: ${JSON.stringify(bad)} is refused (${x && x.message.slice(0, 60)})`);
+  }
+  ok(!fs.readdirSync(path.join(WQ, 'queues')).some(f => f.startsWith('hold-b')), 'not-before: a refused time writes nothing');
+
+  const c3 = cli(['queue', 'send', 'hold-c', 'later', '--from', 'head-w', '--not-before', '3h', '--new-reader'], { env });
+  ok(c3.code === 0 && /held until \d{4}-/.test(c3.stdout), `queue send --not-before: says until when (${c3.stdout.trim().split('\n').pop()})`);
+  const c4 = cli(['queue', 'send', 'hold-c', 'now', '--from', 'head-w', '--json', '--new-reader'], { env });
+  const c5 = cli(['queue', 'defer', 'hold-c', JSON.parse(c4.stdout).id, '--until', '1h'], { env });
+  ok(c5.code === 0 && /handed out again at/.test(c5.stdout), `queue defer: the CLI puts a block off (${c5.stdout.trim()})`);
+  ok(cli(['queue', 'defer', 'hold-c', 'nope-9', '--until', '1h'], { env }).code === 1, 'queue defer: a block that is not there exits 1');
+  ok(cli(['queue', 'send', 'hold-c', 'x', '--from', 'head-w', '--not-before', 'soon', '--new-reader'], { env }).code === 6, 'queue send --not-before: a time it cannot read exits 6');
+}
+
 done();

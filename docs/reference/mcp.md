@@ -466,6 +466,7 @@ Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cro
 | `task` | integer or string |  | the task id this message is ABOUT, if any. Stamped into the delivered block and handed back to the consumer, so a reply (a blocker, a HOLD, a result) can be reported onto the task instead of being lost with the message. A bare number that names one task is stamped as that task's whole id (taskAsGiven keeps what you sent). An id matching no task comes back as taskKnown:false — the ref is still recorded. |
 | `new_reader` | boolean |  | true for a role whose first session is about to start: a send to a queue with no sign of a reader (never read on any node, no session present, no role on record) is otherwise refused |
 | `replaces` | string[] |  | ids of your own earlier blocks to this role that this message cancels and replaces; they are acked when this one is written, and the message names them for a reader already at work on one. A block that is not yours, or not in this role's queue, refuses the whole send (codes not-yours, no-such-block) and nothing is written; one already acked is skipped. The reply lists the ones acked as `replaced`. Use it instead of writing "cancelled" in a card. |
+| `not_before` | string |  | the order cannot be carried out before this time: 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d (30 days at most). The block is written now and handed to the reader only then. Use it instead of "do nothing until 08:41" in the text: a worker handed such an order has nothing to do with it. |
 
 ### hub_queue_wait
 
@@ -498,6 +499,7 @@ Confirm that a delivered queue block was processed, not just read. Without this,
 | `role` | string | yes | the role whose queue the block was delivered to |
 | `id` | string or integer |  | block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54 |
 | `ids` | (string or integer)[] |  | several block ids at once, e.g. every block a turn handled; with or instead of id |
+| `defer_until` | string |  | do not ack: put the block(s) off to this time, 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d. For an order that cannot be carried out yet and says when it can: it is not handed out, and does not count as open, until then. Left open instead, it comes back on the next wait. |
 
 ### hub_queue_forward
 

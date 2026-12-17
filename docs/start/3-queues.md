@@ -238,6 +238,11 @@ It exits 4 and leaves one `queue-full` line in the journal, so the refusal is
 visible to more than the sender. An owner's queue and a `fleet` role's queue are
 never refused: a decision for a person and an escalation always go through.
 
+An order that cannot start yet carries its time: `hub queue send reviewer "…" --from
+dev-shop --not-before 12h` writes it now and hands it out then. A reader that was given
+such an order puts it off itself, `hub queue defer reviewer oak-4 --until 12h`, instead
+of leaving it open, which brings it back on the next wait.
+
 Never `rm` a queue file to clean up. `hub queue gc` archives the ones nobody ever
 read, and in a hub synced between machines a deleted log is refused by the sync
 (tutorial 4). A sender caught in a loop, one message said a hundred times, is folded

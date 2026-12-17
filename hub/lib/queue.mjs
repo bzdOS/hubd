@@ -471,6 +471,55 @@ function writeAck(acksFile, id, status, extra = null) {
   shareMode(acksFile);
 }
 
+/* ── Not before a time ──
+ * An order can name a moment it must wait for: "not before 08:41, the soak ends then". The queue had no
+ * place for that, so the worker that took such an order could only leave it unacked, its loop handed it
+ * out again at once, and each turn ended in "not yet": thirteen turns in an hour, and the sender woken
+ * by every report. The time is a line in the ack log, {status:'deferred', until}: the sender writes it
+ * with the block (queueSend notBefore), the reader on one it holds (queueDefer). Until then the block is
+ * neither handed out nor counted as unacked; then the role's next wait hands it out, on any node. */
+export const DEFER_MAX_MS = 30 * 86400000;
+export function parseUntil(v, nowMs = Date.now()) {
+  const s = String(v ?? '').trim();
+  const d = /^(\d+)([mhd])$/.exec(s);
+  const ms = d ? nowMs + Number(d[1]) * { m: 60000, h: 3600000, d: 86400000 }[d[2]]
+    : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(s) ? Date.parse(s) : NaN;
+  if (!Number.isFinite(ms)) throw Object.assign(new Error(`a time is 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d; got ${JSON.stringify(v)}`), { code: 'bad-time' });
+  if (ms <= nowMs) throw Object.assign(new Error(`${s} is already past: there is nothing to wait for`), { code: 'bad-time' });
+  if (ms - nowMs > DEFER_MAX_MS) throw Object.assign(new Error(`${s} is more than ${DEFER_MAX_MS / 86400000} days ahead: make it a task, not a held message`), { code: 'bad-time' });
+  return new Date(ms).toISOString();
+}
+/* Per block id of one ack log: handed out how often since it was last put off, the last hand-out,
+ * acked, and the time it is put off to (null once it was handed out after that). */
+function blockStates(acks) {
+  const ids = new Map();
+  for (const a of acks) {
+    const id = idOf(a.id);
+    const e = ids.get(id) || { n: 0, first: null, last: null, acked: false, until: null };
+    if (a.status === 'acked') e.acked = true;
+    else if (a.status === 'delivered') { e.n++; e.first ||= a; e.last = a; e.until = null; }
+    else if (a.status === 'deferred' && a.until) { e.until = a.until; e.n = 0; }
+    ids.set(id, e);
+  }
+  return ids;
+}
+const heldNow = (e, nowMs = Date.now()) => !!e && !e.acked && !!e.until && Date.parse(e.until) > nowMs;
+/* A broadcast has a cursor per reader and one ack log for all of them: a block held there would be
+ * passed by every reader and come back to none. */
+function refuseHeldBroadcast(role, root) {
+  if (subscriberRoles(root).includes(role)) throw Object.assign(new Error(`${role} is a broadcast role: its messages cannot be put off to a time`), { code: 'bad-time' });
+}
+/** The blocks of `text` that are put off to a later time, cut out of it. */
+function withoutHeld(text, states) {
+  const heads = [...text.matchAll(BLOCK_RE)];
+  let out = heads.length ? text.slice(0, heads[0].index) : text;
+  heads.forEach((m, i) => {
+    if (m[3] && heldNow(states.get(idOf(m[3])))) return;
+    out += text.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : text.length);
+  });
+  return out;
+}
+
 /* Where the cursor belongs after the file shrank.
  *
  * Resetting to 0 was right for a file that was RECREATED and wrong for one that was PURGED —
@@ -668,11 +717,12 @@ function drainFile(qdir, stateDir, f, reader = null) {
       writeCursor(offFile, to, last);
       if (reader) {
         if (last) read = { off: to, mark: last };
+        chunk = withoutHeld(chunk, blockStates(readAcks(acksPath(full))));   // the cursor passes it; redeliver hands it out in time
         // One "delivered" per block: handing a block out again — a cursor reset, a second
         // subscriber of a broadcast — does not deliver it again.
         try {
           const af = acksPath(full);
-          const have = new Set(readAcks(af).map(a => idOf(a.id)));
+          const have = new Set(readAcks(af).filter(a => a.status !== 'deferred').map(a => idOf(a.id)));
           for (const m of chunk.matchAll(BLOCK_ID_RE)) {
             const id = idOf(m[1]);
             if (id && !have.has(id)) { writeAck(af, id, 'delivered', reader.holder ? { holder: reader.holder, node: nodeName() } : null); have.add(id); }
@@ -771,7 +821,7 @@ export function unreadLoad(role, { root } = {}) {
     for (const s of subs) off = Math.max(off, readPosition(full, size, cursor(path.join(stateDir, s, `${f}.offset`)), marksFor(marks, f, s)).off);
     if (off >= size) continue;
     let tail; try { tail = readTail(full, off, size); } catch { continue; }
-    const handed = new Set(readAcks(acksPath(full)).map(a => idOf(a.id)));
+    const handed = new Set(readAcks(acksPath(full)).filter(a => a.status !== 'deferred').map(a => idOf(a.id)));
     const heads = [...tail.matchAll(BLOCK_RE)];
     let last = -1;
     heads.forEach((m, i) => { if (m[3] && handed.has(idOf(m[3]))) last = i; });
@@ -923,6 +973,8 @@ function rotateReadQueue(root, role, qfile) {
     if (fs.statSync(qfile).size <= segmentBytes()) return null;
     const name = path.basename(qfile);
     if ((unreadLoad(role, { root }).files || []).some(w => w.file === name)) return null;
+    // a block put off is behind the cursor and still to be handed out: its file stays
+    if ([...blockStates(readAcks(acksPath(qfile))).values()].some(e => !e.acked && e.until)) return null;
     return archiveQueueFile(root, name);
   } catch { return null; }
 }
@@ -930,7 +982,7 @@ function rotateReadQueue(root, role, qfile) {
 /* The block a send wrote, as its caller can name it: {file, id}. The id is the one in the block's
  * header (`pine-12`), the one a reader acks it by and `hub queue list` shows, so a sender can ack,
  * forward or quote its own message later. queueSend keeps returning the file, as it always did. */
-export function queueSendBlock(role, text, { from, root, node, task } = {}) {
+export function queueSendBlock(role, text, { from, root, node, task, notBefore } = {}) {
   // A queue block is a durable, mesh-synced write that says "from <sender>" forever —
   // so the sender is held to the same rule as every other author. This used to default
   // to 'unknown' (CLI) / 'mcp' (server): exactly the placeholders requireAuthor refuses
@@ -941,6 +993,7 @@ export function queueSendBlock(role, text, { from, root, node, task } = {}) {
   // a role switched off reads nothing: every path that writes a block refuses here (see roleOffState)
   refuseOffRole(role, 'a queue message');
   const body = assertProse(String(text ?? '').trim(), 'message');
+  const until = notBefore == null ? null : parseUntil(notBefore);
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues');
   fs.mkdirSync(qdir, { recursive: true });
@@ -965,13 +1018,15 @@ export function queueSendBlock(role, text, { from, root, node, task } = {}) {
   const entry = `\n## ${ts} · from ${sender} · id ${blockId}${ref}\n${body}\n`;
   assertRoom(role, r, Buffer.byteLength(entry, 'utf8'), sender);
 
+  // before the block itself: a reader that sees the block must already see that it waits
+  if (until) writeAck(acksPath(qfile), blockId, 'deferred', { until, by: sender });
   // append is atomic on POSIX for small writes (same guarantee as Python version)
   fs.appendFileSync(qfile, entry, 'utf8');
   shareMode(qfile);          // a queue file another user must append to as well
   // A queue reply is the one write that never touches the journal, and it is exactly how an
   // owner answers a button — so presence would miss the human's most characteristic act.
   touchPresenceIfOwner(sender);
-  return { file: qfile, id: blockId };
+  return { file: qfile, id: blockId, ...(until ? { notBefore: until } : {}) };
 }
 
 /** Append a message to a role's queue; returns the queue file it went to. */
@@ -1074,15 +1129,8 @@ export function redeliverable(role, { root, node = nodeName(), gone = holderGone
   const open = new Map(loadTasks().tasks.map(t => [String(t.id), t.status]));
   const out = [];
   for (const f of files) {
-    const ids = new Map();
-    for (const a of readAcks(acksPath(path.join(qdir, f)))) {
-      const id = idOf(a.id);
-      const e = ids.get(id) || { n: 0, last: null, acked: false };
-      if (a.status === 'acked') e.acked = true;
-      else if (a.status === 'delivered') { e.n++; e.last = a; }
-      ids.set(id, e);
-    }
-    const due = [...ids].filter(([, e]) => !e.acked && e.n < REDELIVER_MAX && e.last && e.last.holder && e.last.node === node && gone(e.last.holder));
+    const due = [...blockStates(readAcks(acksPath(path.join(qdir, f))))].filter(([, e]) => !e.acked && !heldNow(e) &&
+      (e.until || (e.n < REDELIVER_MAX && e.last && e.last.holder && e.last.node === node && gone(e.last.holder))));
     if (!due.length) continue;
     let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
     const blocks = blocksIn(text);
@@ -1094,7 +1142,7 @@ export function redeliverable(role, { root, node = nodeName(), gone = holderGone
       const nl = text.indexOf('\n', b.at);
       const head = text.slice(b.at, nl === -1 ? undefined : nl);
       out.push({ file: f, id, n: e.n,
-        text: `${head}\n(again, ${e.n + 1} of ${REDELIVER_MAX}: the session that took it at ${e.last.ts} ended without acking it; when it is handled: hub queue ack ${role} ${id})${b.body.replace(/\s+$/, '')}\n` });
+        text: `${head}\n(${e.until ? `held until ${e.until}, due now` : `again, ${e.n + 1} of ${REDELIVER_MAX}: the session that took it at ${e.last.ts} ended without acking it`}; when it is handled: hub queue ack ${role} ${id})${b.body.replace(/\s+$/, '')}\n` });
     }
   }
   return out;
@@ -1393,15 +1441,7 @@ export function peekQueueDepth(role, { root } = {}) {
   return { pending, oldestWaiting: oldest };
 }
 
-/** Confirm that a delivered block was processed by the consumer.
- *  Writes "acked" to the blocks ack file, or "delivered" if not yet recorded.
- *  Idempotent: acking an already-acked block is a no-op.
- *
- *  `id` is the header's: `pine-12`, or a bare number for a block from before 0.9.54. A bare number
- *  that no header holds is read as the one `<node>-<N>` id ending in it, as a task's is; with
- *  several, nothing is acked and the error names them.
- *  @returns {{ ok: true, id: number|string, status: string }} */
-export function queueAck(role, id, { root } = {}) {
+function findBlock(role, id, root) {
   // the ack log compares a bare id as a number, and a "12" from a client would never match its own ack
   let blockId = idOf(id);
   if (typeof blockId === 'number' ? !(Number.isInteger(blockId) && blockId >= 1) : !ID_FULL.test(blockId))
@@ -1419,10 +1459,23 @@ export function queueAck(role, id, { root } = {}) {
     if (hits.length > 1) throw new Error(`block id ${blockId} is ambiguous in ${role}'s queue: ${hits.join(', ')} end in it; ack by the whole id`);
     if (hits.length === 1) blockId = hits[0];
   }
+  const holders = [...texts].filter(([, text]) => idsIn(text).includes(blockId)).map(([f]) => f);
+  return { blockId, qdir, files, holders };
+}
+
+/** Confirm that a delivered block was processed by the consumer.
+ *  Writes "acked" to the blocks ack file, or "delivered" if not yet recorded.
+ *  Idempotent: acking an already-acked block is a no-op.
+ *
+ *  `id` is the header's: `pine-12`, or a bare number for a block from before 0.9.54. A bare number
+ *  that no header holds is read as the one `<node>-<N>` id ending in it, as a task's is; with
+ *  several, nothing is acked and the error names them.
+ *  @returns {{ ok: true, id: number|string, status: string }} */
+export function queueAck(role, id, { root } = {}) {
+  const { blockId, qdir, files, holders } = findBlock(role, id, root);
   // A bare id from before 0.9.54 is per file: "1" can be acked in one node's file and still
   // waiting in another's. Ack it in the first file that holds it and has not acked it; an id every
   // such file has acked is already done.
-  const holders = [...texts].filter(([, text]) => idsIn(text).includes(blockId)).map(([f]) => f);
   for (const f of holders) {
     const af = acksPath(path.join(qdir, f));
     const acks = readAcks(af);
@@ -1437,6 +1490,21 @@ export function queueAck(role, id, { root } = {}) {
   throw new Error(`block id ${blockId} not found in any queue file for role ${role}`);
 }
 
+/** Put a block off to a later time: not handed out, not counted as unacked, until then.
+ *  @returns {{ ok: true, id: number|string, status: 'deferred', until: string }} */
+export function queueDefer(role, id, until, { root, by = null } = {}) {
+  const at = parseUntil(until);
+  refuseHeldBroadcast(role, root ?? resolveQueueRoot());
+  const { blockId, qdir, holders } = findBlock(role, id, root);
+  for (const f of holders) {
+    const af = acksPath(path.join(qdir, f));
+    if (blockStates(readAcks(af)).get(blockId)?.acked) continue;
+    writeAck(af, blockId, 'deferred', { until: at, ...(by ? { by } : {}) });
+    return { ok: true, id: blockId, status: 'deferred', until: at };
+  }
+  throw new Error(holders.length ? `block ${blockId} is already acked: there is nothing to put off` : `block id ${blockId} not found in any queue file for role ${role}`);
+}
+
 /** Return blocks that have been delivered but not yet acked.
  *  @returns {{ blocks: Array<{id, status, ts, roleFile}>, total: number }} */
 export function getUnacked(role, { root } = {}) {
@@ -1445,18 +1513,18 @@ export function getUnacked(role, { root } = {}) {
   const fileRe = roleFileRe(role);
   let files;
   try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return { blocks: [], total: 0 }; }
-  const blocks = [];
+  const blocks = [], deferred = [];
   let acked = 0;
   for (const f of files) {
     // The ack log is append-only, so an acked block still has its "delivered" line: an id is
     // unacked only while no "acked" line follows it, and a redelivery does not count it twice.
-    const pending = new Map();
-    for (const a of readAcks(acksPath(path.join(qdir, f)))) {
-      const id = idOf(a.id);
-      if (a.status === 'acked') { pending.set(id, null); acked++; }
-      else if (a.status === 'delivered' && !pending.has(id)) pending.set(id, a);
+    const log = readAcks(acksPath(path.join(qdir, f)));
+    acked += log.filter(a => a.status === 'acked').length;
+    for (const [id, e] of blockStates(log)) {
+      if (e.acked) continue;
+      if (heldNow(e)) deferred.push({ id, until: e.until });
+      else if (e.first) blocks.push({ id: e.first.id, status: 'delivered', ts: e.first.ts, roleFile: f });
     }
-    for (const a of pending.values()) if (a) blocks.push({ id: a.id, status: a.status, ts: a.ts, roleFile: f });
   }
   // The total runs from the role's first delivery: a reader that answers every block and acks none
   // shows hundreds, and a sender read that as a reader that stopped. What came in the last day, and
@@ -1465,7 +1533,7 @@ export function getUnacked(role, { root } = {}) {
   const ms = (b) => { const t = b.ts ? parseTs(b.ts).getTime() : NaN; return Number.isFinite(t) ? t : null; };
   const recent = blocks.filter(b => (ms(b) ?? 0) >= dayAgo).length;
   const oldest = blocks.map(ms).filter(x => x != null).sort((x, y) => x - y)[0];
-  return { blocks, total: blocks.length, acked, recent, oldest: oldest != null ? new Date(oldest).toISOString().slice(0, 16).replace('T', ' ') : null };
+  return { blocks, deferred, total: blocks.length, acked, recent, oldest: oldest != null ? new Date(oldest).toISOString().slice(0, 16).replace('T', ' ') : null };
 }
 
 /* A reply is an ack. The recipient of a block about task T that sends anything about T has handled
@@ -1853,6 +1921,7 @@ export function queueLedger({ root, role } = {}) {
     x.everAcked = u.acked > 0;
     // the ids themselves, newest first: what to ack, or what was lost, without opening the files
     x.unackedIds = (u.blocks || []).slice().sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)).map(b => b.id);
+    if (u.deferred?.length) x.deferred = u.deferred;   // put off to a time: neither handed out nor unhandled until then
   }
   return { roles: [...byRole.values()].sort((a, b) => (a.role < b.role ? -1 : 1)) };
 }
@@ -2584,10 +2653,11 @@ function openOrdersAbout(role, sender, tasks, root, skip) {
 export const openOrdersNote = (role, task, open) =>
   `your earlier unacked orders to ${role} on #${task}: ${open.map(o => `${o.id} (${o.at})`).join(', ')} — if this one supersedes them, resend with --replaces or ack them`;
 
-export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces } = {}) {
+export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
   refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
+  if (notBefore != null) { notBefore = parseUntil(notBefore); refuseHeldBroadcast(role, r); }   // before anything is written
   if (task != null && task !== '' && String(text ?? '').length > TASK_MSG_MAX)
     throw Object.assign(new Error(`a message about task #${task} is ${String(text).length} characters, ${TASK_MSG_MAX} at most: ` +
       `the task holds the text. Append what is new to the task (hub_task_update, the old text whole and the addition after it), ` +
@@ -2607,12 +2677,12 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     const many = replacing.ids.length > 1;
     text = `(replaces ${replacing.ids.join(', ')}: ${many ? 'those orders are' : 'that order is'} cancelled; drop ${many ? 'them' : 'it'}, this one stands)\n\n${String(text ?? '').trim()}`;
   }
-  const { file, id } = queueSendBlock(role, text, { from, root: r, task });
+  const { file, id } = queueSendBlock(role, text, { from, root: r, task, notBefore });
   const replaced = [], replaceFailed = [];
   for (const old of replacing?.pending || []) {
     try { queueAck(role, old, { root: r }); replaced.push(old); } catch (e) { replaceFailed.push({ id: old, error: e.message }); }
   }
-  const replaceInfo = { ...(replaced.length ? { replaced } : {}), ...(replaceFailed.length ? { replaceFailed } : {}) };
+  const replaceInfo = { ...(notBefore ? { notBefore } : {}), ...(replaced.length ? { replaced } : {}), ...(replaceFailed.length ? { replaceFailed } : {}) };
   /* A send about a task says which of the sender's earlier orders to this role about it are still
    * open, after this write and its replaces: the ones it left standing. Never fatal, and never for a
    * send about no task. */

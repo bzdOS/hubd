@@ -61,7 +61,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`gc`](#gc) | what has piled up, by class — dry: touches nothing; archive it (moved, never deleted) and clear this node's litter |
 | [`secret`](#secret) | values kept outside the replicated hub |
 | [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
-| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
+| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
 | [`board`](#board) | every track: roles, done, next, blocked, and what waits for you |
 | [`sense`](#sense) | a head's sensor: exit 0 = wake with this text, 1 = nothing |
 | [`serve`](#serve) | read-only dashboard: summary, tracks, kanban, history |
@@ -340,7 +340,7 @@ Also: `hub res`
 
 ## queue
 
-- `hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
+- `hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
 
   prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
 - `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
@@ -351,6 +351,10 @@ Also: `hub res`
 - `hub queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]` — the blocks, each pending or read; moves no cursor
 - `hub queue resolve [file...]` — a conflicted queue file: ours in place, theirs appended
 - `hub queue gc [--days 30] [--apply]` — archive queue files nobody ever read
+- `hub queue ack <role> <id>...` — a block is carried out; without an id, the role's open blocks
+- `hub queue defer <role> <id>... --until <time>` — a block that cannot be carried out yet: handed out again at that time, not open until then
+
+  the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before &lt;time> holds a block from the start
 - `hub queue repair [--apply] [--json]` — dead waiter markers, readers of a dead process, cursors this node cannot write
 
   judged by the pid, not by age; --apply removes the markers and moves the readers to .qstate/_archive/; exit 1 while a cursor cannot be written
@@ -440,6 +444,7 @@ The commands each flag appears with, in their usage lines.
 | `--new-reader` | [queue](#queue) |
 | `--next` | [attempt](#attempt) |
 | `--node` | [sessions](#sessions) |
+| `--not-before` | [queue](#queue) |
 | `--note` | [claim](#claim), [queue](#queue) |
 | `-o` | [attempt](#attempt) |
 | `--of` | [attempt](#attempt) |
@@ -491,6 +496,7 @@ The commands each flag appears with, in their usage lines.
 | `--ttl` | [heartbeat](#heartbeat) |
 | `--type` | [resource](#resource), [graph](#graph) |
 | `--uninstall` | [setup](#setup) |
+| `--until` | [queue](#queue) |
 | `--vars` | [prompts](#prompts) |
 | `--verdict` | [log](#log), [attempt](#attempt) |
 | `--verify` | [setup](#setup) |

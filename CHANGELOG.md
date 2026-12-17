@@ -5,6 +5,14 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **An order can wait for a time.** A worker was told to do nothing before a given hour. The queue
+  had no place for that, so the order stayed unacked, was handed out again after every turn, and
+  thirteen turns in an hour ended in "not yet", each of them waking the sender. `hub queue send
+  --not-before <time>` (`hub_queue_send` `not_before`) holds a block from the start; `hub queue defer
+  <role> <id> --until <time>` (`hub_queue_ack` `defer_until`) puts off one already handed out. Until
+  then it is neither delivered nor counted as unacked (`hub queue status --json` lists it under
+  `deferred`); then the role's next wait hands it out. The time is `2026-12-18T08:41:22Z` or a delay,
+  `90m`, `12h`, `2d`, 30 days at most; a broadcast role's messages cannot be held.
 - **A task a role reported blocked is not handed to it again until something happens on it.** A
   worker got the same task, waiting on somebody else, some eighteen times in a day. `hub now --for`
   passes over a task the role's newest blocked report is about, until another agent writes an entry
