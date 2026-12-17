@@ -2426,10 +2426,10 @@ command('queue', () => {
     if (args.includes('--json')) { console.log(JSON.stringify({ roles, blocks })); done(0); }
     for (const b of blocks) {
       const where = `${b.role}${b.node ? '.' + b.node : ''}${b.files.length > 1 ? ` +${b.files.length - 1} copy` : ''}`;
-      const state = b.pending === true ? 'pending' : b.pending === false ? 'read' : 'per reader';
+      const state = b.supersededBy ? `replaced by ${b.supersededBy}` : b.closed ? 'task closed' : b.pending === true ? 'pending' : b.pending === false ? 'read' : 'per reader';
       console.log(`## ${b.ts} · from ${b.from}${b.id != null ? ' · id ' + b.id : ''}${b.task ? ' · task #' + b.task : ''}   [${where}, ${state}]\n${b.text}\n`);
     }
-    const pend = blocks.filter(b => b.pending === true).length;
+    const pend = blocks.filter(b => b.pending === true && !b.supersededBy && !b.closed).length;
     console.log(`${blocks.length} block(s)${blocks.some(b => b.pending !== null) ? `, ${pend} pending` : ''}; listed, not read: no cursor or mark moved.`);
     // "--pending: 0 blocks" for a broadcast role read as "nothing waits" while a send to it was
     // refused as full: pending is per reader there, and without --as no block is anybody's.

@@ -1243,6 +1243,37 @@ const AK = mktmp();
   fs.rmSync(SR, { recursive: true, force: true });
 }
 
+// ── hub queue list: the owner's queue holds only what still asks for him ──
+// 17.12: the owner reads his queue by looking, so nothing in it was ever "read" — 64 blocks from
+// 02.12 on, one head's request about one task seven times. A later block of the same sender about
+// the same task replaces the earlier one there; a block about a closed task is not pending anywhere.
+{
+  const O = mktmp();
+  core.setHubBase(O); core.ensureHubDirs();
+  fs.writeFileSync(path.join(O, 'owner-roles.json'), JSON.stringify(['boss']));
+  const live = core.runTaskAdd({ project: 'p', by: 'head-a', text: 'owner logs in once' }).task.id;
+  const gone = core.runTaskAdd({ project: 'p', by: 'head-a', text: 'owner picks a name' }).task.id;
+  const s = (role, text, from, task) => queueLib.queueSendBlock(role, text, { from, root: O, task }).id;
+  const a1 = s('boss', 'please log in', 'head-a', live);
+  const a2 = s('boss', 'please log in, still waiting', 'head-a', live);
+  const b1 = s('boss', 'i need the login too', 'head-b', live);
+  s('boss', 'pick a name', 'head-a', gone);
+  s('boss', 'a note with no task', 'head-a');
+  s('wk', 'order about the login', 'head-a', live);
+  s('wk', 'amendment about the login', 'head-a', live);
+  core.runTaskUpdate({ id: gone, status: 'done', why: 'test: the owner named it', by: 'head-a' });
+  const all = queueLib.queueList('boss', { root: O });
+  const byId = new Map(all.map(b => [b.id, b]));
+  ok(all.length === 5 && byId.get(a1).supersededBy === a2 && !byId.get(a2).supersededBy && !byId.get(b1).supersededBy,
+    `queue list: in an owner queue a later block of the same sender about the same task replaces the earlier (${JSON.stringify(all.map(b => [b.id, b.supersededBy || '', b.closed || false]))})`);
+  const pend = queueLib.queueList('boss', { root: O, pendingOnly: true }).map(b => b.text);
+  ok(pend.join('|') === 'please log in, still waiting|i need the login too|a note with no task',
+    `queue list: --pending leaves out the replaced block and the closed task's (${JSON.stringify(pend)})`);
+  ok(queueLib.queueList('wk', { root: O, pendingOnly: true }).length === 2,
+    'queue list: to a worker a later block about the same task is an amendment, and both stay pending');
+  fs.rmSync(O, { recursive: true, force: true });
+}
+
 // ── hub queue list: the blocks looked at, nothing read ──
 {
   const L = mktmp();

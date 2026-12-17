@@ -1898,8 +1898,36 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
     }
   }
   out.sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0));
-  const kept = pendingOnly ? out.filter(x => x.pending === true) : out;
+  markStale(out);
+  const kept = pendingOnly ? out.filter(x => x.pending === true && !x.supersededBy && !x.closed) : out;
   return last > 0 ? kept.slice(-last) : kept;
+}
+
+/* Blocks nobody has to act on any more, though no reader moved past them (queueList). The owner's
+ * queue is read by looking, never by a cursor, so everything in it stayed "pending" forever: 64
+ * blocks from 02.12 on, one request of a head (task 477) seven times, and the one live line among
+ * them was hard to find. Two facts the hub already holds retire a block without anybody acking it:
+ *  - closed: every task the block names is closed — the same rule delivery applies (withholdClosed);
+ *  - supersededBy: in an OWNER's queue, a later block of the same sender about the same task. A
+ *    sender repeats a request to the owner when it is still open, so the newest one is the request.
+ *    Only owner queues: to a worker a later block about the same task is often an amendment that
+ *    does not repeat the order, and hiding the order would lose it. Mutates `out`. */
+function markStale(out) {
+  let tasks = null;
+  try { tasks = new Map(loadTasks().tasks.map(t => [String(t.id), t])); } catch {}
+  let owners = new Set();
+  try { owners = new Set(ownerRoles()); } catch {}
+  const latest = new Map();
+  for (const b of out) {
+    const refs = b.task ? [String(b.task)] : [];
+    if (tasks && refs.length && refs.every(r => tasks.has(r) && tasks.get(r).status !== 'open')) b.closed = true;
+    if (owners.has(b.role) && b.task && b.from) latest.set(`${b.role}\n${b.from}\n${b.task}`, b);
+  }
+  for (const b of out) {
+    if (!owners.has(b.role) || !b.task || !b.from) continue;
+    const l = latest.get(`${b.role}\n${b.from}\n${b.task}`);
+    if (l && l !== b) b.supersededBy = l.id;
+  }
 }
 
 /* ── Subscriber namespaces that nobody reads with any more ──
