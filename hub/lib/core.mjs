@@ -252,9 +252,12 @@ function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-export function acquireLock(file) {
+/* `waitMs` is how long a caller stands in line. Two seconds suits a write that may be told "busy,
+ * retry"; a caller that must not go on without the lock (the block-id counter) waits past the 30 s
+ * after which an abandoned lock is taken over, so only a lock that is held and alive ends its wait. */
+export function acquireLock(file, waitMs = 2000) {
   const lock = file + '.lock';
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + waitMs;
   let madeDir = false;
   while (Date.now() < deadline) {
     try {
@@ -294,7 +297,7 @@ export function acquireLock(file) {
       sleepMs(50);
     }
   }
-  throw new Error('hub busy, retry');
+  throw Object.assign(new Error('hub busy, retry'), { code: 'HUB_BUSY' });
 }
 
 export function releaseLock(lock) {
@@ -394,8 +397,8 @@ export function rotateSegment(file, archiveFor) {
   } catch { return null; }
 }
 
-export function withLock(file, fn) {
-  const lock = acquireLock(file);
+export function withLock(file, fn, waitMs) {
+  const lock = acquireLock(file, waitMs);
   try { return fn(); } finally { releaseLock(lock); }
 }
 
@@ -4060,7 +4063,19 @@ export function runReport(a) {
     for (const id of new Set([...summary.done, ...summary.doneAlready].map(String))) { try { acked.push(...reportReplyAck(by, id)); } catch {} }
     if (acked.length) summary.repliedAcked = acked;
   }
-  for (const t of b.task) { try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {} }
+  /* START_REPORT_TASK_NAMES_EXISTING
+   * A TASK: line opens a task. One whose text opens with the id of a task the hub already holds is
+   * a word about that task (a handover, a status), not new work: filed as a task it was a stub its
+   * own author closed a minute later ("created by my own TASK: prefix"). It is not opened; the
+   * summary names the task it points at and the lines that say something about a task. */
+  const taskIds = b.task.length ? new Set(knownTasks().map(t => String(t.id))) : null;
+  for (const t of b.task) {
+    const head = String(t).trim().split(' ')[0].split('#').join('').split(':')[0].split(',')[0];
+    if (head.includes('-') && taskIds.has(head)) { (summary.taskNamesExisting ||= []).push(head); continue; }
+    try { summary.tasks.push(runTaskAdd({ project: slug, text: t, by }).task.id); } catch {}
+  }
+  if (summary.taskNamesExisting) summary.taskNamesExistingNote = `no task opened: the TASK: line opens with ${summary.taskNamesExisting.map(x => '#' + x).join(', ')}, a task the hub already holds — TASK: opens new work; say what was done on a task with FACT: or close it with DONE: #id.`;
+  /* END_REPORT_TASK_NAMES_EXISTING */
   /* A verdict is its own entry, filed under the task's project: the stats read the outcome of an
    * attempt from it, and nothing else about the task changes. Its text opens with the word in
    * capitals, the form the Summary and the board read a head's verdict by. */

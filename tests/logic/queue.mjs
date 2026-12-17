@@ -950,6 +950,19 @@ const AK = mktmp();
   ok(queueLib.idCompare(39, 'fir-1') < 0 && queueLib.idCompare('fir-2', 'fir-10') < 0 && queueLib.idCompare('fir-10', 'fir-9') > 0,
     'ids: in one file every bare id comes before the first node id, and node ids go by their number');
 
+  // a counter lock held past the usual two seconds is waited out: the number still comes from the counter
+  {
+    const ctr = path.join(G, '.qstate', 'ids.oak');
+    fs.mkdirSync(path.dirname(ctr), { recursive: true });
+    fs.writeFileSync(ctr, '500\n'); fs.writeFileSync(ctr + '.lock', '');
+    const holder = spawn(process.execPath, ['-e', `setTimeout(() => require('fs').unlinkSync(${JSON.stringify(ctr + '.lock')}), 2600)`], { stdio: 'ignore' });
+    queueLib.queueSend('gheld', 'sent while the counter is held', { from: 'dev-t', root: G, node: 'oak' });
+    await new Promise(res => holder.on('exit', res));
+    const got = idsOf('gheld.oak.queue.md').join();
+    ok(got === 'oak-501' && fs.readFileSync(ctr, 'utf8').trim() === '501',
+      `ids: a send waits out a held counter lock and takes the counter's next number, not a scan's (${got})`);
+  }
+
   // senders at once on one node take a number each: six processes, 25 sends each, each to its own role
   const lib = JSON.stringify(path.join(REPO, 'hub/lib/queue.mjs'));
   const procs = Array.from({ length: 6 }, (_, i) => new Promise(res => {

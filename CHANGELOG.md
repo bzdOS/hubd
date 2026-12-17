@@ -5,6 +5,14 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A block id is never taken outside the counter's lock.** On a node whose disk stalled, senders
+  stood in line for the id counter past the two seconds a lock waited, and each then dropped the
+  counter and numbered its block from a scan: 150 sends at once got 140 distinct ids. The counter's
+  line is now waited out (past the 30 s after which an abandoned lock is taken over), and a send
+  that still cannot have the lock is refused with "hub busy, retry".
+- **A `TASK:` line that names a task opens none.** A report line `TASK: <id> …` whose first word is
+  the id of an existing task was filed as a new task with that text, and its author then closed the
+  stub. The report now says so (`taskNamesExisting`) and opens nothing.
 - **The audit reads the ledger against itself.** A hand audit found what no pass looked at: tasks in
   statuses the hub does not have ("closed", "in_progress"), open tasks under a project with no card,
   the same text open twice, a goal its own open defects depended on, roles switched off in the

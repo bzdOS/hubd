@@ -867,6 +867,7 @@ function highestOwnN(text, nk) {
  * cloned, starts past the highest N in its own queue files and their ack logs, which the mesh
  * carries. Taken under a lock, so two sends at once never take one number. A counter that cannot
  * be locked or written is not trusted again: it is removed, and N comes from that scan. */
+const ID_LOCK_WAIT_MS = 40000;   // past the 30 s after which an abandoned lock is taken over
 function nextBlockN(root, nk, floor) {
   const counter = path.join(root, '.qstate', `ids.${nk}`);
   const scan = () => {
@@ -897,8 +898,14 @@ function nextBlockN(root, nk, floor) {
       fs.writeFileSync(counter, n + '\n', 'utf8');
       shareMode(counter);
       return n;
-    });
-  } catch {
+    }, ID_LOCK_WAIT_MS);
+  } catch (e) {
+    /* A lock that is held is not a counter that cannot be used. On a disk that stalled (I/O
+     * pressure 36%, a role's full test run) senders stood in line past the two seconds a lock
+     * waited then, fell through to here, dropped the counter and each took the scan's number: 150
+     * sends at once got 140 distinct ids. A number is never taken outside the lock: the line is
+     * waited out, and a send that still cannot have the lock is refused, not numbered by guess. */
+    if (e && e.code === 'HUB_BUSY') throw e;
     try { fs.rmSync(counter, { force: true }); } catch {}
     return Math.max(scan(), floor) + 1;
   }

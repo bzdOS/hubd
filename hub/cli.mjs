@@ -749,6 +749,7 @@ command('report', () => {
   }
   if (r.doneGround) console.error('  warning: ' + r.doneGround);
   if (r.doneNotYoursNote) console.error('  warning: ' + r.doneNotYoursNote);
+  if (r.taskNamesExistingNote) console.error('  warning: ' + r.taskNamesExistingNote);
   if (r.doneDefectNote) console.error('  warning: ' + r.doneDefectNote);
   if (r.delivered) console.log(`  delivered to the queue of ${r.delivered.map(x => x.to).join(', ')}${r.routedBlocked ? ' (blocked, no addressee: the head: of your role card)' : ''}`);
   if (r.undeliveredNote) console.error('  warning: ' + r.undeliveredNote);

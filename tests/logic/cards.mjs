@@ -129,6 +129,17 @@ const batch = [
 ].join('\n');
 const rep = core.runReport({ project: 'proj', by: 'test', text: batch });
 const rc = core.readCard('proj');
+{ // a TASK: line that opens with a held task's id is a word about that task, not a new one
+  const held = core.runTaskAdd({ project: 'proj', text: 'roadmap: bring the plan up to date', by: 'test' }).task.id;
+  const before = core.runTaskList({ project: 'proj', status: 'all' }).tasks.length;
+  const r1 = core.runReport({ project: 'proj', by: 'test', text: `TASK: ${held} roadmap updated and handed over: task/roadmap @ af494acd\nFACT: only ROADMAP.md changed` });
+  const r2 = core.runReport({ project: 'proj', by: 'test', text: 'TASK: #' + held + ': second word about it\nTASK: nosuch-99 a line that names no held task opens one' });
+  const after = core.runTaskList({ project: 'proj', status: 'all' }).tasks.length;
+  ok(r1.tasks.length === 0 && String(r1.taskNamesExisting) === String(held) && r1.taskNamesExistingNote.includes('#' + held),
+    `report: TASK: opening with a held task id opens no task and says so (${JSON.stringify(r1.taskNamesExisting)})`);
+  ok(r2.tasks.length === 1 && r2.taskNamesExisting.length === 1 && after === before + 1,
+    `report: "#id:" form is read too; an id the hub does not hold still opens a task (${before} -> ${after})`);
+}
 ok(rep.decisions === 2, `report: 2 decisions incl. DECISION synonym (got ${rep.decisions})`);
 ok(/## Decisions[\s\S]*ship docs in release — npm README drifted/.test(rc), 'report: decision+why → ## Decisions');
 ok(/## Decisions[\s\S]*register 0\.1\.8 — mcpservers approved/.test(rc), 'report: 2nd decision present (multiplicity)');
