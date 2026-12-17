@@ -172,6 +172,21 @@ ok(r3.next && r3.nextReplaced && r3.nextReplaced.by === 'owner-t' && /^- publish
 const r4 = core.runReport({ project: 'proj', by: 'owner-t', text: 'NEXT: owner changes own mind' });
 ok(r4.next && r4.nextReplaced && r4.nextReplaced.text === 'publish v19', 'report: an owner replaces any step without force');
 
+// ── a worker's NEXT: does not replace its head's step: it becomes a proposal, the report goes through ──
+const roleCard = (name, rank) => fs.writeFileSync(path.join(TRP, 'resources', name + '.md'),
+  `---\nkind: resource\ntype: role\nrank: ${rank}\nproject: proj\n---\n# ${name}\n`);
+roleCard('proj-head', 'head'); roleCard('proj-w1', 'worker');
+core.runReport({ project: 'proj', by: 'proj-head', text: 'NEXT: accept the W1 branch after the gate', force: true });
+const w1 = core.runReport({ project: 'proj', by: 'proj-w1', text: 'FACT: gate green on abc123\nNEXT: wait for head review', force: true });
+nb = core.sectionBody(core.readCard('proj'), 'Next step');
+const fb = core.sectionBody(core.readCard('proj'), 'Facts / hypotheses') || core.readCard('proj');
+ok(!w1.next && !w1.nextReplaced && w1.nextKept && w1.nextKept.by === 'proj-head'
+   && /^- accept the W1 branch after the gate — set .* by proj-head$/m.test(nb) && !/wait for head review/.test(nb)
+   && /proposed next \(proj-w1, not applied — the step is proj-head's\): wait for head review/.test(fb) && /gate green on abc123/.test(fb),
+  `report: a worker's NEXT over a head's step keeps the step, files the proposal and the facts (got ${JSON.stringify({ n: w1.next, k: w1.nextKept })})`);
+const w2 = core.runReport({ project: 'proj', by: 'proj-head', text: 'NEXT: merge W1' });
+ok(w2.next && w2.nextReplaced && w2.nextReplaced.by === 'proj-head', 'report: the head replaces its own step as before');
+
 // ── HANDOFF: the author's own section, replaced whole, journaled as its own kind ──
 const hoBefore = core.journalTail('proj', 500).length;
 const h1 = core.runReport({ project: 'proj', by: 'role-a', text: 'HANDOFF: built the parser, tests green\nHANDOFF: next: push branch parse-v2' });

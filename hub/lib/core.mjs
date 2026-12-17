@@ -3876,17 +3876,30 @@ export function runReport(a) {
        * without force. */
       const prev = parseNextStep(sectionBody(text, liveHeading(text, 'next')));
       const owners = new Set(ownerRoles());
-      if (prev && prev.by && owners.has(prev.by) && !owners.has(by) && !a.force) {
+      /* A worker does not steer the project. Its NEXT: over a step a head, a fleet role or an owner
+       * set used to replace it: on 17.12 two workers' one-line NEXT: wiped their head's step within
+       * an hour, the head's plan survived only as `prev`, and the next turn worked from the worker's
+       * guess. The step stays; the worker's line goes on the card as a proposal the head reads, the
+       * report goes through (its facts are not lost to a refusal), and the response says so. force
+       * does not lift it: a worker has no business overruling its head. */
+      const reg = roleRegistry();
+      const rankOf = (who) => (owners.has(who) ? 'owner' : reg.get(slugify(who || ''))?.rank);
+      if (prev && prev.by && rankOf(by) === 'worker' && ['head', 'fleet', 'owner'].includes(rankOf(prev.by))) {
+        for (const n of b.next) if (add('facts', `- proposed next (${by}, not applied — the step is ${prev.by}'s): ${n}`)) summary.facts++;
+        summary.nextKept = { text: prev.text, by: prev.by, at: prev.at };
+      } else if (prev && prev.by && owners.has(prev.by) && !owners.has(by) && !a.force) {
         throw new Error(`NEXT: refused — the current next step was set by owner role "${prev.by}"${prev.at ? ' on ' + prev.at : ''}: "${prev.text}". ` +
           'Pass force:true (CLI: --force) to replace it, and say why in a DECIDE: line.');
       }
-      const lines = b.next.map(n => `- ${n} — set ${now()} by ${by}`);
-      if (prev) lines.push(`- prev (${prev.at || 'undated'}${prev.by ? ', by ' + prev.by : ''}): ${prev.text}`);
-      const nh = liveHeading(text, 'next');
-      text = editSection(text, nh, lines.join('\n'), 'set');
-      written.push(nh);
-      summary.next = true;
-      if (prev) summary.nextReplaced = { text: prev.text, by: prev.by, at: prev.at };
+      if (!summary.nextKept) {
+        const lines = b.next.map(n => `- ${n} — set ${now()} by ${by}`);
+        if (prev) lines.push(`- prev (${prev.at || 'undated'}${prev.by ? ', by ' + prev.by : ''}): ${prev.text}`);
+        const nh = liveHeading(text, 'next');
+        text = editSection(text, nh, lines.join('\n'), 'set');
+        written.push(nh);
+        summary.next = true;
+        if (prev) summary.nextReplaced = { text: prev.text, by: prev.by, at: prev.at };
+      }
     }
     if (handoffBody) {
       const hh = 'Handoff ' + by;

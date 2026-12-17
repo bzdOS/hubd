@@ -724,6 +724,7 @@ command('report', () => {
   try { r = runReport({ project: proj, agent, text, kind, reflect, ...(toArg ? { to: toArg } : {}), private: args.includes('--private'), force: args.includes('--force') }); }
   catch (e) { die(e.message); }   // a strict refusal is a message to read, not a stack trace
   const parts = [];
+  if (r.nextKept) console.error(`  next step NOT replaced — it is ${r.nextKept.by}'s (${r.nextKept.at || 'undated'}): ${r.nextKept.text}; your NEXT went on the card as a proposal`);
   if (r.nextReplaced) console.error(`  next step replaced — was${r.nextReplaced.by ? ' (' + r.nextReplaced.by + (r.nextReplaced.at ? ', ' + r.nextReplaced.at : '') + ')' : ''}: ${r.nextReplaced.text}`);
   if (r.decisions) parts.push(r.decisions + ' decision' + (r.decisions > 1 ? 's' : ''));
   if (r.facts) parts.push(r.facts + ' fact' + (r.facts > 1 ? 's' : ''));
