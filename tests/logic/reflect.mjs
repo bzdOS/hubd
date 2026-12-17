@@ -66,6 +66,15 @@ const GOOD = { goal: 'build the package', result: 'partial', obstacle: 'permissi
   const off = R.readReflect('x · REFLECT · goal: g · result: success · obstacle: pre-push refused the first push · instead: i · rule: r');
   ok(off.result === null && off.obstacle === null && off.obstacle_fact === 'pre-push refused the first push' && off.problems.length === 2,
     `reflect: off-list values read as null with a problem each, the unclassed fact kept whole (${JSON.stringify(off.problems)})`);
+  const ref = R.readReflect('REFLECT · goal: g · result: done · obstacle: none · instead: none · rule: none · result_ref: control: git ls-remote origin · (not a rule)');
+  ok(ref.rule === 'none' && ref.result_ref === 'control: git ls-remote origin · (not a rule)', 'reflect: result_ref is a key of its own, not the rest of the rule before it');
+  ok(R.isNoRule('no') && R.isNoRule('No.') && !R.isNoRule('no push without a test'), 'reflect: a rule line of "no" is no rule; a rule that starts with "no" is one');
+  {
+    const said = ['dev-a', 'dev-b', 'dev-c'].map((agent, i) => ({ ts: `2026-12-16 0${i}:00`, agent, project: 'p',
+      text: `done · REFLECT · goal: g · result: done · obstacle: none · instead: none · rule: ${i ? 'no' : 'none'} · result_ref: sha ${i}` }));
+    const d = R.reflectDigest(said);
+    ok(!JSON.stringify(d).includes('result_ref') && !(d.rules || []).length, 'reflect: "none · result_ref" and "no" from three roles make no rule in the digest');
+  }
   const cont = R.readReflect('REFLECT · goal: g · result: no · obstacle: model · refused twice · instead: i · rule: a · b');
   ok(cont.obstacle_fact === 'refused twice' && cont.rule === 'a · b', 'reflect: a segment with no known key continues the field before it');
   ok(R.readReflect('REFLECT · result: done · obstacle: none — all fine').problems.includes('obstacle "none" takes no fact'), 'reflect: none with a fact is read and named a problem');

@@ -5,6 +5,10 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A report's fields are not a law candidate.** The reflection block read a key as letters only, so
+  `result_ref: …` continued the rule before it, and `hub reflect --promote` listed
+  "none · result_ref: …" as candidates (×4, ×3, ×2 in one day, two of them back after the head
+  rejected them). A key now takes `_`; a rule line of "no" is no rule, as "none" is (12 candidates "no").
 - **A role card does not read a queue.** The check that refuses a send to a queue nobody reads let
   through any role with a card: a stub card written once with no status kept a queue taking orders
   three months after its last reader left, and a head whose card said `live` was 47 blocks deep, 53

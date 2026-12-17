@@ -161,7 +161,9 @@ export function readReflect(text) {
   const raw = {}, said = [];
   let key = null;
   for (const seg of reflect.slice(head[0].length).split(/\s·\s|\n/)) {
-    const m = /^\s*(?:[-*]\s+)?([a-z]+)\s*:\s*(.*)$/i.exec(seg);
+    // A key is letters and "_" (result_ref): read as letters only, "result_ref: x" continued the rule
+    // before it, and "none · result_ref: …" came up as a law candidate (one hub, one day: ×4, ×3, ×2).
+    const m = /^\s*(?:[-*]\s+)?([a-z_]+)\s*:\s*(.*)$/i.exec(seg);
     if (m && TEXT_KEYS.has(m[1].toLowerCase())) {
       key = m[1].toLowerCase();
       if (key === 'decision') said.push(m[2].trim());
@@ -210,7 +212,9 @@ export function entryReflect(e) {
 }
 
 /* Compared as keys: "n/a" is "n a" and "-" is "" once ruleKey has dropped the punctuation. */
-const NOTHING = new Set(['none', 'nothing', 'n a', '']);
+/* "no" too: twelve reflections of one hub answered the rule line with it (16.12), and each came up
+ * as the law candidate "no". */
+const NOTHING = new Set(['none', 'nothing', 'no', 'n a', '']);
 /** A rule as compared for repeats: case, punctuation and spacing are not what a rule says. */
 export const ruleKey = (s) => String(s || '').toLowerCase().replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim();
 const isNothing = (s) => NOTHING.has(ruleKey(s));
