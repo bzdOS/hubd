@@ -184,7 +184,7 @@ const TOOLS = [
       force: { type: 'boolean', description: 'with status=done: close a task assigned to someone else (not its author, not its project\'s head), or a defect (tag defect, bug, regression, <word>-defect) whose why lacks the lines class:, sites:, refactor code: <commit or branch>, refactor tests:, guard: <test or check>; the ground then says so, and a defect bypass is journaled and listed by hub_audit' }, deadline: { type: 'string', description: 'YYYY-MM-DD, or +Nd for N days from today (UTC)' },
       cat: { type: 'string', description: 'technical | communicative | decision | chore — anything else is kept as a tag instead' },
       tags: { type: 'array', items: { type: 'string' }, description: 'free-form labels; replaces the task\'s tag list' },
-      assignee: { type: 'string' }, by: { type: 'string' },
+      assignee: { type: 'string' }, project: { type: 'string', description: 'move the task to this project; it must have a card' }, by: { type: 'string' },
       depends_on: { type: 'array', items: { type: ['integer', 'string'] }, description: 'task ids this task waits on' },
       resources: { type: 'array', items: { type: 'string' }, description: 'resource slugs this task touches' },
       accept: { type: 'string', description: 'one line, run with sh -c in the assignee\'s working folder on its node by hub sweep; exit 0 closes the task; "" clears it on the ground "accept: <command> → 0". The project\'s head or a fleet role only; a command that cannot fail (true, echo) is refused.' },

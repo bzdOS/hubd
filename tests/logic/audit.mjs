@@ -261,6 +261,14 @@ core.setHubBase(TL); core.ensureHubDirs();
   const fs2 = core.runAudit({}).findings.filter(f => f.id === 'task-project-without-card');
   ok(fs2.length === 1 && fs2[0].what.includes('#' + s1.id) && fs2[0].what.includes('#' + s2.id),
     `audit ledger: open tasks in a project with no card are ONE finding per project (got ${fs2.length})`);
+  let noCard = '';
+  try { core.runTaskUpdate({ id: s1.id, project: 'another-name-without-a-card', by: 'dev-t' }); } catch (e) { noCard = e.message; }
+  core.runTaskUpdate({ id: s1.id, project: 'shop', by: 'dev-t' });
+  core.runTaskUpdate({ id: s2.id, project: 'shop', by: 'dev-t' });
+  const moved = core.runTaskGet({ id: s1.id }).task;
+  ok(/no card/.test(noCard) && moved.project === 'shop' && moved.previousProject === 'some-role-name'
+    && !core.runAudit({}).findings.some(f => f.id === 'task-project-without-card'),
+    `task update: a task moves to a project with a card (never to a name without one), and the finding clears (${noCard} · ${moved.project})`);
 
   const d1 = add('shop', 'Write the refund policy page');
   const d2 = add('shop', 'write the  refund policy page');

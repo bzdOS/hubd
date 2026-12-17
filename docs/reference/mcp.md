@@ -324,6 +324,7 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `cat` | string |  | technical \| communicative \| decision \| chore — anything else is kept as a tag instead |
 | `tags` | string[] |  | free-form labels; replaces the task's tag list |
 | `assignee` | string |  |  |
+| `project` | string |  | move the task to this project; it must have a card |
 | `by` | string | yes |  |
 | `depends_on` | (integer or string)[] |  | task ids this task waits on |
 | `resources` | string[] |  | resource slugs this task touches |

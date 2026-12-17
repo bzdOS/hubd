@@ -12,6 +12,9 @@ a version here never migrates or deletes data.
   `task-project-without-card`, `task-duplicate`, `goal-names-no-work`, `goal-edge-reversed`,
   `role-silent-with-work`. `hub task update` refuses a status other than open or done.
   `hub audit --json` prints the findings as data.
+- **A task can move to another project.** `hub task update <id> -p <project>` (MCP: `project`): a task
+  filed under a name that is no project had no way out. The target must have a card; the old
+  project stays on the task as previousProject.
 - **A report's fields are not a law candidate.** The reflection block read a key as letters only, so
   `result_ref: …` continued the rule before it, and `hub reflect --promote` listed
   "none · result_ref: …" as candidates (×4, ×3, ×2 in one day, two of them back after the head

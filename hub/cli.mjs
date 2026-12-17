@@ -873,13 +873,13 @@ command('task', () => {
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
-    const UU = 'Usage: hub task update <id> [--assignee <role>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--resource <slug[,slug]>] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--resource', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
+    const UU = 'Usage: hub task update <id> [--assignee <role>] [-p <project>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--resource <slug[,slug]>] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-p', '--project', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--resource', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
     const needs = str('--needs');
-    const patch = { assignee: str('--assignee'), importance: str('-i'), deadline: str('-d'), text: str('--text'), status: str('--status'),
+    const patch = { assignee: str('--assignee'), project: str('-p') ?? str('--project'), importance: str('-i'), deadline: str('-d'), text: str('--text'), status: str('--status'),
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
       accept: str('--accept'),
       // the whole set of resources the task touches, replaced: a text or resource change is read again for cross-project review
@@ -2659,7 +2659,7 @@ const HELP = [
   ['decide "<what>" --why "<why>" -p <proj>', 'append a decision to ## Decisions'],
   ['next "<the one next action>" -p <proj>', 'set ## Next step'],
   ['task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>', 'a new task; --accept: the check that closes it (hub sweep)'],
-  ['task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)',
+  ['task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>', 'change one task (reassign it)',
     'new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting'],
   ['task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>', 'a head rules for its project on a task that touches it',
     'a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense <head> events says who is waited for'],

@@ -6047,6 +6047,15 @@ export function runTaskUpdate(a) {
     for (const k of ['status', 'importance', 'text', 'deadline', 'assignee']) if (a[k] != null) patch[k] = a[k];
     if (a.assignee != null && String(a.assignee).trim() && slugify(a.assignee) !== slugify(t.assignee || ''))
       refuseOffRole(a.assignee, `task #${t.id}`);
+    /* A task filed under a name that is no project (a queue, a node) had no way out: update could
+     * not move it, and the audit could only keep listing it. The target has to be a project with
+     * a card, so a move cannot make a second stray. */
+    if (a.project != null && String(a.project).trim()) {
+      const to = canonProject(a.project);
+      if (!projectCards({ includeReserved: true }).some(c => canonProject(c.slug) === to))
+        throw new Error(`no card for ${a.project}: a task moves to a project the hub holds (hub card)`);
+      if (to !== t.project) { patch.project = to; patch.previousProject = t.project; }
+    }
     if (a.text != null && a.text !== t.text) {
       checkTextOwner(t, a.text, author);
       /* A task's text is appended to, not replaced (task 370: a head meaning to add a decision wiped

@@ -173,7 +173,7 @@ Also: `hub where`
 ## task
 
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
-- `hub task update <id> [--assignee <role>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
+- `hub task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
 
   new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting
 - `hub task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>` — a head rules for its project on a task that touches it
