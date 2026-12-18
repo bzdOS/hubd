@@ -39,7 +39,7 @@ export const DEFECT_FIELDS = [
 ];
 
 /** A tag that makes a task a defect. `defect-candidate` and `defect-prevention` are not one. */
-export const isDefectTag = (g) => /^(defect|defects|bug|bugfix|regression)$/.test(g) || /^[a-z0-9]+-defect$/.test(g);
+export const isDefectTag = (g) => /^(defect|defects|bug|bugfix|regression)$/.test(g) || (g !== 'not-defect' && /^[a-z0-9]+-defect$/.test(g));
 export const isDefectTask = (t) => Array.isArray(t && t.tags) && t.tags.some(g => isDefectTag(String(g).toLowerCase()));
 
 const SHA_OR_BRANCH = /\b[0-9a-f]{7,40}\b|[\w.-]+\/[\w./-]+/i;
