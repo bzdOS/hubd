@@ -11,7 +11,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   HUB, PROJ, JOURNAL_NODE, VERSION, now, parseTs, slugify, sh, cardPath, digestOf, requireAuthor, runSync,
-  runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runAttemptAdd, ATTEMPT_OUTCOMES,
+  runCardSet, runReport, runReflect, runGoal, runHolds, runHoldSet, runHoldsRun, renderHolds, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runAttemptAdd, ATTEMPT_OUTCOMES,
   runTaskRetag, TASK_CATS, runTaskReview, runCardLink, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
@@ -1647,6 +1647,57 @@ command(['now', 'whatnext'], () => {
   done(0);
 });
 
+/* hub holds <project> — what must be true for the project's goal, each line with the way it is
+ * checked (lib/holds.mjs). add/set write one hold, drop takes one off the list, run runs the
+ * machine checks whose folder is on this node. */
+command('holds', () => {
+  const HU = 'Usage: hub holds <project> [--json]\n' +
+    '       hub holds add <project> --text "<what must be true>" [--said "<the words that decide it>"] (--check "<command>" --dir <abs path> | --human "<who looks, when>" | --unchecked "<why nobody does>") --by <head>\n' +
+    '       hub holds set <project> <n> [--text …] [--said …] [--check … --dir … | --human … | --unchecked …] --by <head>\n' +
+    '       hub holds drop <project> <n> --why "<reason>" --by <head>\n' +
+    '       hub holds run <project> [<n>] [--timeout <s>] [--dry] [--by <role>] [--json]';
+  const verbs = ['add', 'set', 'drop', 'run'];
+  const verb = verbs.includes(args[1]) ? args[1] : null;
+  let pos; try { pos = positionals(verb ? 2 : 1, { values: ['--text', '--said', '--check', '--dir', '--human', '--unchecked', '--why', '--timeout', '--by', '-p', '--project'], booleans: ['--json', '--dry'] }); } catch (e) { die(e.message + '\n' + HU); }
+  const project = pos[0] || getFlag('-p');
+  if (!project || project === true) die(HU);
+  const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
+  const json = args.includes('--json');
+  let r;
+  try {
+    if (!verb) {
+      r = runHolds({ project });
+      if (json) { console.log(JSON.stringify(r, null, 2)); done(0); }
+      const c = r.counts;
+      console.log(`goal of ${r.project}: #${r.goal} — ${r.total} hold(s): ${c.green} ok, ${c.red} red, ${c.unrun} not run, ${c.human} by a human, ${c.unchecked} unchecked, ${c.reading} reading(s)`);
+      for (const l of renderHolds(r.rows)) console.log(l);
+      if (!r.total) console.log('  nothing says what must be true for this goal yet: hub holds add ' + r.project + ' --text "…" …');
+      else console.log(r.how);
+      done(0);
+    }
+    if (verb === 'run') {
+      r = runHoldsRun({ project, n: pos[1], timeout: str('--timeout'), dry: args.includes('--dry'), by: getFlag('--by') || process.env.HUBD_AGENT || null });
+      if (json) { console.log(JSON.stringify(r)); done(r.results.some(x => !x.ok) ? 1 : 0); }
+      for (const x of r.results) console.log(`  ${x.n}. ${x.ok ? 'ok' : x.timedOut ? 'FAILED (timed out)' : 'FAILED'}` + (r.flipped.some(f => f.n === x.n) ? '  (changed, written)' : ''));
+      for (const x of r.skipped) console.log(`  ${x.n}. skipped: ${x.why}`);
+      console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.skipped.length} left to another node`);
+      done(r.results.some(x => !x.ok) ? 1 : 0);
+    }
+    const by = authorOrDie('--by');
+    if (verb === 'drop') {
+      if (pos[1] == null) die(HU);
+      r = runHoldSet({ project, n: pos[1], drop: str('--why') || true, by });
+    } else {
+      if (verb === 'set' && pos[1] == null) die(HU);
+      r = runHoldSet({ project, ...(verb === 'set' ? { n: pos[1] } : {}), text: str('--text'), said: str('--said'), check: str('--check'), dir: str('--dir'), human: str('--human'), unchecked: str('--unchecked'), by });
+    }
+  } catch (e) { die(e.message + (/required|Usage/.test(e.message) ? '\n' + HU : '')); }
+  if (json) { console.log(JSON.stringify(r)); done(0); }
+  if (r.dropped) console.log(`hold ${r.n} of the goal #${r.goal} dropped`);
+  else { console.log(`hold ${r.hold.n} of the goal #${r.goal} ${r.added ? 'added' : 'changed'}`); for (const l of renderHolds([r.hold])) console.log(l); }
+  done(0);
+});
+
 /* hub prep [project] — what a strong role should go over before workers take it (hub_prep). */
 command('prep', () => {
   const PU = 'Usage: hub prep [project] [--stats] [--all] [--limit N] [--json]';
@@ -2729,6 +2780,7 @@ const HELP = [
   ['task done <id> --why "<ground>" [--force] --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],
   ['task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>', 'make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head\'s or a fleet role\'s to write'],
+  ['holds <project> | holds add|set|drop|run <project> …', 'what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here'],
   ['prep [project] [--stats] [--all] [--limit N] [--json]', 'what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought'],
   ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts'],
   ['attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]', 'record what you tried on a task and what came of it'],
@@ -2833,6 +2885,7 @@ function readOnlyRun() {
     case 'usage': return sub !== 'add';
     case 'stats': return true;
     case 'prep': return true;
+    case 'holds': return !['add', 'set', 'drop', 'run'].includes(sub);
     case 'price': return sub === 'list' || (sub === 'pull' && args.includes('--dry'));
     case 'sessions': return args.includes('--dry');
     case 'rules': return !args.includes('--append');

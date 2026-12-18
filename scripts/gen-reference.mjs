@@ -135,7 +135,7 @@ const TOOL_GROUPS = [
   ['Projects and cards', 'hub_context hub_get hub_status hub_search hub_recall hub_card_set hub_card_link hub_section_add hub_sync'],
   ['Reports and laws', 'hub_report hub_reflect hub_law'],
   ['Catching up', 'hub_onboarding hub_whatsnew hub_brief hub_inbox'],
-  ['Tasks', 'hub_task_add hub_task_get hub_task_prep hub_prep hub_attempt hub_task_list hub_task_update hub_task_review hub_next hub_agenda hub_trajectory hub_kanban'],
+  ['Tasks', 'hub_task_add hub_task_get hub_task_prep hub_prep hub_holds hub_hold_set hub_holds_run hub_attempt hub_task_list hub_task_update hub_task_review hub_next hub_agenda hub_trajectory hub_kanban'],
   ['Claims and presence', 'hub_claim hub_claim_check hub_release hub_heartbeat hub_presence'],
   ['Queues', 'hub_queue_send hub_queue_wait hub_queue_wait_all hub_queue_ack hub_queue_forward'],
   ['Resources and the graph', 'hub_resource_set hub_resource_list hub_resource_get hub_graph'],

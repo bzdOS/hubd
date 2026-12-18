@@ -29,6 +29,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`next`](#next) | set ## Next step |
 | [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
+| [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
 | [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused; union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
@@ -189,6 +190,10 @@ Also: `hub where`
 ## sweep
 
 - `hub sweep [--force] [--dry] [--json]` — run the open tasks' accept commands here; exit 0 closes the task
+
+## holds
+
+- `hub holds <project> | holds add|set|drop|run <project> …` — what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here
 
 ## prep
 

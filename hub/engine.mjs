@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import path from 'node:path';
 import {
   VERSION, tenantKey, runSync, runCardSet, runReport, runStatus, runGet, runSearch, runSectionAdd, runTaskAdd,
-  runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runTaskReview, runCardLink, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
+  runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runHolds, runHoldSet, runHoldsRun, runTaskReview, runCardLink, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
   setHubBase, ensureHubDirs, HUB, runResourceSet, runResourceList, runResourceGet, runGraph, ensureProtocol, harvestPrompt,
   runOnboarding, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
   envChecks, ackEnvNotices, capOutput, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
@@ -165,6 +165,35 @@ const TOOLS = [
       full: { type: 'boolean', description: 'every row' },
       stats: { type: 'boolean' },
     } } },
+
+  { name: 'hub_holds',
+    description: 'What must be true for a project\'s goal, the gap first: each hold is one statement with the way it is checked. States: red (its command failed), reading (the writer\'s own statement, no words of the one who decides behind it yet), unchecked (nobody checks it, with the reason), unrun (a command that has not run), human (a person looks), green. gap lists the numbers that are not green or human: the work a goal still needs is there, before it shows as a breakage. Read-only.',
+    inputSchema: { type: 'object', properties: { project: { type: 'string' } }, required: ['project'] } },
+
+  { name: 'hub_hold_set',
+    description: 'Write one hold of a project\'s goal (the head\'s, or a fleet role\'s). Without n it adds one; with n it changes that one; drop takes it off the list and keeps its number. text is one statement that must be true for the goal to be met. said is the words of the one who decides, as they were said: leave it out and the hold is recorded as your reading, listed apart until it is confirmed; never put your own retelling in said. Give exactly one way it is checked: check + dir (a command that exits 0 while the statement is true, and the absolute folder it runs in), human (who looks, and when), or unchecked (why nobody checks it). A hold nobody checks is written down as one, not left out.',
+    inputSchema: { type: 'object', properties: {
+      project: { type: 'string' },
+      n: { type: 'integer', description: 'the hold to change; omit to add one' },
+      text: { type: 'string', description: 'one statement, one line, 300 characters at most' },
+      said: { type: 'string', description: 'the deciding words, verbatim; omit for a reading' },
+      check: { type: 'string', description: 'one shell line that exits 0 while the statement is true. One that cannot fail (true, echo) or whose last stage hides a failure (| tail) is refused' },
+      dir: { type: 'string', description: 'absolute folder the check runs in; required with check' },
+      human: { type: 'string', description: 'who looks, and when' },
+      unchecked: { type: 'string', description: 'why nobody checks it' },
+      drop: { type: 'string', description: 'with n: the reason the statement is no longer required' },
+      by: { type: 'string' },
+    }, required: ['project', 'by'] } },
+
+  { name: 'hub_holds_run',
+    description: 'Run the machine checks of a goal\'s holds whose folder is on this node (each with sh -c in its dir) and record the ones whose result changed. A check whose folder is not here is skipped and named. dry runs them and writes nothing.',
+    inputSchema: { type: 'object', properties: {
+      project: { type: 'string' },
+      n: { type: 'integer', description: 'only this hold' },
+      timeout: { type: 'integer', description: 'seconds per check, 120 by default, 600 at most' },
+      dry: { type: 'boolean' },
+      by: { type: 'string' },
+    }, required: ['project', 'by'] } },
 
   { name: 'hub_attempt',
     description: 'Record what you tried on a task, whatever came of it, so the next agent on it does not walk into the same wall. A dead end with the reason is as useful as a result. outcome: dead (the lens is closed: say why, from the real output) | lead (promising, out of budget: say the next step) | partial / claim (a result: give it as the program printed it, and artifacts to check it by) | review (your check of someone else\'s partial or claim: of, check, verdict). A claim stands verified once three different reviewers, none of them its author, passed it on reproduce, novelty and criterion; one fail disputes it. Append-only: an attempt is never edited or deleted, so record the true result, never a hope. Read hub_task_get first.',
@@ -519,6 +548,7 @@ const OUTPUT_PLANS = {
   // The standing digest summarises every attempt; the attempts themselves are the newest ones.
   hub_task_get:   [['attempts', 20, { keep: 'tail' }]],
   hub_prep:       [['rows', 40]],
+  hub_holds:      [['rows', 60]],
   ...(SMALL ? { hub_context: [['openTasks', VIEW.contextTasks, { textMax: VIEW.taskText, drop: ['_origin'], dropEmpty: true }]] } : {}),
   hub_trajectory: [['layers', 30], ['blocked', 60], ['ready', 60]],
   hub_graph:      [['edges', 200], ['dangling', 50]],
@@ -568,7 +598,7 @@ const DISPATCH = {
   },
   hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_review: runTaskReview, hub_card_link: runCardLink,
   // cost: only once the hub holds sessions; a ledger it cannot read never costs the task itself
-  hub_attempt: runAttemptAdd, hub_task_prep: runTaskPrep, hub_prep: runPrep,
+  hub_attempt: runAttemptAdd, hub_task_prep: runTaskPrep, hub_prep: runPrep, hub_holds: runHolds, hub_hold_set: runHoldSet, hub_holds_run: runHoldsRun,
   hub_task_get: (a) => {
     const r = runTaskGet(a);
     let cost = null; try { cost = taskCost(r.task.id); } catch {}

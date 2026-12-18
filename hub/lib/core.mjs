@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { execSync, execFileSync } from 'node:child_process';
+import { execSync, execFileSync, spawnSync } from 'node:child_process';
 import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingTurn, promoteCandidates, readReflect, reflectDigest,
   renderReflect, ruleId, ruleKey, sameRule, splitReflect } from './reflect.mjs';
 import { firstTaskNamed, namesTask } from './tasknames.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
 import { signTaskEvent, privilegedTaskEvent } from './keys.mjs';
 import { checkPrep, prepState, prepQueue, prepEffect, renderPrep, textMark, PREP_LIMITS } from './prep.mjs';
+import { checkHold, holdsSummary, applyResults, renderHolds, HOLD_LIMITS } from './holds.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
@@ -5919,6 +5920,126 @@ export function runPrep(a = {}) {
  * hub_task_list (three wasted calls, in the session that filed this). Returns the dependency
  * edges in BOTH directions, since "what is this waiting on / what waits on it" is the question
  * that follows every lookup of a single task. */
+/* ── holds: what must be true for a project's goal (holds.mjs) ──────────────────────────────
+ * The holds live on the goal task, so they travel with it between nodes as its other fields do
+ * and are gone from view when the goal moves to another task. Numbers are never reused: a hold
+ * taken off the list is marked dropped and keeps its number, so "hold 7" means one statement
+ * for as long as the goal lives. */
+function goalTaskOf(projectName) {
+  const project = canonProject(projectName);
+  const id = projectGoal(project);
+  if (!id) throw new Error(`${project} has no goal: holds are what must be true for the goal, so set it first (hub goal ${project} <task-id> --by <head>)`);
+  const db = loadTasks();
+  const t = db.tasks.find(x => String(x.id) === String(id));
+  if (!t) throw new Error(`the goal of ${project} is #${id}, and the hub holds no such task`);
+  return { project, t };
+}
+const holdsOf = (t) => Array.isArray(t.holds) ? t.holds : [];
+function writeHolds(t, holds, author) {
+  const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+  appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { holds } }, author));
+  rebuildTaskCache();
+}
+
+/** The holds of a project's goal, the gap first. Read-only. */
+export function runHolds(a = {}) {
+  if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub holds <project>');
+  const { project, t } = goalTaskOf(a.project);
+  const s = holdsSummary(holdsOf(t));
+  return { project, goal: t.id, text: t.text, total: s.total, counts: s.counts, gap: s.gap, rows: s.rows,
+    how: 'A reading is the writer\'s own statement: it waits for the words of the one who decides (said). UNCHECKED is a risk nobody looks at: give it a check, or have it accepted. ' +
+      'hub holds run <project> runs the machine checks whose folder is on this node.' };
+}
+
+/** Write one hold: a new one (no `n`), a change to one (`n`), or its removal from the list
+ *  (`drop` with a reason). The head's, or a fleet role's, as the goal itself is. */
+export function runHoldSet(a = {}) {
+  if (!a.project || typeof a.project !== 'string') throw new Error('project required');
+  const author = requireAuthor(a.by, 'by');
+  return withLock(TASK_EVENTS, () => {
+    const { project, t } = goalTaskOf(a.project);
+    lawRuler(project, author, 'the holds of the goal');
+    const holds = holdsOf(t).map(h => ({ ...h }));
+    const n = a.n == null || a.n === '' ? null : Number(a.n);
+    const prev = n == null ? null : holds.find(h => h.n === n);
+    if (n != null && !prev) throw new Error(`no hold ${a.n} on the goal #${t.id} of ${project} (hub holds ${project})`);
+    if (prev && prev.dropped) throw new Error(`hold ${n} was dropped ${prev.dropped.ts} by ${prev.dropped.by}: ${prev.dropped.why}. A dropped hold stays dropped; write the statement as a new one.`);
+    if (a.drop != null && a.drop !== false) {
+      if (!prev) throw new Error('drop: n required: the number of the hold to take off the list');
+      const why = String(a.drop === true ? '' : a.drop).replace(/\s+/g, ' ').trim();
+      if (!why) throw new Error('drop: the reason required: a statement that had to be true stops being required for a reason, and the list keeps it');
+      prev.dropped = { by: author, ts: now(), why };
+      writeHolds(t, holds, author);
+      journalAppend({ ts: now(), project, agent: author, kind: 'decision', text: `hold ${n} of the goal #${t.id} dropped: ${cutTo(prev.text, 100)} (${cutTo(why, 120)})` });
+      return { ok: true, project, goal: t.id, n, dropped: true };
+    }
+    const shape = checkHold(a, prev, HOLD_LIMITS);
+    assertProse(shape.text, 'hold');
+    if (shape.kind === 'machine') {
+      if (/[\r\n]/.test(String(a.check ?? ''))) throw new Error('hold: check is one line (it runs with sh -c)');
+      if (TRIVIAL_ACCEPT.test(shape.check)) throw new Error(`hold: check "${shape.check}" cannot fail, so it shows nothing; name the command that fails when the statement stops being true`);
+      const tail = acceptMuteTail(shape.check);
+      if (tail) throw new Error(`hold: check: ${acceptMuteWhy(tail)}`);
+    }
+    let rec;
+    if (prev) {
+      // a new way to check it, or a new command, makes the last result evidence of nothing
+      const sameCheck = prev.kind === shape.kind && prev.check === shape.check && prev.dir === shape.dir;
+      for (const k of ['text', 'said', 'kind', 'check', 'dir', 'human', 'unchecked']) delete prev[k];
+      Object.assign(prev, shape, { by: author, ts: now() });
+      if (!sameCheck) delete prev.last;
+      rec = prev;
+    } else {
+      const live = holds.filter(h => !h.dropped).length;
+      if (live >= HOLD_LIMITS.holds) throw new Error(`the goal #${t.id} has ${live} holds, ${HOLD_LIMITS.holds} at most: this is the top level of what must be true; the detail belongs to the tasks and their checks`);
+      const same = holds.find(h => !h.dropped && h.text.toLowerCase() === shape.text.toLowerCase());
+      if (same) throw new Error(`hold ${same.n} already says this; change it with n: ${same.n}`);
+      rec = { n: holds.reduce((m, h) => Math.max(m, h.n), 0) + 1, ...shape, by: author, ts: now() };
+      holds.push(rec);
+    }
+    writeHolds(t, holds, author);
+    journalAppend({ ts: now(), project, agent: author, kind: 'decision',
+      text: `hold ${rec.n} of the goal #${t.id} ${prev ? 'changed' : 'added'} [${rec.said ? rec.kind : 'reading, ' + rec.kind}]: ${cutTo(rec.text, 140)}` });
+    return { ok: true, project, goal: t.id, hold: rec, added: !prev };
+  });
+}
+
+/** Run the machine checks of a goal's holds whose folder is on this node, and write what
+ *  flipped. A check whose folder is not here is left to the node that has it. Nothing is
+ *  written when nothing changed, so it can run from a timer. */
+export function runHoldsRun(a = {}) {
+  if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub holds run <project>');
+  const author = requireAuthor(a.by, 'by');
+  const timeoutS = Math.max(1, Math.min(600, Number(a.timeout) || 120));
+  const { project, t } = goalTaskOf(a.project);
+  const only = a.n == null || a.n === '' ? null : Number(a.n);
+  const results = [], skipped = [];
+  for (const h of holdsOf(t)) {
+    if (h.dropped || h.kind !== 'machine' || (only != null && h.n !== only)) continue;
+    let isDir = false; try { isDir = fs.statSync(h.dir).isDirectory(); } catch {}
+    if (!isDir) { skipped.push({ n: h.n, why: `no ${h.dir} on ${JOURNAL_NODE}` }); continue; }
+    const r = spawnSync('/bin/sh', ['-c', h.check], { cwd: h.dir, timeout: timeoutS * 1000, killSignal: 'SIGKILL', stdio: 'ignore' });
+    results.push({ n: h.n, ok: r.status === 0, ...(r.error && r.error.code === 'ETIMEDOUT' ? { timedOut: true } : {}) });
+  }
+  if (a.dry) return { project, goal: t.id, results, skipped, flipped: [], dry: true };
+  return withLock(TASK_EVENTS, () => {
+    const cur = goalTaskOf(a.project).t;
+    if (String(cur.id) !== String(t.id)) return { project, goal: cur.id, results: [], skipped, flipped: [], moved: true };
+    const { holds, flipped } = applyResults(holdsOf(cur), results, { ts: now(), node: JOURNAL_NODE });
+    if (flipped.length) {
+      writeHolds(cur, holds, author);
+      for (const f of flipped) {
+        const h = holds.find(x => x.n === f.n);
+        journalAppend({ ts: now(), project, agent: author, kind: 'note',
+          text: `hold ${f.n} of the goal #${cur.id} ${f.ok ? 'holds' : 'DOES NOT HOLD'}${f.was == null ? ' (first run)' : ''}: ${cutTo(h.text, 120)} · ${cutTo(h.check, 80)}` });
+      }
+    }
+    return { project, goal: cur.id, results, skipped, flipped };
+  });
+}
+export { renderHolds };
+
+
 /* Closing a task does not make its linked resources real, and nothing used to say so: a task
  * closed with linked resources left the app's own resource card reading "planned"
  * a full day later, and hub_graph kept answering with it. This does NOT cascade — only the person

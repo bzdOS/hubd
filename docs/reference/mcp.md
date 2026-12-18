@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 49 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 52 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -19,7 +19,7 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 | Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_card_link](#hub_card_link) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
 | Reports and laws | [hub_report](#hub_report) · [hub_reflect](#hub_reflect) · [hub_law](#hub_law) |
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
-| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
+| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_holds](#hub_holds) · [hub_hold_set](#hub_hold_set) · [hub_holds_run](#hub_holds_run) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
 | Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
@@ -296,6 +296,44 @@ For a head or any strong role: the tasks of a project that a worker can start an
 | `limit` | integer |  | rows to return, 10 by default |
 | `full` | boolean |  | return everything, uncapped. By default long lists are trimmed (and, where the description says so, long texts cut) to fit an agent context, and what was left out is reported in `truncated`. |
 | `stats` | boolean |  |  |
+
+### hub_holds
+
+What must be true for a project's goal, the gap first: each hold is one statement with the way it is checked. States: red (its command failed), reading (the writer's own statement, no words of the one who decides behind it yet), unchecked (nobody checks it, with the reason), unrun (a command that has not run), human (a person looks), green. gap lists the numbers that are not green or human: the work a goal still needs is there, before it shows as a breakage. Read-only.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `project` | string | yes |  |
+| `full` | boolean |  | return everything, uncapped. By default long lists are trimmed (and, where the description says so, long texts cut) to fit an agent context, and what was left out is reported in `truncated`. |
+
+### hub_hold_set
+
+Write one hold of a project's goal (the head's, or a fleet role's). Without n it adds one; with n it changes that one; drop takes it off the list and keeps its number. text is one statement that must be true for the goal to be met. said is the words of the one who decides, as they were said: leave it out and the hold is recorded as your reading, listed apart until it is confirmed; never put your own retelling in said. Give exactly one way it is checked: check + dir (a command that exits 0 while the statement is true, and the absolute folder it runs in), human (who looks, and when), or unchecked (why nobody checks it). A hold nobody checks is written down as one, not left out.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `project` | string | yes |  |
+| `n` | integer |  | the hold to change; omit to add one |
+| `text` | string |  | one statement, one line, 300 characters at most |
+| `said` | string |  | the deciding words, verbatim; omit for a reading |
+| `check` | string |  | one shell line that exits 0 while the statement is true. One that cannot fail (true, echo) or whose last stage hides a failure (\| tail) is refused |
+| `dir` | string |  | absolute folder the check runs in; required with check |
+| `human` | string |  | who looks, and when |
+| `unchecked` | string |  | why nobody checks it |
+| `drop` | string |  | with n: the reason the statement is no longer required |
+| `by` | string | yes |  |
+
+### hub_holds_run
+
+Run the machine checks of a goal's holds whose folder is on this node (each with sh -c in its dir) and record the ones whose result changed. A check whose folder is not here is skipped and named. dry runs them and writes nothing.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `project` | string | yes |  |
+| `n` | integer |  | only this hold |
+| `timeout` | integer |  | seconds per check, 120 by default, 600 at most |
+| `dry` | boolean |  |  |
+| `by` | string | yes |  |
 
 ### hub_attempt
 
