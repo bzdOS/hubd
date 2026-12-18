@@ -113,4 +113,7 @@ ok(cli(['holds', 'run', 'chat', '--by', 'chat-dev'], { env }).code === 1, 'CLI: 
 const cd = cli(['holds', 'drop', 'chat', '5', '--why', 'out of scope', '--by', 'chat-head'], { env });
 ok(cd.code === 0 && /hold 5 .* dropped/.test(cd.out), 'CLI: hub holds drop');
 
+const call = cli(['holds', 'run', '--all', '--by', 'chat-dev'], { env });
+ok(call.code === 0 && /^chat: 1 check\(s\) run, 1 failed, 0 changed/m.test(call.out), `CLI: hub holds run --all goes over every goal, exit 0 for a timer (${call.out.trim()})`);
+
 done();

@@ -6037,6 +6037,16 @@ export function runHoldsRun(a = {}) {
     return { project, goal: cur.id, results, skipped, flipped };
   });
 }
+/** The same for every project that has a goal with a machine hold: one line for a timer. */
+export function runHoldsRunAll(a = {}) {
+  const out = [];
+  for (const [project, g] of goalsOf(loadTasks().tasks)) {
+    const t = loadTasks().tasks.find(x => String(x.id) === String(g.goal));
+    if (!t || !holdsOf(t).some(h => !h.dropped && h.kind === 'machine')) continue;
+    out.push(runHoldsRun({ ...a, project, n: null }));
+  }
+  return { projects: out };
+}
 export { renderHolds };
 
 

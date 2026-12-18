@@ -11,7 +11,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   HUB, PROJ, JOURNAL_NODE, VERSION, now, parseTs, slugify, sh, cardPath, digestOf, requireAuthor, runSync,
-  runCardSet, runReport, runReflect, runGoal, runHolds, runHoldSet, runHoldsRun, renderHolds, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runAttemptAdd, ATTEMPT_OUTCOMES,
+  runCardSet, runReport, runReflect, runGoal, runHolds, runHoldSet, runHoldsRun, runHoldsRunAll, renderHolds, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runAttemptAdd, ATTEMPT_OUTCOMES,
   runTaskRetag, TASK_CATS, runTaskReview, runCardLink, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
@@ -1655,10 +1655,16 @@ command('holds', () => {
     '       hub holds add <project> --text "<what must be true>" [--said "<the words that decide it>"] (--check "<command>" --dir <abs path> | --human "<who looks, when>" | --unchecked "<why nobody does>") --by <head>\n' +
     '       hub holds set <project> <n> [--text …] [--said …] [--check … --dir … | --human … | --unchecked …] --by <head>\n' +
     '       hub holds drop <project> <n> --why "<reason>" --by <head>\n' +
-    '       hub holds run <project> [<n>] [--timeout <s>] [--dry] [--by <role>] [--json]';
+    '       hub holds run <project> [<n>] | --all [--timeout <s>] [--dry] [--by <role>] [--json]';
   const verbs = ['add', 'set', 'drop', 'run'];
   const verb = verbs.includes(args[1]) ? args[1] : null;
-  let pos; try { pos = positionals(verb ? 2 : 1, { values: ['--text', '--said', '--check', '--dir', '--human', '--unchecked', '--why', '--timeout', '--by', '-p', '--project'], booleans: ['--json', '--dry'] }); } catch (e) { die(e.message + '\n' + HU); }
+  let pos; try { pos = positionals(verb ? 2 : 1, { values: ['--text', '--said', '--check', '--dir', '--human', '--unchecked', '--why', '--timeout', '--by', '-p', '--project'], booleans: ['--json', '--dry', '--all'] }); } catch (e) { die(e.message + '\n' + HU); }
+  if (verb === 'run' && args.includes('--all')) {
+    let all; try { all = runHoldsRunAll({ timeout: getFlag('--timeout'), dry: args.includes('--dry'), by: getFlag('--by') || process.env.HUBD_AGENT || null }); } catch (e) { die(e.message); }
+    if (args.includes('--json')) console.log(JSON.stringify(all));
+    else for (const r of all.projects) console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.flipped.length} changed, ${r.skipped.length} left to another node`);
+    done(0);
+  }
   const project = pos[0] || getFlag('-p');
   if (!project || project === true) die(HU);
   const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };

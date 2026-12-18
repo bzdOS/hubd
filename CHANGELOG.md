@@ -14,7 +14,7 @@ a version here never migrates or deletes data.
   folder, a human (who, when), or nobody, with the reason. A hold is refused with none. A hold
   written without the deciding words (`said`) is recorded as the writer's reading and listed apart
   until it is confirmed. `hub holds run` runs the commands whose folder is on the node and writes
-  only a first result or a change. Numbers are never reused; a dropped hold keeps its reason.
+  only a first result or a change (`--all`: every goal, for a timer). Numbers are never reused; a dropped hold keeps its reason.
 - **A task is made ready before a plain executor takes it.** A task had a memory (lessons, a dossier)
   and no step where a strong role turned it into work a weak one can do: on one hub not one of 278
   open tasks carried a check, the median task was two to four thousand characters of prose, and a
