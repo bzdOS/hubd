@@ -8,6 +8,7 @@ import { LEVELS, checkReflect, entryReflect, isExampleRule, isNoRule, isWaitingT
 import { firstTaskNamed, namesTask } from './tasknames.mjs';
 import { deliveries, DELIVERY, MAIL_LIMIT } from './mail.mjs';
 import { signTaskEvent, privilegedTaskEvent } from './keys.mjs';
+import { checkPrep, prepState, prepQueue, prepEffect, renderPrep, textMark, PREP_LIMITS } from './prep.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
 
 // Installed hubd version (stamps the generated HUBD.md so each node can tell if its
@@ -5743,6 +5744,14 @@ export function taskDossier(t, db) {
   // 1. task
   const taskText = cutTo(t.text || '', 700);
   secs.push({ k: 'task', keep: true, lines: [`Task #${t.id} [${t.project}] ${t.importance || 'normal'}${t.deadline ? ' due ' + t.deadline : ''} ${t.status}\n${taskText}`] });
+  // 1a. the prep: what a strong role left for whoever takes the task, and where it stands
+  if (t.prep) {
+    const ps = prepState(t, retros, prepLimits());
+    const pl = renderPrep(t.prep, ps.state);
+    if (pl.length) secs.push({ k: 'prep', keep: true, lines: [pl.join('\n') +
+      (ps.state === 'fresh' ? '\nGo by the steps in order; the work is done when the check exits 0. A step that cannot be done as written: say which and why (obstacle unclear-dispatch), do not guess.'
+        : `\nThis prep is ${ps.state}: it may not fit the task as it is now; say so in your reflection.`)] });
+  }
   // 2. predecessors (closed deps, up to 5)
   const closedDeps = deps.map(d => byId.get(String(d))).filter(x => x && x.status === 'done').slice(0, 5);
   if (closedDeps.length) {
@@ -5778,7 +5787,7 @@ export function taskDossier(t, db) {
   if (laws.length) secs.push({ k: 'laws', lines: laws.map(l => cutTo(typeof l === 'string' ? l : (l.rule || JSON.stringify(l)), 160)) });
   // assemble with budget and cut tracking
   const cut = {};
-  const order = ['task','predecessors','attempts','lessons','laws'];
+  const order = ['task','prep','predecessors','attempts','lessons','laws'];
   const byK = Object.fromEntries(secs.map(x => [x.k, x]));
   const ordered = order.map(k => byK[k]).filter(Boolean);
   // initial render
@@ -5822,6 +5831,87 @@ export function taskDossier(t, db) {
   res.hint = 'hub_task_get({id:"' + t.id + '", dossier:true, full:true}) for full standing/attempts';
   // mark claim note if called from claim context? caller handles
   return res;
+}
+
+/* ── Task learning loop (step 2): the prep ──
+ *
+ * Step 1 gave a task its memory: the lessons of the turns spent on it and a dossier that hands
+ * them to whoever claims it next. It did not change the task. A worker on a weak model was still
+ * handed two thousand characters of prose and a dossier of what had gone wrong, and was left to
+ * work out the steps itself, which is the part it is worst at. Step 2 closes the loop: a strong
+ * role (the project's head, or a fleet role) reads the task, its lessons and the code, and writes
+ * the prep on the task (prep.mjs). The lessons that come after say whether the prep held, and a
+ * prep that did not comes back to the one who can write a better one (runPrep), with what the
+ * workers hit. Nothing here calls a model or keeps a clock: who goes over the list, and when, is
+ * the head's sensor's to decide. */
+export function prepLimits() {
+  try {
+    const c = (JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8')) || {}).prep || {};
+    const num = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : PREP_LIMITS[k]);
+    const tags = Array.isArray(c.skipTags) ? tagList(c.skipTags) : PREP_SKIP_TAGS;
+    return { ...PREP_LIMITS, bigTurns: num('bigTurns'), windowDays: num('windowDays'), skipTags: tags };
+  } catch { return { ...PREP_LIMITS, skipTags: PREP_SKIP_TAGS }; }
+}
+const tsAgo = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 16).replace('T', ' ');
+/* Tags that keep a task out of a worker's hands (an epic, a task parked by word): nothing to prepare.
+ * A hub that names them otherwise lists its own in limits.json, prep.skipTags. */
+const PREP_SKIP_TAGS = ['epic', 'hold', 'deferred'];
+
+/** Write the prep of one task. The project's head or a fleet role only, as for an accept: the
+ *  steps are an order to whoever takes the task. It replaces the prep the task had, and is bound
+ *  to the task's text as it stands (a later edit of the text makes it stale). */
+export function runTaskPrep(a = {}) {
+  if (a.id == null || a.id === '') throw new Error('id required: the task id as hub_task_get reports it');
+  const author = requireAuthor(a.by, 'by');
+  const lim = prepLimits();
+  const shape = checkPrep(a, lim);
+  for (const [k, v] of [['step', shape.steps], ['trap', shape.traps]]) for (const x of v) assertProse(x, 'prep ' + k);
+  return withLock(TASK_EVENTS, () => {
+    const db = loadTasks();
+    const t = db.tasks.find(x => String(x.id) === String(a.id));
+    if (!t) throw new Error('no task #' + a.id);
+    if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status}: a prep is for work still to be done`);
+    lawRuler(t.project, author, `the prep of task #${t.id}`);
+    // the check is an acceptance command in all but who runs it: one that cannot fail shows nothing
+    if (TRIVIAL_ACCEPT.test(shape.check)) throw new Error(`prep: check "${shape.check}" cannot fail, so it shows nothing; name the command that fails while the work is not done`);
+    const tail = acceptMuteTail(shape.check);
+    if (tail) throw new Error(`prep: check: ${acceptMuteWhy(tail)}`);
+    const before = prepState(t, taskRetros(db, t.id), lim);
+    const prep = { ...shape, by: author, ts: now(), mark: textMark(t.text), ...(t.prep ? { n: (t.prep.n || 1) + 1 } : { n: 1 }) };
+    const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+    appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
+    rebuildTaskCache();
+    journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',
+      text: `~ task #${t.id} prepared (${prep.steps.length} step(s), check: ${cutTo(prep.check, 80)})` + (before.state !== 'none' ? `, was ${before.state}` : '') });
+    return { ok: true, id: t.id, project: t.project, prep, was: before.state,
+      ...(t.assignee ? {} : { hint: `#${t.id} has no assignee: a worker takes it from the pool (hub now --for <role>), prepared work first.` }) };
+  });
+}
+
+/** The tasks of a project a strong role should go over (prepQueue), and with `stats` what the
+ *  preps bought so far (prepEffect). Read-only. Only work that can be started is listed: a task
+ *  that waits, is held, is the owner's, or carries a tag that keeps it from workers has no turn
+ *  a prep would save. */
+export function runPrep(a = {}) {
+  const lim = prepLimits();
+  const db = loadTasks();
+  const owners = new Set(ownerRoles());
+  const isOwner = isOwnerTask(owners);
+  const reg = roleRegistry();
+  const { list } = eligibleOpen(db.tasks, { project: a.project });
+  const startable = list.filter(t => !isOwner(t) && !tagList(t.tags).some(x => lim.skipTags.includes(x)));
+  const retrosOf = (id) => taskRetros(db, id);
+  const sinceTs = tsAgo(lim.windowDays);
+  const q = prepQueue(startable, retrosOf, { lim, sinceTs, isWorker: (who) => !!who && (reg.get(slugify(who)) || {}).rank === 'worker' });
+  const limit = a.limit != null ? Math.max(1, parseInt(a.limit, 10) || 1) : 10;
+  const out = { project: a.project ? canonProject(a.project) : null, startable: startable.length, counts: q.counts,
+    total: q.rows.length, rows: a.full ? q.rows : q.rows.slice(0, limit), windowDays: lim.windowDays, bigTurns: lim.bigTurns,
+    how: 'hub_task_get({id, dossier:true}) for the task and what its turns hit; then hub_task_prep({id, steps, files, check, traps, by}), or cut a task marked big into parts (hub_task_add, the parts in its depends_on) and prepare the parts.' };
+  if (a.stats) {
+    const set = a.project ? projectSlugSet(a.project) : null;
+    out.effect = prepEffect(db.tasks.filter(t => !set || set.has(t.project)), retrosOf, { sinceTs });
+  }
+  return out;
 }
 
 /* One task by id — the counterpart hub_resource_get always had and tasks did not. Without it,
@@ -5868,6 +5958,7 @@ export function runTaskGet(a) {
    * is the answer to "why is it not done"; for any task it shows a wait on nobody at a glance. */
   const openDeps = all.filter(x => deps.includes(String(x.id)) && x.status === 'open');
   if (openDeps.length) out.holding = openDeps.map(x => ({ ...brief(x), assignee: x.assignee || null, lastMoved: lastMoved(x, db) }));
+  if (t.prep) out.prep = prepState(t, taskRetros(db, t.id), prepLimits());
   if (a.dossier) out.dossier = taskDossier(t, db);
   const review = reviewView(t);
   if (review) out.review = review;
@@ -6826,7 +6917,7 @@ export function stoodDownTasks(role, tasks, nowMs = Date.now()) {
  * A pure function: the ready tasks, the live claims, the owner roles and the dates come in, the
  * choice goes out. No file, no clock, so the same inputs give the same task on every node, and
  * the cases are checked as a table (tests/logic/tasks.mjs). */
-export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, stood = new Set(), today, today3, goalOf = () => null }) {
+export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTags, skipTags, stood = new Set(), today, today3, goalOf = () => null, prepared = new Set() }) {
   role = String(role);
   const only = tagList(onlyTags), skip = tagList(skipTags);
   const isOwner = isOwnerTask(owners instanceof Set ? owners : new Set(owners));
@@ -6852,8 +6943,15 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
   }
   // the goal's work first, the role's own before the free within it, then the rest as before
   const g = (t) => (goalOf(t) ? 1 : 0);
-  const take = [...mine.filter(g), ...free.filter(g), ...mine.filter(t => !g(t)), ...free.filter(t => !g(t))];
-  const base = { eligible: take.length, ready: ready.length, skipped, skippedOwn };
+  /* Prepared work first, among tasks equally urgent: a task a strong role has gone over costs a
+   * worker fewer turns than one it has to read cold. Urgency still rules: an unprepared task due
+   * tomorrow, or of higher importance, is not passed over for a prepared one that can wait. The
+   * sort is stable, so within a tier the older task still comes first. */
+  const isPrep = (t) => (prepared.has(String(t.id)) ? 1 : 0);
+  const tier = (t) => (t.deadline && t.deadline <= today3 ? 10 : 0) + (IMPORTANCE_RANK[t.importance] || 1);
+  const pf = (l) => [...l].sort((x, y) => (tier(y) - tier(x)) || (isPrep(y) - isPrep(x)));
+  const take = [...pf(mine.filter(g)), ...pf(free.filter(g)), ...pf(mine.filter(t => !g(t))), ...pf(free.filter(t => !g(t)))];
+  const base = { eligible: take.length, ready: ready.length, skipped, skippedOwn, unprepared: take.filter(t => !isPrep(t)).length };
   const NAMED = 5;
   const keptBack = !skippedOwn.length ? '' : '; skipped own: ' + skippedOwn.slice(0, NAMED).map(x => `${x.id} (${x.tag})`).join(', ') +
     (skippedOwn.length > NAMED ? `, +${skippedOwn.length - NAMED} more` : '');
@@ -6869,7 +6967,7 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     const hit = only.length ? tagList(t.tags).find(x => only.includes(x)) : null;
     pick = 'unassigned' + (hit ? `, tag ${hit}` : '');
   }
-  return { task: t, why: [...(goalOf(t) ? [`on the way to the goal #${goalOf(t)}`] : []), pick, ...urgencyReasons(t, today, today3)].join(' · ') + keptBack,
+  return { task: t, prepared: !!isPrep(t), why: [...(goalOf(t) ? [`on the way to the goal #${goalOf(t)}`] : []), pick, ...(isPrep(t) ? ['prepared'] : []), ...urgencyReasons(t, today, today3)].join(' · ') + keptBack,
     runnerUp: take[1] ? { id: take[1].id, text: (take[1].text || '').slice(0, 80) } : null, ...base };
 }
 
@@ -6878,8 +6976,11 @@ export function runNext(a = {}) {
   const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   if (a.for != null && a.for !== '') {
     if (a.assignee) throw new Error('for and assignee ask different questions: for <role> already takes the role\'s own tasks first');
-    const { list, blocked } = eligibleOpen(loadTasks().tasks, { project: a.project });
-    const r = pickForRole({ ready: list, claims: activeClaims(loadClaims().claims), owners: ownerRoles(),
+    const db = loadTasks();
+    const { list, blocked } = eligibleOpen(db.tasks, { project: a.project });
+    const lim = prepLimits();
+    const prepared = new Set(list.filter(t => t.prep && prepState(t, taskRetros(db, t.id), lim).state === 'fresh').map(t => String(t.id)));
+    const r = pickForRole({ ready: list, prepared, claims: activeClaims(loadClaims().claims), owners: ownerRoles(),
       role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, stood: stoodDownTasks(String(a.for), loadTasks().tasks), today, today3, goalOf: onGoal(goalsOf(loadTasks().tasks)) });
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length };

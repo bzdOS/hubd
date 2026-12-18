@@ -5,6 +5,16 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A task is made ready before a plain executor takes it.** A task had a memory (lessons, a dossier)
+  and no step where a strong role turned it into work a weak one can do: on one hub not one of 278
+  open tasks carried a check, the median task was two to four thousand characters of prose, and a
+  seventh of the workers' turns ended on the dispatch itself. `hub task prep <id>` (`hub_task_prep`),
+  the head's or a fleet role's, writes the prep on the task: up to seven steps, the files, one
+  check command, the traps. It reaches the worker with the task (`hub task get`, the dossier at
+  claim, `hub now --for`), and prepared work is handed out first among equally urgent tasks.
+  `hub prep [project]` (`hub_prep`) lists what to go over, worst first: a prep a later turn sent back
+  (it ended on permissions, a path, an unclear order), a task that outgrew its prep, a prep whose
+  text changed, then the unprepared; `--stats` counts turns on prepared and unprepared tasks apart.
 - **An order can wait for a time.** A worker was told to do nothing before a given hour. The queue
   had no place for that, so the order stayed unacked, was handed out again after every turn, and
   thirteen turns in an hour ended in "not yet", each of them waking the sender. `hub queue send

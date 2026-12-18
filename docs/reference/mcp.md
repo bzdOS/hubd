@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 47 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 49 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -19,7 +19,7 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 | Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_card_link](#hub_card_link) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
 | Reports and laws | [hub_report](#hub_report) · [hub_reflect](#hub_reflect) · [hub_law](#hub_law) |
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
-| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
+| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
 | Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
@@ -272,6 +272,30 @@ ONE task by id, plus what it is blocked by and what it blocks, `holding` (each o
 | --- | --- | --- | --- |
 | `id` | integer or string | yes | bare number or a node-scoped id like "pine-3" |
 | `full` | boolean |  | return everything, uncapped. By default long lists are trimmed (and, where the description says so, long texts cut) to fit an agent context, and what was left out is reported in `truncated`. |
+
+### hub_task_prep
+
+Make a task ready for a plain executor: you (the project's head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task's text: editing the text makes it stale. Writing it again replaces it. hub_prep lists what needs one.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer or string | yes |  |
+| `steps` | string[] | yes | 1 to 7 steps in the order they are done, each one action a worker does and can show done, at most 300 characters |
+| `files` | string[] |  | the files or directories the steps change, from the repository root (lib/src/a.dart); at most 12 |
+| `check` | string | yes | one shell line, run in the repository, that exits 0 only when the work is done. A command that cannot fail (true, echo) or whose last stage hides a failure (\| tail) is refused. It does not close the task: accept (hub_task_update) does that. |
+| `traps` | string[] |  | what a worker would walk into: what was tried and failed, what must not be touched; at most 6 |
+| `by` | string | yes |  |
+
+### hub_prep
+
+For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep; none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `project` | string |  |  |
+| `limit` | integer |  | rows to return, 10 by default |
+| `full` | boolean |  | return everything, uncapped. By default long lists are trimmed (and, where the description says so, long texts cut) to fit an agent context, and what was left out is reported in `truncated`. |
+| `stats` | boolean |  |  |
 
 ### hub_attempt
 

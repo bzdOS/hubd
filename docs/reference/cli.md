@@ -27,8 +27,9 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
+| [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
 | [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused; union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
 | [`cards`](#cards) | move the overflow of over-long card sections into projects/history/ (dry run without --apply); merge two cards for the same project (dry run without --apply); fold a section a card holds twice (same heading, or two locales) into the live one |
@@ -181,12 +182,17 @@ Also: `hub where`
   a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense &lt;head> events says who is waited for
 - `hub task done <id> --why "<ground>" [--force] --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
+- `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
 ## sweep
 
 - `hub sweep [--force] [--dry] [--json]` — run the open tasks' accept commands here; exit 0 closes the task
+
+## prep
+
+- `hub prep [project] [--stats] [--all] [--limit N] [--json]` — what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought
 
 ## attempt
 
@@ -388,7 +394,7 @@ The commands each flag appears with, in their usage lines.
 | `--addr` | [resource](#resource) |
 | `--agent` | [setup](#setup), [log](#log), [report](#report), [claim](#claim), [release](#release), [usage](#usage) |
 | `--alive` | [presence](#presence) |
-| `--all` | [board](#board) |
+| `--all` | [prep](#prep), [board](#board) |
 | `--append` | [rules](#rules) |
 | `--append-line` | [card](#card) |
 | `--apply` | [task](#task), [cards](#cards), [absorb](#absorb), [audit](#audit), [gc](#gc), [queue](#queue) |
@@ -399,7 +405,7 @@ The commands each flag appears with, in their usage lines.
 | `--builds-on` | [attempt](#attempt) |
 | `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
-| `--check` | [setup](#setup), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
+| `--check` | [setup](#setup), [task](#task), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--claude` | [sessions](#sessions) |
 | `--clear` | [goal](#goal) |
 | `--commitment` | [attempt](#attempt) |
@@ -412,6 +418,7 @@ The commands each flag appears with, in their usage lines.
 | `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
 | `--exclusive` | [claim](#claim) |
 | `--exec` | [watch](#watch) |
+| `--file` | [task](#task) |
 | `--follow` | [watch](#watch) |
 | `--for` | [now](#now) |
 | `--force` | [task](#task), [sweep](#sweep), [key](#key) |
@@ -426,7 +433,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `-k` | [report](#report) |
 | `--keep` | [role](#role) |
 | `--kind` | [log](#log) |
@@ -434,7 +441,7 @@ The commands each flag appears with, in their usage lines.
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
 | `--level` | [reflect](#reflect) |
-| `--limit` | [recall](#recall), [board](#board) |
+| `--limit` | [recall](#recall), [prep](#prep), [board](#board) |
 | `--link` | [resource](#resource) |
 | `-m` | [card](#card), [resource](#resource), [sync](#sync) |
 | `--min` | [queue](#queue) |
@@ -481,7 +488,9 @@ The commands each flag appears with, in their usage lines.
 | `--skip-tags` | [now](#now) |
 | `--src` | [section](#section) |
 | `--stale-days` | [recall](#recall) |
+| `--stats` | [prep](#prep) |
 | `--status` | [task](#task), [resource](#resource), [heartbeat](#heartbeat) |
+| `--step` | [task](#task) |
 | `-t` | [claim](#claim) |
 | `--tag` | [task](#task) |
 | `--task` | [claim](#claim), [release](#release), [heartbeat](#heartbeat), [usage](#usage), [stats](#stats), [queue](#queue) |
@@ -491,6 +500,7 @@ The commands each flag appears with, in their usage lines.
 | `--to` | [log](#log), [report](#report) |
 | `--tokens-in` | [usage](#usage) |
 | `--tokens-out` | [usage](#usage) |
+| `--trap` | [task](#task) |
 | `--tried` | [attempt](#attempt) |
 | `--trunk` | [self-update](#self-update) |
 | `--ttl` | [heartbeat](#heartbeat) |

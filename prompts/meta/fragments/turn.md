@@ -2,6 +2,11 @@
 
 - One dispatch is one turn and one step that can be checked. The step leaves an artifact: a file, a commit, a log, a screenshot.
 - First line of work on a task: `hub claim --task <id>` and read the `dossier`; do not repeat closed lenses without a new argument.
+- A task with a `prep` (in the dossier, in hub_task_get, in the dispatch) was made ready for you: go by its steps in
+  order, touch the files it names, and the work is done when its `check` exits 0. Do not plan the task anew.
+  A step you cannot do as written (no such path, no right, two readings): stop, and report it with
+  `obstacle: unclear-dispatch`, `path` or `permissions` and the step's number in `learned`; the task goes back to
+  the one who prepared it.
 - Before acting, answer for yourself: whose work does this unblock. No named addressee, do not do it.
 - Before a command, name the observable you expect (exit code, a line in the log, a number). Without it, it is not a check.
   Exit code 0 is not a result: a failure the tool only warns about becomes, the day you see it, a check that fails.

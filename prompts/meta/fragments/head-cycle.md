@@ -15,6 +15,14 @@ The sensor wakes you with an event. Close every event within the same turn.
 <!-- wish: the mechanical check is the first dispatch and is rerun after every step; no check -->
 <!-- wish: a full pass waits until the names and terms are fixed; no check -->
 <!-- wish: verification gets no less time than production; no check -->
+   Before a worker takes a task, make it ready for a weaker model than you: `hub prep {{project}}` (hub_prep)
+   lists the tasks a worker can start that need it, worst first. Each turn take the top ones: read the task and
+   what its turns hit (hub_task_get `{id, dossier: true}`), read the code it touches, and write the prep with
+   hub_task_prep (`hub task prep <id> --step … --check … --file … --trap …`): the steps in order, one action
+   each; the files; ONE command that exits 0 only when the work is done; the traps already hit. A row marked
+   `big`, or a task that needs more than seven steps, you cut into parts (hub_task_add, the parts in its
+   `depends_on`) and prepare the parts. A row marked `returned` shows what a worker hit on your prep: fix that
+   in the prep. A dispatch on a prepared task is its id; do not retell the task in the dispatch.
 3. A blocker that looks like infrastructure: check it yourself with a command. Escalate upward briefly: the measurement, the options, your choice.
 4. Acceptance by the artifact: `git show`/`git diff` against `{{base_ref}}`. The verdict: `{{verdict_cmd}}`.
    Accepted with a defect: in the same turn, a task for the defect and a dispatch.

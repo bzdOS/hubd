@@ -8,7 +8,7 @@ import readline from 'node:readline';
 import path from 'node:path';
 import {
   VERSION, tenantKey, runSync, runCardSet, runReport, runStatus, runGet, runSearch, runSectionAdd, runTaskAdd,
-  runTaskList, runTaskUpdate, runTaskGet, runTaskReview, runCardLink, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
+  runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runTaskReview, runCardLink, runAttemptAdd, ATTEMPT_OUTCOMES, REVIEW_CHECKS, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
   setHubBase, ensureHubDirs, HUB, runResourceSet, runResourceList, runResourceGet, runGraph, ensureProtocol, harvestPrompt,
   runOnboarding, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
   envChecks, ackEnvNotices, capOutput, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
@@ -145,6 +145,26 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' },
     }, required: ['id'] } },
+
+  { name: 'hub_task_prep',
+    description: 'Make a task ready for a plain executor: you (the project\'s head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task\'s text: editing the text makes it stale. Writing it again replaces it. hub_prep lists what needs one.',
+    inputSchema: { type: 'object', properties: {
+      id: { type: ['integer', 'string'] },
+      steps: { type: 'array', items: { type: 'string' }, description: '1 to 7 steps in the order they are done, each one action a worker does and can show done, at most 300 characters' },
+      files: { type: 'array', items: { type: 'string' }, description: 'the files or directories the steps change, from the repository root (lib/src/a.dart); at most 12' },
+      check: { type: 'string', description: 'one shell line, run in the repository, that exits 0 only when the work is done. A command that cannot fail (true, echo) or whose last stage hides a failure (| tail) is refused. It does not close the task: accept (hub_task_update) does that.' },
+      traps: { type: 'array', items: { type: 'string' }, description: 'what a worker would walk into: what was tried and failed, what must not be touched; at most 6' },
+      by: { type: 'string' },
+    }, required: ['id', 'steps', 'check', 'by'] } },
+
+  { name: 'hub_prep',
+    description: 'For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep; none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.',
+    inputSchema: { type: 'object', properties: {
+      project: { type: 'string' },
+      limit: { type: 'integer', description: 'rows to return, 10 by default' },
+      full: { type: 'boolean', description: 'every row' },
+      stats: { type: 'boolean' },
+    } } },
 
   { name: 'hub_attempt',
     description: 'Record what you tried on a task, whatever came of it, so the next agent on it does not walk into the same wall. A dead end with the reason is as useful as a result. outcome: dead (the lens is closed: say why, from the real output) | lead (promising, out of budget: say the next step) | partial / claim (a result: give it as the program printed it, and artifacts to check it by) | review (your check of someone else\'s partial or claim: of, check, verdict). A claim stands verified once three different reviewers, none of them its author, passed it on reproduce, novelty and criterion; one fail disputes it. Append-only: an attempt is never edited or deleted, so record the true result, never a hope. Read hub_task_get first.',
@@ -498,6 +518,7 @@ const OUTPUT_PLANS = {
   hub_task_list:  [['tasks', VIEW.tasks, { textMax: VIEW.taskText, drop: ['_origin'], dropEmpty: true }]],
   // The standing digest summarises every attempt; the attempts themselves are the newest ones.
   hub_task_get:   [['attempts', 20, { keep: 'tail' }]],
+  hub_prep:       [['rows', 40]],
   ...(SMALL ? { hub_context: [['openTasks', VIEW.contextTasks, { textMax: VIEW.taskText, drop: ['_origin'], dropEmpty: true }]] } : {}),
   hub_trajectory: [['layers', 30], ['blocked', 60], ['ready', 60]],
   hub_graph:      [['edges', 200], ['dangling', 50]],
@@ -547,7 +568,7 @@ const DISPATCH = {
   },
   hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_review: runTaskReview, hub_card_link: runCardLink,
   // cost: only once the hub holds sessions; a ledger it cannot read never costs the task itself
-  hub_attempt: runAttemptAdd,
+  hub_attempt: runAttemptAdd, hub_task_prep: runTaskPrep, hub_prep: runPrep,
   hub_task_get: (a) => {
     const r = runTaskGet(a);
     let cost = null; try { cost = taskCost(r.task.id); } catch {}

@@ -11,7 +11,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   HUB, PROJ, JOURNAL_NODE, VERSION, now, parseTs, slugify, sh, cardPath, digestOf, requireAuthor, runSync,
-  runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runAttemptAdd, ATTEMPT_OUTCOMES,
+  runCardSet, runReport, runReflect, runGoal, runPromote, runLaw, runLawRetire, lawsLimit, projectLaws, runStatus, runSectionAdd, runTaskAdd, runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runAttemptAdd, ATTEMPT_OUTCOMES,
   runTaskRetag, TASK_CATS, runTaskReview, runCardLink, runClaim, runClaimCheck, runRelease, runInbox, runTrajectory,
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
@@ -27,6 +27,7 @@ import { runSessionsIngest } from './lib/sessions.mjs';
 import { runStats, runPricePull, runPriceMap, runPriceList, taskCost } from './lib/stats.mjs';
 import { runCardsCompact, runCardsMergeSections, runCardsMerge } from './lib/cards.mjs';
 import { runRecall } from './lib/recall.mjs';
+import { renderPrep } from './lib/prep.mjs';
 import { WINDOW_DAYS, journalStamp, watchExec, watchPass } from './lib/watch.mjs';
 import { runAbsorb } from './lib/absorb.mjs';
 import { writeDemo, demoTarget } from './lib/demo.mjs';
@@ -858,6 +859,7 @@ command('task', () => {
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
     if ((t.resources || []).length) console.log('resources: ' + t.resources.map(x => '⛬' + x).join(' '));
     if (r.review) printReview(r.review);
+    if (t.prep) for (const l of renderPrep(t.prep, r.prep && r.prep.state)) console.log(l);
     if (t.note) console.log('note: ' + t.note);
     console.log(`created ${t.created || '?'} by ${t.by || '?'}${t.done ? ' · closed ' + t.done : ''}`);
     if (t.done && t.why) console.log(`why closed: ${t.why}`);
@@ -872,6 +874,22 @@ command('task', () => {
     let c = null; try { c = taskCost(t.id); } catch {}
     if (c) console.log(`cost: ${costLine(c)}` + (c.outcome ? ` · ${c.outcome}ed` : '') + '  (hub stats --task ' + t.id + ' for the attempts)');
     if (r.standing) printThread(r);
+  } else if (sub === 'prep') {
+    /* The prep of one task, as hub_task_prep writes it. --step, --file and --trap repeat, one value
+     * each and taken whole: a step is a sentence, and splitting it at its commas (as the list flags
+     * do) would make three steps of one. */
+    const PU = 'Usage: hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… [--by <role>] [--json]';
+    let pos; try { pos = positionals(2, { values: ['--step', '--file', '--check', '--trap', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + PU); }
+    if (!pos[0]) die(PU);
+    const each = (name) => { const out = []; for (let i = 2; i < args.length; i++) if (args[i] === name && typeof args[i + 1] === 'string') { knownFlags.add(name); out.push(args[++i]); } return out; };
+    const check = getFlag('--check');
+    let r;
+    try { r = runTaskPrep({ id: pos[0], steps: each('--step'), files: each('--file'), traps: each('--trap'), check: typeof check === 'string' ? check : '', by: getFlag('--by') || process.env.HUBD_AGENT || null }); }
+    catch (e) { die(e.message + '\n' + PU); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    console.log(`prepared #${r.id} [${r.project}]` + (r.was !== 'none' ? ` (was ${r.was})` : ''));
+    for (const l of renderPrep(r.prep)) console.log(l);
+    if (r.hint) console.log(r.hint);
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
@@ -1618,6 +1636,7 @@ command(['now', 'whatnext'], () => {
   const t = r.task;
   console.log(`#${t.id} [${t.project}]${t.deadline ? ' \u23f0' + t.deadline : ''}${t.assignee ? ' @' + t.assignee : ''}`);
   console.log(t.text);
+  if (t.prep) { console.log(''); for (const l of renderPrep(t.prep, r.prepared === false ? 'not fresh' : 'fresh')) console.log(l); }
   console.log(`\nwhy: ${r.why}`);
   if (role) {
     const k = r.skipped, passed = [[k.assigned, 'assigned to others'], [k.claimed, 'claimed by others'], [k.tags, 'off the tags'], [k.owner, "the owner's"], [k.stood, 'it reported blocked, no news since']]
@@ -1625,6 +1644,30 @@ command(['now', 'whatnext'], () => {
     console.log(`(${r.eligible} of ${r.ready} ready for ${role}, ${r.blockedCount} blocked` + (passed.length ? `; passed over: ${passed.join(', ')}` : '') +
       (r.runnerUp ? `; next after it: #${r.runnerUp.id}` : '') + ')');
   } else console.log(`(${r.eligible} ready, ${r.blockedCount} blocked` + (r.runnerUp ? `; next after it: #${r.runnerUp.id}` : '') + ')');
+  done(0);
+});
+
+/* hub prep [project] — what a strong role should go over before workers take it (hub_prep). */
+command('prep', () => {
+  const PU = 'Usage: hub prep [project] [--stats] [--all] [--limit N] [--json]';
+  declareFlags('--stats', '--limit');
+  let pos; try { pos = positionals(1, { values: ['--limit', '-p', '--project'], booleans: ['--stats', '--all', '--json'] }); } catch (e) { die(e.message + '\n' + PU); }
+  const lim = getFlag('--limit');
+  let r;
+  try { r = runPrep({ project: pos[0] || getFlag('-p') || undefined, stats: args.includes('--stats'), full: args.includes('--all'), ...(typeof lim === 'string' ? { limit: lim } : {}) }); }
+  catch (e) { die(e.message); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r, null, 2)); done(0); }
+  const c = r.counts;
+  console.log(`${r.project || 'all projects'}: ${r.startable} task(s) a worker can start — ${c.fresh} prepared, ${c.returned} returned, ${c.big} outgrown, ${c.stale} stale, ${c.none} not prepared`);
+  for (const x of r.rows) {
+    console.log(`  #${x.id} ${x.state.toUpperCase()}${x.assignee ? ' @' + x.assignee : ''} · ${x.reason}`);
+    console.log(`      ${x.text}`);
+    for (const f of (x.facts || [])) console.log(`      ${f.ts} ${f.by} [${f.class}] ${f.learned}`);
+  }
+  if (r.total > r.rows.length) console.log(`  … ${r.total - r.rows.length} more (--all)`);
+  if (r.effect) for (const [k, b] of Object.entries(r.effect))
+    console.log(`${k}: ${b.turns} turn(s) on ${b.tasks} task(s) in ${r.windowDays} days` + (b.turns ? ` — done ${b.doneShare}%, ended on the dispatch ${b.returnShare}%` : ''));
+  if (r.rows.length) console.log(r.how);
   done(0);
 });
 
@@ -2685,6 +2728,8 @@ const HELP = [
   ['sweep [--force] [--dry] [--json]', "run the open tasks' accept commands here; exit 0 closes the task"],
   ['task done <id> --why "<ground>" [--force] --by <you>', 'close a task on a ground: what was checked, what it showed'],
   ['task list [-p proj] [--status open|done|all] [--json]', 'tasks'],
+  ['task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>', 'make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head\'s or a fleet role\'s to write'],
+  ['prep [project] [--stats] [--all] [--limit N] [--json]', 'what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought'],
   ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts'],
   ['attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]', 'record what you tried on a task and what came of it'],
   ['task retag [--apply --by <you>]', 'move categories off the fixed list into tags (dry run without --apply)'],
@@ -2787,6 +2832,7 @@ function readOnlyRun() {
     case 'gc': case 'audit': case 'cards': case 'absorb': return dry;
     case 'usage': return sub !== 'add';
     case 'stats': return true;
+    case 'prep': return true;
     case 'price': return sub === 'list' || (sub === 'pull' && args.includes('--dry'));
     case 'sessions': return args.includes('--dry');
     case 'rules': return !args.includes('--append');
