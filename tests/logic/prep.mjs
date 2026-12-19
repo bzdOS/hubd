@@ -82,6 +82,8 @@ const epic = add('Everything about exports', { tags: ['epic'] });
 ok(/is its head's to rule on \(app-head\)/.test(err(() => core.runTaskPrep({ id: t2.id, ...good, by: 'app-dev' }))), 'hub: a worker writing a prep is refused, with the head named');
 ok(/cannot fail/.test(err(() => core.runTaskPrep({ id: t2.id, ...good, check: 'echo ok', by: 'app-head' }))), 'hub: a check that cannot fail is refused');
 ok(/exits 0 whatever came before/.test(err(() => core.runTaskPrep({ id: t2.id, ...good, check: 'dart test | tail -5', by: 'app-head' }))), 'hub: a check whose last stage hides the failure is refused');
+ok(/pipefail is bash, and the check runs with sh -c/.test(err(() => core.runTaskPrep({ id: t2.id, ...good, check: 'set -o pipefail; dart test | grep -q passed', by: 'app-head' }))), 'hub: a check that needs bash is refused, since sh runs it');
+ok(core.acceptBashOnly("bash -c 'set -o pipefail; make t | grep -q ok'") === null && core.acceptBashOnly('[[ -s out.md ]] && grep -q DONE out.md') === '[[ ]]' && core.acceptBashOnly('test -s out.md && grep -q "[[x]]" out.md') === null, 'hub: bash called by the check itself passes, [[ ]] as a command does not, [[ inside a pattern does');
 ok(core.runTaskGet({ id: t2.id }).task.prep === undefined, 'hub: a refused prep leaves the task as it was');
 
 let q = core.runPrep({ project: 'app' });

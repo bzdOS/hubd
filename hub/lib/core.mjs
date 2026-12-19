@@ -5130,6 +5130,8 @@ function checkAccept(cmd, project, by) {
   if (TRIVIAL_ACCEPT.test(c)) throw new Error(`accept: "${c}" cannot fail, so it accepts nothing; name the check that shows the task is done`);
   const tail = acceptMuteTail(c);
   if (tail) throw new Error(`accept: ${acceptMuteWhy(tail)}`);
+  const bashOnly = acceptBashOnly(c);
+  if (bashOnly) throw new Error(`accept: ${acceptBashOnlyWhy(bashOnly)}`);
   lawRuler(project, by, 'the accept command of a task');
   return c;
 }
@@ -5171,6 +5173,19 @@ export function acceptMuteTail(cmd) {
   const name = (words[0] || '').replace(/^.*\//, '');
   return MUTE_FILTERS.has(name) ? name : null;
 }
+/* A check runs with `sh -c`, and sh is dash on one node and FreeBSD sh on another: `set -o pipefail`
+ * stops dash with "Illegal option" (rc 2) and `[[ ]]` is not a command there, so a check written
+ * for bash fails on work that is done. Refused when written, unless the check itself calls bash.
+ * Returns the construct's name, or null. */
+export function acceptBashOnly(cmd) {
+  const c = String(cmd || '');
+  if (/(^|[\s;&|(])bash\s+(-[a-z]+\s+)*-c\b/.test(c)) return null;
+  if (/\bpipefail\b/.test(c)) return 'pipefail';
+  if (/(^|[\s;&|(])\[\[\s/.test(c)) return '[[ ]]';
+  return null;
+}
+export const acceptBashOnlyWhy = (what) => `${what} is bash, and the check runs with sh -c (dash on some nodes), where it fails whatever the work; ` +
+  "write it for sh, or call bash yourself: bash -c '<command>'";
 export const acceptMuteWhy = (tail) => `its last stage, ${tail}, exits 0 whatever came before it, so the command passes even when the check failed; ` +
   'the exit code is the last command\'s: end it with a check that can fail, as `grep -q <pattern>` or `test -n "$(<command> | head -1)"`';
 
@@ -5877,6 +5892,8 @@ export function runTaskPrep(a = {}) {
     if (TRIVIAL_ACCEPT.test(shape.check)) throw new Error(`prep: check "${shape.check}" cannot fail, so it shows nothing; name the command that fails while the work is not done`);
     const tail = acceptMuteTail(shape.check);
     if (tail) throw new Error(`prep: check: ${acceptMuteWhy(tail)}`);
+    const bashOnly = acceptBashOnly(shape.check);
+    if (bashOnly) throw new Error(`prep: check: ${acceptBashOnlyWhy(bashOnly)}`);
     const before = prepState(t, taskRetros(db, t.id), lim);
     const prep = { ...shape, by: author, ts: now(), mark: textMark(t.text), ...(t.prep ? { n: (t.prep.n || 1) + 1 } : { n: 1 }) };
     const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
@@ -5980,6 +5997,8 @@ export function runHoldSet(a = {}) {
       if (TRIVIAL_ACCEPT.test(shape.check)) throw new Error(`hold: check "${shape.check}" cannot fail, so it shows nothing; name the command that fails when the statement stops being true`);
       const tail = acceptMuteTail(shape.check);
       if (tail) throw new Error(`hold: check: ${acceptMuteWhy(tail)}`);
+      const bashOnly = acceptBashOnly(shape.check);
+      if (bashOnly) throw new Error(`hold: check: ${acceptBashOnlyWhy(bashOnly)}`);
     }
     let rec;
     if (prev) {
