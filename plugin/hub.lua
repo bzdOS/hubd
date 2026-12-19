@@ -1,6 +1,8 @@
 -- plugins/hub/hub.lua — read-only view over the node's hub state.
 -- The host binds the hub_* natives to this node's hub directory at load time;
--- this module only aggregates them. No storage of its own, no writes.
+-- this module only aggregates them. No storage of its own and no writes to the
+-- hub: role answers and ✅/❌ reactions leave only through the host's hub_send
+-- outbox as typed {kind, card, value} payloads, drained by the hub tick.
 -- Widget names come exclusively from the vocabulary served by
 -- hub_widgets_vocab(): a part whose role the vocabulary lacks, or whose data
 -- source this read surface does not have, is served as HubFallback instead.
@@ -332,4 +334,83 @@ function hub_widget_view(room_id)
         data = { view = "HubWhole", by_role = by_role },
         widgets = widgets,
     }
+end
+
+-- hub_plugin_answer:start
+--   purpose: Turn one role-chat answer into a typed host outbox write:
+--            hub_send(room_id, {kind="answer", card=<card id>, value=yes|no}).
+--            The hub state stays read-only here; only the outbox is touched.
+--   input:   room_id (string), card (string, non-empty), value yes|no or ✅/❌.
+--   output:  true when the write was queued, false on a bad argument.
+--   sideEffects: appends one typed write to the host outbox via hub_send.
+-- hub_plugin_answer:end
+function hub_plugin_answer(room_id, card, value)
+    if type(room_id) ~= "string" or type(card) ~= "string" or card == "" then
+        return false
+    end
+    if value == "✅" then
+        value = "yes"
+    elseif value == "❌" then
+        value = "no"
+    end
+    if value ~= "yes" and value ~= "no" then
+        return false
+    end
+    hub_send(room_id, { kind = "answer", card = card, value = value })
+    return true
+end
+
+-- hub_plugin_reaction:start
+--   purpose: Turn one ✅/❌ reaction on a card into a typed host outbox write:
+--            hub_send(room_id, {kind="reaction", card=<card id>, value=yes|no}).
+--            Any other emoji is ignored; the hub state stays read-only.
+--   input:   room_id (string), card (string, non-empty), key reaction emoji.
+--   output:  true when the write was queued, false on a bad/unknown input.
+--   sideEffects: appends one typed write to the host outbox via hub_send.
+-- hub_plugin_reaction:end
+function hub_plugin_reaction(room_id, card, key)
+    if type(room_id) ~= "string" or type(card) ~= "string" or card == "" then
+        return false
+    end
+    local value
+    if key == "✅" then
+        value = "yes"
+    elseif key == "❌" then
+        value = "no"
+    else
+        return false
+    end
+    hub_send(room_id, { kind = "reaction", card = card, value = value })
+    return true
+end
+
+-- on_message:start
+--   purpose: Chat hook for a role answer in a project room. Recognised body:
+--            `answer <card> yes|no|✅|❌` (the verb is case-insensitive).
+--            Other chat bodies are left to the rest of the host (false).
+--   input:   user id, room id, message body.
+--   output:  true when an answer write was queued, false otherwise.
+--   sideEffects: queues one typed answer write via hub_plugin_answer/hub_send.
+-- on_message:end
+function on_message(user_id, room_id, body)
+    if type(body) ~= "string" then
+        return false
+    end
+    local verb, card, value = body:match("^%s*(%a+)%s+(%S+)%s+(%S+)%s*$")
+    if verb == nil or string.lower(verb) ~= "answer" then
+        return false
+    end
+    return hub_plugin_answer(room_id, card, value)
+end
+
+-- on_reaction:start
+--   purpose: Reaction hook for a role's ✅/❌ on a card/task id: maps the
+--            emoji to yes/no and queues a typed reaction write. Other emoji
+--            are ignored (false).
+--   input:   user id, room id, card/task id, reaction key emoji.
+--   output:  true when a reaction write was queued, false otherwise.
+--   sideEffects: queues one typed reaction write via hub_plugin_reaction/hub_send.
+-- on_reaction:end
+function on_reaction(user_id, room_id, card, key)
+    return hub_plugin_reaction(room_id, card, key)
 end
