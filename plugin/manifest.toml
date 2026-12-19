@@ -1,6 +1,9 @@
 # Plugin manifest for the hub data package (schema: crates/runtime/src/manifest.rs,
 # ADR docs/adr-seam.md 2.2). Read-only slice: the Lua entry reads the node's hub
 # state through the host-provided hub_* surface; it owns no storage and writes nothing.
+# The room-projection policy ships beside this manifest in hub-rooms/ (Rust, the
+# single implementation): the runtime host installs it through
+# hub_contract::HubProjection and supplies the effects through RoomSink.
 
 # manifest:start
 #   purpose: Declare the "hub" plugin: identity, room grant, data event types,
