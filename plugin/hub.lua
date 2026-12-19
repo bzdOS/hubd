@@ -178,6 +178,28 @@ local function journal_data(tail)
     return { lines = #tail, entries = tail }
 end
 
+-- digest_data:start
+--   purpose: Morning/whatsnew part of the view: journal rows from the read
+--            tail plus a per-kind count sparkline, so both digest roles can
+--            render through the vocabulary's row and metric widgets. Shapes
+--            read data only — no hub logic lives in the widgets.
+--   input:   journal tail from hub_journal_tail(room_id)
+--   output:  table { rows = {line...}, metrics = {{label, values}...} }
+--   sideEffects: none (reads the tail value only; writes nothing)
+-- digest_data:end
+local function digest_data(tail)
+    local counts = {}
+    for _, line in ipairs(tail) do
+        local kind = (type(line) == "table" and line.kind) or "note"
+        counts[kind] = (counts[kind] or 0) + 1
+    end
+    local metrics = {}
+    for kind, n in pairs(counts) do
+        metrics[#metrics + 1] = { label = kind, values = { n } }
+    end
+    return { rows = tail, metrics = metrics }
+end
+
 -- attempts_data:start
 --   purpose: Attempts part of the view: task events and journal lines that
 --            carry an attempt (kind/ev "attempt"), in read order.
@@ -280,7 +302,8 @@ end
 --            degrades the whole view to one HubFallback widget.
 --   input:   room_id (string) — project room "!hub-<slug>:hubd".
 --   output:  table { data = { view: "HubWhole", by_role: { role = type } },
---            widgets: {{type, role, data?}, ...} }.
+--            widgets: {{type, role, data?, composition}, ...} }, where
+--            composition lists every vocabulary name of that role.
 --   sideEffects: none (reads hub files through the hub_* natives only).
 -- hub_widget_view:end
 function hub_widget_view(room_id)
@@ -306,6 +329,8 @@ function hub_widget_view(room_id)
         laws = { laws = laws },
         journal = journal_data(tail),
         attempts = attempts_data(events, tail),
+        morning = digest_data(tail),
+        whatsnew = digest_data(tail),
         -- thread_card:start
         --   purpose: Card (task root plus its answers, each with the agent
         --            signature) for the thread role; the widget name comes
@@ -320,7 +345,10 @@ function hub_widget_view(room_id)
     for _, role in ipairs(VIEW_ROLES) do
         local name = first_widget(vocab, role)
         local part = data[role]
-        local w = { role = role }
+        local w = { role = role, composition = {} }
+        for _, n in ipairs(vocab.by_role[role] or {}) do
+            w.composition[#w.composition + 1] = n
+        end
         if name ~= nil and part ~= nil then
             w.type = name
             w.data = part
