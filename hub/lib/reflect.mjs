@@ -105,8 +105,10 @@ export function checkReflect(r) {
   oneOf('result', out.result || null, RESULTS);
   oneOf('obstacle', out.obstacle || null, OBSTACLES);
   if (out.obstacle === 'none' && out.obstacle_fact) throw new Error('reflect: obstacle "none" takes no obstacle_fact');
-  if (out.obstacle !== 'none' && !out.obstacle_fact)
-    throw new Error(`reflect: obstacle "${out.obstacle}" needs obstacle_fact: the fact with a number or a quote, or "not measured"`);
+  // An obstacle named without its fact is recorded as "not measured", the literal the refusal used
+  // to ask for. Refusing cost the whole report: a weak model sent the same reflect 13 times in one
+  // turn and the turn ended with no report at all, so the obstacle itself was lost with it.
+  if (out.obstacle && out.obstacle !== 'none' && !out.obstacle_fact) out.obstacle_fact = 'not measured';
   const shape = shapeProblems(out);
   if (shape.length) throw new Error('reflect: ' + shape[0]);
   if (!out.obstacle_fact) delete out.obstacle_fact;

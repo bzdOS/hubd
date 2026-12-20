@@ -181,15 +181,13 @@ it: a rule said three ways is still said three times.
 
 ## What hubd refuses here, and why
 
-**An obstacle without its fact.** A class says what kind of thing got in the way; the
-fact says how much, and a head weighs the one by the other.
+**An obstacle without its fact is not refused: it is recorded as "not measured".** A class
+says what kind of thing got in the way; the fact says how much, and a head weighs the one
+by the other. A report that names the class and leaves the fact out is still a report, so
+hubd keeps it and writes the fact as `not measured`, which a head reads as exactly that.
 
 ```bash
 hub report -p shop --agent worker -m "FACT: nothing shipped" --reflect '{"goal":"rotate the staging key","result":"no","obstacle":"environment","instead":"check the vault first","rule":"none"}'
-```
-
-```text
-Error: reflect: obstacle "environment" needs obstacle_fact: the fact with a number or a quote, or "not measured"
 ```
 
 A turn that found no work is not this: `result` `no` with `obstacle` `none` is accepted,

@@ -31,7 +31,7 @@ const GOOD = { goal: 'build the package', result: 'partial', obstacle: 'permissi
     ok(throws(() => R.checkReflect(rest), new RegExp(`${k} is required`)), `reflect: ${k} is required`);
   }
   ok(throws(() => R.checkReflect({ ...GOOD, obstacle: 'none' }), /"none" takes no obstacle_fact/), 'reflect: obstacle none with a fact is an error (the class none takes no fact)');
-  ok(throws(() => R.checkReflect({ ...GOOD, obstacle_fact: ' ' }), /needs obstacle_fact/), 'reflect: an obstacle other than none needs its fact');
+  ok(R.checkReflect({ ...GOOD, obstacle_fact: ' ' }).obstacle_fact === 'not measured', 'reflect: an obstacle named without its fact is kept as "not measured", the report is not refused');
   ok(throws(() => R.checkReflect({ ...GOOD, goal: 7 }), /goal is a string/), 'reflect: a value that is not a string is an error');
   ok(throws(() => R.checkReflect({ ...GOOD, decisions: [] }), /belong to a head or fleet/), 'reflect: decisions on a turn reflection are an error');
   ok(throws(() => R.checkReflect({ ...GOOD, level: 'head', decisions: [{ rule: 'x', verdict: 'maybe' }] }), /verdict "maybe" is not one of accepted \| rejected \| needs-owner/),
