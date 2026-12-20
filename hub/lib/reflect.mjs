@@ -101,7 +101,7 @@ export function checkReflect(r) {
     if (!out[k]) throw new Error(`reflect: ${k} is required${k === 'rule' ? ' ("none" when the turn taught none)' : ''}`);
   if (isExampleRule(out.rule)) throw new Error(`reflect: rule holds the example's rule ("${EXAMPLE_RULE}"), not this turn's; write what this turn taught, or "none"`);
   if (out.learned && out.learned.length > 600) throw new Error(`reflect: learned is ${out.learned.length} chars, 600 at most`);
-  if (out.result_ref && out.result_ref.length > 200) throw new Error(`reflect: result_ref is ${out.result_ref.length} chars, 200 at most`);
+  if (out.result_ref && out.result_ref.length > 200) throw new Error(`reflect: result_ref is ${out.result_ref.length} chars, 200 at most — keep the artifact path there and move the long command into the report body`);
   oneOf('result', out.result || null, RESULTS);
   oneOf('obstacle', out.obstacle || null, OBSTACLES);
   if (out.obstacle === 'none' && out.obstacle_fact) throw new Error('reflect: obstacle "none" takes no obstacle_fact');
