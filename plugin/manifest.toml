@@ -27,7 +27,7 @@ rights = ["subscribe"]
 
 [min_widget_set]
 name = "hub-widgets"
-version = "1.0.0"
+version = "1.0.1"
 
 [design]
 mxc = "mxc://hubd/hub-view-0.9.0.rfwtxt"

@@ -188,14 +188,17 @@ end
 --   sideEffects: none (reads the tail value only; writes nothing)
 -- digest_data:end
 local function digest_data(tail)
-    local counts = {}
+    local counts, order = {}, {}
     for _, line in ipairs(tail) do
         local kind = (type(line) == "table" and line.kind) or "note"
+        if counts[kind] == nil then
+            order[#order + 1] = kind
+        end
         counts[kind] = (counts[kind] or 0) + 1
     end
     local metrics = {}
-    for kind, n in pairs(counts) do
-        metrics[#metrics + 1] = { label = kind, values = { n } }
+    for _, kind in ipairs(order) do
+        metrics[#metrics + 1] = { label = kind, values = { counts[kind] } }
     end
     return { rows = tail, metrics = metrics }
 end
