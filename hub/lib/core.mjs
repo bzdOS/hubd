@@ -6030,6 +6030,8 @@ export function runHoldSet(a = {}) {
 /** Run the machine checks of a goal's holds whose folder is on this node, and write what
  *  flipped. A check whose folder is not here is left to the node that has it. Nothing is
  *  written when nothing changed, so it can run from a timer. */
+/** Exit code of a machine check that says "not measurable now": skipped, the last result stays. */
+export const HOLD_NOT_NOW = 75;
 export function runHoldsRun(a = {}) {
   if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub holds run <project>');
   const author = requireAuthor(a.by, 'by');
@@ -6042,6 +6044,10 @@ export function runHoldsRun(a = {}) {
     let isDir = false; try { isDir = fs.statSync(h.dir).isDirectory(); } catch {}
     if (!isDir) { skipped.push({ n: h.n, why: `no ${h.dir} on ${JOURNAL_NODE}` }); continue; }
     const r = spawnSync('/bin/sh', ['-c', h.check], { cwd: h.dir, timeout: timeoutS * 1000, killSignal: 'SIGKILL', stdio: 'ignore' });
+    // exit 75 (EX_TEMPFAIL): the check cannot measure now (the evidence it reads is being rewritten,
+    // e.g. a build run in progress) — no verdict, the hold keeps its last result. A failure read off
+    // half-written evidence used to flip holds red for the length of every run, then back.
+    if (r.status === HOLD_NOT_NOW) { skipped.push({ n: h.n, why: 'the check cannot measure now (exit 75), last result kept' }); continue; }
     results.push({ n: h.n, ok: r.status === 0, ...(r.error && r.error.code === 'ETIMEDOUT' ? { timedOut: true } : {}) });
   }
   if (a.dry) return { project, goal: t.id, results, skipped, flipped: [], dry: true };

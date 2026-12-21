@@ -84,6 +84,14 @@ const r3 = core.runHoldsRun({ project: 'chat', by: 'chat-dev' });
 ok(r3.flipped.length === 1 && r3.flipped[0].ok === true && core.runHolds({ project: 'chat' }).counts.green === 1, 'run: the statement became true, the hold is green');
 fs.rmSync(flag);
 ok(core.runHoldsRun({ project: 'chat', dry: true, by: 'chat-dev' }).results[0].ok === false && core.runHolds({ project: 'chat' }).counts.green === 1, 'run --dry: runs and writes nothing');
+{ // exit 75: not measurable now — skipped, the last result (green) kept, nothing written
+  core.runHoldSet({ project: 'chat', n: 1, check: 'test -f ok || exit 75', dir: D, by: 'chat-head' });
+  fs.writeFileSync(flag, ''); core.runHoldsRun({ project: 'chat', by: 'chat-dev' }); fs.rmSync(flag);
+  const g = core.runHolds({ project: 'chat' }).counts.green, s1 = size();
+  const r5 = core.runHoldsRun({ project: 'chat', by: 'chat-dev' });
+  ok(g === 1 && r5.results.length === 0 && r5.skipped.length === 1 && /exit 75/.test(r5.skipped[0].why) && r5.flipped.length === 0 && size() === s1 && core.runHolds({ project: 'chat' }).counts.green === 1,
+    'run: a check that exits 75 cannot measure now — skipped, the last result stays, nothing written');
+}
 core.runHoldSet({ project: 'chat', n: 1, check: 'test -f ok', dir: '/nonexistent-' + process.pid, by: 'chat-head' });
 const r4 = core.runHoldsRun({ project: 'chat', by: 'chat-dev' });
 ok(r4.results.length === 0 && r4.skipped.length === 1 && core.runHolds({ project: 'chat' }).counts.unrun === 1, 'run: a folder that is not on this node is skipped; a changed check loses its old result');

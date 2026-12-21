@@ -13,6 +13,7 @@
  *     so a retelling never passes for a decision;
  *   - exactly one way it is checked, and no hold is written without one:
  *       machine  a command that exits 0 while the statement is true (`check`, run in `dir`)
+ *                (exit 75: it cannot measure now, the last result stays — e.g. evidence mid-rewrite)
  *       human    who looks, and when (`human`)
  *       none     nobody checks it, and why (`unchecked`): a risk taken knowingly, on the list
  * The third kind is the point. A property nobody checks used to show itself as a breakage; here

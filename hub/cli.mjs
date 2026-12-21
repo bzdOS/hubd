@@ -1668,7 +1668,7 @@ command('holds', () => {
   if (verb === 'run' && args.includes('--all')) {
     let all; try { all = runHoldsRunAll({ timeout: getFlag('--timeout'), dry: args.includes('--dry'), by: getFlag('--by') || process.env.HUBD_AGENT || null }); } catch (e) { die(e.message); }
     if (args.includes('--json')) console.log(JSON.stringify(all));
-    else for (const r of all.projects) console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.flipped.length} changed, ${r.skipped.length} left to another node`);
+    else for (const r of all.projects) console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.flipped.length} changed, ${r.skipped.length} skipped (another node, or not measurable now)`);
     done(0);
   }
   const project = pos[0] || getFlag('-p');
@@ -1692,7 +1692,7 @@ command('holds', () => {
       if (json) { console.log(JSON.stringify(r)); done(r.results.some(x => !x.ok) ? 1 : 0); }
       for (const x of r.results) console.log(`  ${x.n}. ${x.ok ? 'ok' : x.timedOut ? 'FAILED (timed out)' : 'FAILED'}` + (r.flipped.some(f => f.n === x.n) ? '  (changed, written)' : ''));
       for (const x of r.skipped) console.log(`  ${x.n}. skipped: ${x.why}`);
-      console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.skipped.length} left to another node`);
+      console.log(`${r.project}: ${r.results.length} check(s) run, ${r.results.filter(x => !x.ok).length} failed, ${r.skipped.length} skipped (another node, or not measurable now)`);
       done(r.results.some(x => !x.ok) ? 1 : 0);
     }
     const by = authorOrDie('--by');
