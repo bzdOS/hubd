@@ -119,6 +119,8 @@ const HL = mktmp();
 {
   const fl = run('report --message x', { HUBD_DIR: HL, HUBD_AGENT: 'dev-t' });
   ok(fl.code === 1 && /unknown flag: --message/.test(fl.out), 'cli: a flag no command reads is an error, not silently dropped (use -m)');
+  const hv = run('holds add zz --text x --human --by dev-t', { HUBD_DIR: HL, HUBD_AGENT: 'dev-t' });
+  ok(hv.code === 1 && /flag --human needs a value, but the next word is the flag --by/.test(hv.out), 'cli: a value flag followed by another flag is an error, not that flag taken as its value');
   // every registered command has a help line; its first name is the one the line starts with
   const cliSrc = fs.readFileSync(path.join(REPO, 'hub/cli.mjs'), 'utf8');
   const registered = [...new Set([...cliSrc.matchAll(/^command\((?:\['([^']+)'|'([^']+)')/gm)].map(m => m[1] || m[2]))].filter(n => !n.startsWith('_'));

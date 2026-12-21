@@ -175,7 +175,13 @@ function positionals(from, { values = [], booleans = [] } = {}) {
   for (let i = from; i < args.length; i++) {
     const a = args[i];
     if (a.length > 1 && a.startsWith('-')) {
-      if (vals.has(a)) { i++; continue; }
+      // A value flag followed by another flag of this command took that flag as its value:
+      // `holds add … --human --by me` wrote the hold with human="--by" and lost the author.
+      if (vals.has(a)) {
+        const nx = args[i + 1];
+        if (nx !== undefined && (vals.has(nx) || bools.has(nx))) throw new Error(`flag ${a} needs a value, but the next word is the flag ${nx}`);
+        i++; continue;
+      }
       if (bools.has(a)) continue;
       throw new Error(`unknown flag ${a} — known here: ${[...values, ...booleans].join(' ') || '(none)'}. If it is text that starts with "-", pass it through --text or stdin.`);
     }
