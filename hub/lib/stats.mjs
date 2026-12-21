@@ -472,21 +472,23 @@ export function runStats(a = {}) { return statsOf(a, true); }
 function statsOf(a, withRows) {
   // `group`, not `by`: `by` is an author everywhere in the hub, and the MCP server fills it in
   const by = a.group || 'task';
-  if (!['task', 'model', 'role', 'day'].includes(by)) throw new Error(`group ${by}: task, model, role or day`);
+  if (!['task', 'model', 'role', 'day', 'attempt'].includes(by)) throw new Error(`group ${by}: task, model, role, day or attempt`);
   const B = ledgerFiles().length ? bindAll() : null;
   if (!B || !B.rows.length) return { rule: STATS_RULE, empty: true, note: NO_SESSIONS };
   const since = parseSince(a.since);
   const proj = a.project ? canonProject(a.project) : null;
   const inWin = (ms) => !since || ms >= since.ms;
   const okProj = (p) => !proj || p === proj;
-  const shares = B.shares.filter(s => inWin(s.at) && okProj(s.project));
+  // --role: one role's work, for a reader that weighs that role's models (the fleet's rung bandit)
+  const okRole = (r) => !a.role || r === a.role;
+  const shares = B.shares.filter(s => inWin(s.at) && okProj(s.project) && okRole(s.role));
   const attemptsIn = B.attempts.filter(x => {
     const t = B.taskById.get(x.task);
-    if (!okProj((t && t.project) || null)) return false;
+    if (!okProj((t && t.project) || null) || !okRole(x.role)) return false;
     return !since || x.start >= since.ms || x.last >= since.ms || x.verdicts.some(v => v.ms >= since.ms);
   });
 
-  const out = { rule: STATS_RULE, asOf: isoOf(B.asOf), ...(since ? { since: isoOf(since.ms) } : {}), ...(proj ? { project: proj } : {}), group: by };
+  const out = { rule: STATS_RULE, asOf: isoOf(B.asOf), ...(since ? { since: isoOf(since.ms) } : {}), ...(proj ? { project: proj } : {}), ...(a.role ? { role: a.role } : {}), group: by };
 
   // per task
   const taskAcc = new Map();
@@ -561,7 +563,13 @@ function statsOf(a, withRows) {
   }
 
   if (!withRows) { /* a task's cost alone */ }
-  else if (by === 'task') {
+  else if (by === 'attempt') {
+    // each attempt on its own: who, on what, when, with which models, and how it ended; times in ms
+    out.rows = attemptsIn.map(x => ({
+      role: x.role, task: x.task, start: x.start, end: x.end, last: x.last, models: [...x.models].sort(),
+      tokens: total(x.tok), outcome: x.outcome || null, outcomeAt: x.outcomeAt || null, outcomeFrom: x.outcomeFrom || null,
+    })).sort((x, y) => x.start - y.start || cmp(x.role, y.role) || cmp(x.task, y.task));
+  } else if (by === 'task') {
     const ids = new Set([...taskAcc.keys(), ...attemptsIn.map(x => x.task)]);
     out.rows = [...ids].map(taskRow).sort((x, y) => y.tokens - x.tokens || cmp(x.task, y.task));
   } else {

@@ -131,7 +131,7 @@ declareFlags(
   '--attr', '--state', '--turn', '--turn-started', '--empty', '--silent', '--exit-reason', '--tasks',
   '--vars', '--out', '--check', '--remove', '--reflect', '--since', '--level', '--promote', '--laws', '--law', '--follow', '--interval', '--exec',
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
-  '--opencode', '--rows', '--omp', '--claude', '--node', '--db', '--dry', '--group', '--pending',
+  '--opencode', '--rows', '--omp', '--claude', '--commandcode', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
   '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker',
 );
@@ -1987,7 +1987,7 @@ function costLine(x) {
 
 command('sessions', () => args[1] === 'ingest', () => {
   const v = {};
-  for (const k of ['opencode', 'rows', 'omp', 'claude', 'node', 'db', 'role']) {
+  for (const k of ['opencode', 'rows', 'omp', 'claude', 'commandcode', 'node', 'db', 'role']) {
     const x = getFlag('--' + k);
     if (x === true) die(`--${k} needs a value`);
     v[k] = x || undefined;
@@ -2049,8 +2049,9 @@ command('noise', () => {
 
 command('stats', () => {
   const val = (k) => { const v = getFlag(k); if (v === true) die(`${k} needs a value`); return v || undefined; };
-  const r = runStats({ group: val('--group'), since: val('--since'), project: val('-p'), task: val('--task'), check: args.includes('--check') });
+  const r = runStats({ group: val('--group'), since: val('--since'), project: val('-p'), role: val('--role'), task: val('--task'), check: args.includes('--check') });
   if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  if (r.group === 'attempt') die('--group attempt is for --json: one row per attempt');
   if (r.empty) { console.log(r.note); done(0); }
   const n = parseInt(String(getFlag('-n') || '20'), 10);
   const S = r.summary;
@@ -2829,11 +2830,11 @@ const HELP = [
   ['presence [--role r] [--alive] [--json]', 'fleet roster (who has heartbeated, alive/stale)'],
   ['usage [--days 7] [-p <proj>] [--json]', 'what the work cost, measured and supplied'],
   ['usage add --agent <you> [--seconds N] [--tokens-in N] [--tokens-out N] [--cost <usd>] [--model m] [-p proj] [--task id]', 'record what a piece of work cost'],
-  ['sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]', "a client's sessions into the ledger: tokens, model and orders per session",
+  ['sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --commandcode <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]', "a client's sessions into the ledger: tokens, model and orders per session",
     'opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite'],
   ['price pull [--from <file>] [--dry] | map <model> <OpenRouter id | -> --by <you> | list [--json]', 'list prices, to put a notional price on the ledger'],
   ['noise [--since 24h|7d|<time>] [--json]', 'the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions'],
-  ['stats [--group task|model|role|day] [--since 7d|<date>] [-p <proj>] [--task <id>] [--check] [-n 20] [--json]', 'what the sessions cost per task, model, role or day, and what came of it',
+  ['stats [--group task|model|role|day|attempt] [--since 7d|<date>] [-p <proj>] [--role <name>] [--task <id>] [--check] [-n 20] [--json]', 'what the sessions cost per task, model, role or day, and what came of it',
     'tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe\'s'],
   ['rules [--append "<rule>" --by <you>]', "the team's rules (AGENTS.md), or add one"],
   ['operator', "the operator's card"],

@@ -479,8 +479,53 @@ export function claudeSession(file, mtime) {
     ...emptyTotals }, msgs, parts };
 }
 
+/** Command Code: <projects>/<cwd>/<session>.jsonl, lines {type: session|message}; an answer is one
+ * line with its model and usage beside the message, a tool's answer comes back in the next user line.
+ * The .checkpoints.jsonl beside it is the client's undo log, not a session. */
+export function commandcodeSession(file, mtime) {
+  let head = null, n = 0, t0 = 0, last = 0;
+  const msgs = [], parts = [], calls = new Map();
+  eachLine(file, (o) => {
+    const at = ms(o.timestamp);
+    if (at && (!t0 || at < t0)) t0 = at;
+    if (at > last) last = at;
+    if (o.type === 'session' && !head) head = o;
+    if (o.type !== 'message' || !o.message) return;
+    const M = o.message, C = Array.isArray(M.content) ? M.content : [];
+    if (M.role === 'user') for (const c of C) {
+      if (!c || c.type !== 'tool_result') continue;
+      const call = calls.get(c.tool_use_id);
+      if (call) { calls.delete(c.tool_use_id); call.p.at = at || call.p.at; thinTool(call.p, { tool: call.name, input: call.input, output: textOf(c.content), ok: !c.is_error && !c.isError }); }
+    }
+    if (M.role !== 'user' && M.role !== 'assistant') return;
+    const t = M.role === 'user' ? textOf(C.length ? C : M.content) : '';
+    if (M.role === 'user' && !t) return;   // a line of tool answers only
+    const mid = `${String(++n).padStart(6, '0')}`;
+    let k = 0;
+    const pid = () => `${mid}:${String(++k).padStart(3, '0')}`;
+    msgs.push({ id: mid, at, role: M.role, agent: null, model: M.role === 'assistant' && o.model ? o.model : null, error: !!o.error });
+    if (M.role === 'user') { parts.push(thinText({ id: pid(), msg: mid, at }, t)); return; }
+    const u = o.usage;
+    if (u) parts.push({ id: pid(), msg: mid, at, type: 'step-finish', tok: [num(u.inputTokens), num(u.outputTokens), 0, num(u.cacheReadTokens), num(u.cacheWriteTokens)],
+      cost: num(u.costUsd) });
+    for (const c of C) {
+      if (!c || c.type !== 'tool_use') continue;
+      const p = { id: pid(), msg: mid, at };
+      parts.push(p);
+      calls.set(c.id, { p, name: c.name, input: c.input });
+    }
+  });
+  for (const c of calls.values()) thinTool(c.p, { tool: c.name, input: c.input, output: '', ok: false });   // never answered
+  const id = 'commandcode:' + ((head && head.id) || path.basename(file, '.jsonl'));
+  for (const x of msgs) x.id = `${id}:${x.id}`;
+  for (const p of parts) { p.msg = `${id}:${p.msg}`; p.id = `${id}:${p.id}`; }
+  return { s: { id, client: 'commandcode', agent: null, directory: (head && head.cwd) || null, parent_id: null,
+    time_created: (head && ms(head.timestamp)) || t0 || last, time_updated: last, v: mtime, ...emptyTotals }, msgs, parts };
+}
+
 function* fromFiles(root, read, idOf, wanted) {
   for (const f of jsonlFiles(root)) {
+    if (/\.checkpoints\.jsonl$/.test(f)) continue;   // Command Code's undo log beside a session
     const mtime = Math.floor(fs.statSync(f).mtimeMs);
     const id = idOf(f);
     if (id && !wanted({ id, v: mtime })) { yield { s: { id }, skip: true }; continue; }
@@ -491,6 +536,7 @@ function* fromFiles(root, read, idOf, wanted) {
 }
 // the id a file will have, known from its name, so an unchanged file is not read at all
 const ompIdOf = (f) => { const m = /_([0-9a-f-]{8,})\.jsonl$/i.exec(f); return m ? 'omp:' + m[1] : null; };
+const commandcodeIdOf = (f) => (/\.checkpoints\.jsonl$/.test(f) ? null : 'commandcode:' + path.basename(f, '.jsonl'));
 const claudeIdOf = (f) => {
   const sub = /[\\/]([^\\/]+)[\\/]subagents[\\/]([^\\/]+)\.jsonl$/.exec(f);
   return sub ? `claude:${sub[1]}:${sub[2]}` : 'claude:' + path.basename(f, '.jsonl');
@@ -498,9 +544,9 @@ const claudeIdOf = (f) => {
 
 /** hub sessions ingest: read a client's sessions, append the new and the changed to the ledger. */
 export async function runSessionsIngest(a = {}) {
-  const given = ['opencode', 'rows', 'omp', 'claude'].filter(k => a[k]);
-  if (given.length !== 1) throw new Error('say where the sessions are, one of: --opencode <opencode.db>, --omp <sessions dir|file>, --claude <projects dir|file>, --rows <file|->');
-  for (const k of ['omp', 'claude']) if (a[k] && !fs.existsSync(a[k])) throw new Error(`--${k} ${a[k]}: no such file or directory`);
+  const given = ['opencode', 'rows', 'omp', 'claude', 'commandcode'].filter(k => a[k]);
+  if (given.length !== 1) throw new Error('say where the sessions are, one of: --opencode <opencode.db>, --omp <sessions dir|file>, --claude <projects dir|file>, --commandcode <projects dir|file>, --rows <file|->');
+  for (const k of ['omp', 'claude', 'commandcode']) if (a[k] && !fs.existsSync(a[k])) throw new Error(`--${k} ${a[k]}: no such file or directory`);
   const node = nodeKey(a.node || JOURNAL_NODE);
   const db = String(a.db || os.userInfo().username || 'default');
   const have = new Map();
@@ -510,6 +556,7 @@ export async function runSessionsIngest(a = {}) {
   if (a.opencode) { handle = await openSqlite(a.opencode); src = fromSqlite(handle, wanted); }
   else if (a.omp) src = fromFiles(a.omp, ompSession, ompIdOf, wanted);
   else if (a.claude) src = fromFiles(a.claude, claudeSession, claudeIdOf, wanted);
+  else if (a.commandcode) src = fromFiles(a.commandcode, commandcodeSession, commandcodeIdOf, wanted);
   else src = fromRows(a.rows === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(a.rows, 'utf8'), wanted);
   const out = [], counts = { sessions: 0, unchanged: 0, added: 0, updated: 0, probes: 0 };
   try {

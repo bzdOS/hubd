@@ -294,7 +294,7 @@ Also: `hub res`
 
 ## sessions
 
-- `hub sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]` — a client's sessions into the ledger: tokens, model and orders per session
+- `hub sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --commandcode <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]` — a client's sessions into the ledger: tokens, model and orders per session
 
   opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite
 
@@ -308,7 +308,7 @@ Also: `hub res`
 
 ## stats
 
-- `hub stats [--group task|model|role|day] [--since 7d|<date>] [-p <proj>] [--task <id>] [--check] [-n 20] [--json]` — what the sessions cost per task, model, role or day, and what came of it
+- `hub stats [--group task|model|role|day|attempt] [--since 7d|<date>] [-p <proj>] [--role <name>] [--task <id>] [--check] [-n 20] [--json]` — what the sessions cost per task, model, role or day, and what came of it
 
   tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe's
 
@@ -413,6 +413,7 @@ The commands each flag appears with, in their usage lines.
 | `--check` | [setup](#setup), [task](#task), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--claude` | [sessions](#sessions) |
 | `--clear` | [goal](#goal) |
+| `--commandcode` | [sessions](#sessions) |
 | `--commitment` | [attempt](#attempt) |
 | `--cost` | [usage](#usage) |
 | `--covered` | [attempt](#attempt) |
@@ -483,7 +484,7 @@ The commands each flag appears with, in their usage lines.
 | `--resource` | [task](#task) |
 | `--result` | [attempt](#attempt) |
 | `--retire` | [reflect](#reflect) |
-| `--role` | [heartbeat](#heartbeat), [presence](#presence), [sessions](#sessions) |
+| `--role` | [heartbeat](#heartbeat), [presence](#presence), [sessions](#sessions), [stats](#stats) |
 | `--rows` | [sessions](#sessions) |
 | `--scope` | [setup](#setup) |
 | `--seconds` | [usage](#usage) |

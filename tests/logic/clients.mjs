@@ -100,10 +100,28 @@ fs.writeFileSync(path.join(ccDir, sid + '.jsonl'), [
   L({ type: 'assistant', timestamp: iso(45), message: { id: 'msg_3', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'x' }], usage: usage(0, 0, 0, 0) } }),
 ].map(o => JSON.stringify(o)).join('\n') + '\n');
 
+/* ── Command Code: <projects>/<cwd>/<session>.jsonl, the model and usage beside each answer ── */
+const T6 = core.runTaskAdd({ project: 'alpha', text: 'piece of work 6', by }).task.id;
+const cmdRoot = mktmp();
+const cmdDir = path.join(cmdRoot, 'opt-worker-cmd');
+fs.mkdirSync(cmdDir, { recursive: true });
+const cmdId = 'cc0d0000-0000-4000-8000-000000000001';
+fs.writeFileSync(path.join(cmdDir, cmdId + '.jsonl'), [
+  { type: 'session', version: 1, id: cmdId, timestamp: iso(46), cwd: '/opt/worker-cmd' },
+  { type: 'message', id: 'u1', parentId: null, timestamp: iso(46), message: { role: 'user', content: [{ type: 'text', text: `${hdr('10:46', 'cedar-16', T6)}\n\ndo delta` }], meta: { source: 'user' } } },
+  { type: 'message', id: 'a1', parentId: 'u1', timestamp: iso(47), model: 'stealth/cmd-model:free', usage: { inputTokens: 300, outputTokens: 30, cacheReadTokens: 7, cacheWriteTokens: 0, costUsd: 0 },
+    message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'secret thought', signature: 's' }, { type: 'tool_use', id: 'k1', name: 'bash', input: { command: 'git switch -c task/delta-cc' } }], meta: { source: 'model' } } },
+  { type: 'message', id: 'r1', parentId: 'a1', timestamp: iso(48), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'k1', content: [{ type: 'text', text: "Switched to a new branch 'task/delta-cc'" }] }], meta: { source: 'tool' } } },
+].map(o => JSON.stringify(o)).join('\n') + '\n');
+fs.writeFileSync(path.join(cmdDir, cmdId + '.checkpoints.jsonl'), JSON.stringify({ type: 'checkpoint', id: 'x' }) + '\n');   // the client's undo log
+
 /* ── Taken in, each the same way ── */
 const ing = (flag, p, db) => { const r = cli(['sessions', 'ingest', flag, p, '--db', db, '--json'], { env }); return r.code === 0 ? JSON.parse(r.stdout) : { error: r.out }; };
 const r1 = ing('--rows', rowsFile, 'oc'), r2 = ing('--omp', ompRoot, 'omp'), r3 = ing('--claude', ccRoot, 'cc');
 ok(r1.added === 3 && r2.added === 1 && r3.added === 1, 'ingest: three opencode sessions, one omp, one Claude Code');
+const r4c = cli(['sessions', 'ingest', '--commandcode', cmdRoot, '--db', 'cmd', '--role', 'worker-cmd', '--json'], { env });
+const r4 = r4c.code === 0 ? JSON.parse(r4c.stdout) : { error: r4c.out };
+ok(r4.added === 1 && r4.sessions === 1, 'Command Code: one session, its undo log beside it is not one: ' + JSON.stringify(r4));
 ok(ing('--omp', ompRoot, 'omp').unchanged === 1 && ing('--claude', ccRoot, 'cc').unchanged === 1, 'ingest again: an unchanged file is not read twice');
 const Ld = Object.fromEntries(sessions.readLedger().map(r => [r.id, r]));
 ok(Ld['oc-1'].agent === 'worker-oc' && Ld['oc-2'].agent === 'worker-ru' && Ld['oc-3'].agent === 'worker-dir',
@@ -119,8 +137,11 @@ ok(JSON.stringify(segs(cc).map(g => g.tok)) === '[[3,40,0,1000,10],[5,60,0,2000,
 ok(segs(cc)[1].sha.includes('9f8e7d6') && segs(cc)[1].br.includes('task/gamma') && segs(omp)[0].br.includes('task/beta-tidy') &&
   segs(Ld['oc-1']).some(g => (g.sha || []).includes('1a2b3c4')), 'work: the branch and the commit each step touched, in every client, a line longer than the read buffer too');
 ok(segs(omp)[0].paid === 0.001 && JSON.stringify(segs(omp).map(g => g.tok)) === '[[210,22,0,5,0]]', 'omp: tokens and what it paid, per step');
+const cmd = Ld['commandcode:' + cmdId];
+ok(cmd && cmd.agent === 'worker-cmd' && cmd.client === 'commandcode' && cmd.log[0].order[0].ref === T6, 'Command Code: the role the loop names, the order from the first message');
+ok(JSON.stringify(segs(cmd).map(g => g.tok)) === '[[300,30,0,7,0]]' && segs(cmd)[0].br.includes('task/delta-cc'), 'Command Code: tokens per step and the branch it switched to');
 const raw = fs.readFileSync(sessions.ledgerFile(), 'utf8');
-ok(!/secret thought|build the gamma thing|tidy up|fix it/.test(raw), 'ledger: no text a session said is kept, from any client');
+ok(!/secret thought|build the gamma thing|tidy up|fix it|do delta/.test(raw), 'ledger: no text a session said is kept, from any client');
 
 /* ── Outcomes, from the journal only ── */
 core.journalAppend({ ts: '2026-10-01 10:50', project: 'alpha', agent: 'head-a', kind: 'decision', text: 'ACCEPT 1a2b3c4d5e6f task/alpha-fix: the fix holds' });
@@ -129,6 +150,7 @@ core.journalAppend({ ts: '2026-10-01 10:52', project: 'alpha', agent: 'head-a', 
 core.journalAppend({ ts: '2026-10-01 10:53', project: 'alpha', agent: 'head-a', kind: 'done', text: '#cedar-4 piece of work 4' });
 core.journalAppend({ ts: '2026-10-01 10:54', project: 'alpha', agent: 'head-a', kind: 'decision', text: 'ACCEPT task/nobody-touched' });
 core.journalAppend({ ts: '2026-10-01 10:55', project: 'alpha', agent: 'head-a', kind: 'decision', text: 'ACCEPT looks fine to me' });
+core.journalAppend({ ts: '2026-10-01 10:56', project: 'alpha', agent: 'head-a', kind: 'decision', text: 'ACCEPT task/delta-cc: good' });
 const S = stats.runStats({ check: true });
 const row = (id) => S.rows.find(x => x.task === id);
 ok(S.check.ok, '--check: every token of every client is bound, unbound or a probe\'s');
@@ -138,8 +160,9 @@ ok(row('cedar-3').outcome === 'accept' && row('cedar-3').outcomeFrom === 'commit
 ok(row('cedar-4').outcome === 'accept' && row('cedar-4').outcomeFrom === 'close', 'a close by the head, with no verdict, is an acceptance');
 ok(row('cedar-5').outcome === null, 'a role closing its own task: not accepted, no head judged it');
 const V = S.summary.verdicts, A = S.summary.attempts;
-ok(V.byWork === 3 && V.byWorkLost === 1 && V.unreadable === 1 && V.byClose === 1, 'verdicts: three by their work, one naming work no attempt touched, one naming nothing');
-ok(A.accepted === 3 && A.rejected === 1 && A.done === 1 && A.unknown === 0 && A.outcomeFrom['own close'] === 1 && A.outcomeFrom.commit === 2 && A.outcomeFrom.branch === 1 && A.outcomeFrom.close === 1,
+ok(row(T6).outcome === 'accept' && row(T6).outcomeFrom === 'branch', 'Command Code: accepted by a decision naming its branch');
+ok(V.byWork === 4 && V.byWorkLost === 1 && V.unreadable === 1 && V.byClose === 1, 'verdicts: four by their work, one naming work no attempt touched, one naming nothing');
+ok(A.accepted === 4 && A.rejected === 1 && A.done === 1 && A.unknown === 0 && A.outcomeFrom['own close'] === 1 && A.outcomeFrom.commit === 2 && A.outcomeFrom.branch === 2 && A.outcomeFrom.close === 1,
   'attempts: where each outcome came from');
 
 /* ── By model: per accepted task, and what has no outcome apart ── */
@@ -150,6 +173,14 @@ ok(M['prov/oc-model'].notJudged.attempts === 1 && M['prov/oc-model'].notJudged.d
 ok(M['zz/omp-model'].perAcceptedTask === null && M['zz/omp-model'].rejected === 1, 'by model: a model with only a rejection has no per-accepted row');
 ok(M['anthropic/claude-test-1'].perAcceptedTask.tasks === 1 && M['anthropic/claude-test-1'].perAcceptedTask.hours === 0.2,
   'by model: the time from the order to the acceptance');
+
+/* ── Attempt by attempt, one role's: what the fleet's rung bandit learns from ── */
+const AT = stats.runStats({ group: 'attempt', role: 'worker-cmd' });
+ok(AT.role === 'worker-cmd' && AT.rows.length === 1 && AT.rows[0].task === T6 && AT.rows[0].outcome === 'accept' && AT.rows[0].start === at(46) &&
+  JSON.stringify(AT.rows[0].models) === '["stealth/cmd-model:free"]', '--group attempt --role: one row per attempt of that role, its window, models and outcome');
+ok(stats.runStats({ group: 'attempt' }).rows.length === S.summary.attempts.total && stats.runStats({ group: 'model', role: 'worker-cmd' }).rows.every(r => r.model === 'stealth/cmd-model:free'),
+  '--role narrows every grouping; without it every attempt is a row');
+ok(cli(['stats', '--group', 'attempt'], { env }).code !== 0, 'hub stats --group attempt: rows only as --json');
 const txt = cli(['stats', '--group', 'model'], { env }).out;
 ok(/per accepted task \(2\)/.test(txt) && /not judged: 1 attempt/.test(txt) && /close by another/.test(txt), 'hub stats: the text view says both');
 
