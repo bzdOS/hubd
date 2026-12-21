@@ -116,4 +116,8 @@ ok(cd.code === 0 && /hold 5 .* dropped/.test(cd.out), 'CLI: hub holds drop');
 const call = cli(['holds', 'run', '--all', '--by', 'chat-dev'], { env });
 ok(call.code === 0 && /^chat: 1 check\(s\) run, 1 failed, 0 changed/m.test(call.out), `CLI: hub holds run --all goes over every goal, exit 0 for a timer (${call.out.trim()})`);
 
+// The time beside a check is when its state began (a result is stored only when it flips), so it reads "since".
+const since = P.renderHolds([H({ n: 1, kind: 'machine', check: 'c', dir: '/a', last: { ok: false, ts: '2026-12-18 10:08', node: 'n1' } })]).join('\n');
+ok(/FAILED since 2026-12-18 10:08 on n1/.test(since), `render: a check's time is when its state began, printed with "since" (${since.trim().split('\n').pop()})`);
+
 done();
