@@ -197,6 +197,20 @@ ok(!w1.next && !w1.nextReplaced && w1.nextKept && w1.nextKept.by === 'proj-head'
   `report: a worker's NEXT over a head's step keeps the step, files the proposal and the facts (got ${JSON.stringify({ n: w1.next, k: w1.nextKept })})`);
 const w2 = core.runReport({ project: 'proj', by: 'proj-head', text: 'NEXT: merge W1' });
 ok(w2.next && w2.nextReplaced && w2.nextReplaced.by === 'proj-head', 'report: the head replaces its own step as before');
+// ── a worker's DECIDE: under a live head is a proposal, not a decision (20.12: workers' decisions rotated the head's out) ──
+const jBefore = core.journalTail('proj', 500).length;
+const wd = core.runReport({ project: 'proj', by: 'proj-w1', text: 'DECIDE: switch the stand to port 9 | it was free\nFACT: port 9 answers' });
+const cardW = core.readCard('proj');
+const decW = core.sectionBody(cardW, 'Decisions') || '';
+const jW = core.journalTail('proj', 500).slice(jBefore);
+ok(wd.decisions === 0 && wd.decisionsProposed === 1 && wd.decisionsAreHeads.includes('proj-head')
+   && !/switch the stand to port 9/.test(decW)
+   && /proposed decision \(proj-w1, not taken — the decision is proj-head's\): switch the stand to port 9 — it was free/.test(cardW)
+   && /port 9 answers/.test(cardW) && !jW.some(e => e.kind === 'decision'),
+  `report: a worker's DECIDE under a live head lands as a proposal in facts, not in decisions or the journal (got ${JSON.stringify({ d: wd.decisions, p: wd.decisionsProposed, j: jW.map(e => e.kind) })})`);
+const hd = core.runReport({ project: 'proj', by: 'proj-head', text: 'DECIDE: switch the stand to port 9 | proposal checked' });
+ok(hd.decisions === 1 && /switch the stand to port 9 — proposal checked/.test(core.sectionBody(core.readCard('proj'), 'Decisions') || ''),
+  'report: the head takes the proposal as its decision');
 
 // ── HANDOFF: the author's own section, replaced whole, journaled as its own kind ──
 const hoBefore = core.journalTail('proj', 500).length;

@@ -3975,12 +3975,30 @@ export function runReport(a) {
       if (cardHoldsLine(text, h, line)) { summary.repeated = (summary.repeated || 0) + 1; return false; }
       text = editSection(text, h, line, 'append'); written.push(h); return true;
     };
+    /* A worker does not decide for the project while it has a live head. On 20.12 three identical
+     * worker decision lines in two minutes rotated the head's decisions out of the card, and on
+     * another project three decisions of a worker stood there until the head wrote "confirmed". The
+     * line is not lost and the report is not refused (its facts would go with it): it lands in the
+     * facts as a proposal the head reads, is not journaled as a decision, and the response says so. */
+    const reg0 = roleRegistry();
+    const me0 = reg0.get(slugify(by || ''));
+    const projSet = projectSlugSet(project);
+    const liveHeads = [...reg0.values()].filter(r => r.rank === 'head' && !['off', 'retired'].includes(r.status) && projSet.has(r.project)).map(r => r.role);
+    const proposer = me0?.rank === 'worker' && liveHeads.length > 0;
     for (const d of b.decide) {
       // Split on the FIRST "|" only: a destructuring of split('|') kept two parts and silently
       // dropped the rest, so "a | because b | and c" lost "and c" from the card AND the journal.
       const cut = d.indexOf('|');
       const what = (cut === -1 ? d : d.slice(0, cut)).trim();
       const why = cut === -1 ? '' : d.slice(cut + 1).trim();
+      if (proposer) {
+        if (add('facts', `- proposed decision (${by}, not taken — the decision is ${liveHeads.join(', ')}'s): ${what}${why ? ' — ' + why : ''}`)) {
+          summary.facts++;
+          summary.decisionsProposed = (summary.decisionsProposed || 0) + 1;
+          summary.decisionsAreHeads = liveHeads;
+        }
+        continue;
+      }
       if (!add('decisions', `- ${now()}: ${what}${why ? ' — ' + why : ''}`)) continue;
       summary.decisions++;
       decisions.push({ ts: now(), project: slug, agent: by, kind: 'decision', text: what + (why ? ' — ' + why : '') });
