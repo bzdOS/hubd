@@ -111,8 +111,9 @@ const local = () => [...core.reflectLocalEntries()].filter(e => e.project === P)
     'report: a bad field refuses the report');
   ok(tail().length === before && core.loadTasks().tasks.find(t => String(t.id) === String(task)).status !== 'done' && !/a fact/.test(core.readCard(P) || ''),
     'report: and nothing of it is written: no entry, the task still open, the card untouched');
-  ok(throws(() => core.runReport({ project: P, agent: 'dev-a', text: 'x\nREFLECT\nresult: done\nobstacle: none', reflect: GOOD }), /given twice/),
-    'report: a field and a block in one report is an error');
+  const tw = core.runReport({ project: P, agent: 'dev-a', text: 'twice body\nREFLECT\nresult: done\nobstacle: none', reflect: GOOD });
+  ok(tw.ok && tail().at(-1).text === 'twice body' && !/result: done/.test(JSON.stringify(tail().slice(-2))),
+    'report: a field and a block in one report — the report goes in, the field kept, the block dropped from the text');
   const t = core.runReport({ project: P, agent: 'dev-b', text: 'x\nREFLECT\ngoal: g\nresult: success\nobstacle: none\ninstead: i\nrule: none' });
   ok(t.reflect && t.reflect.source === 'text' && t.reflect.problems.length === 1 && /success/.test(t.reflect.problems[0]) && !local().at(-1).reflect &&
     /^REFLECT\ngoal: g/.test(local().at(-1).text) && tail().at(-1).text === 'x',

@@ -3879,7 +3879,11 @@ export function runReport(a) {
   // Checked before anything is written: a refused reflection must not leave half a report behind.
   const rf = a.reflect != null ? checkReflect(a.reflect) : null;
   if (rf) {
-    if (splitReflect(a.text).reflect) throw new Error('reflect: given twice, as the field and as a REFLECT block in the text. Send one of them.');
+    // Both at once is what a role does when its order asks for the block and the tool offers the
+    // field (a head, 20.12 23:03): refusing it cost the report. The field is the checked one and
+    // is what the journal renders, so the block is dropped from the text and the report goes in.
+    const sp = splitReflect(a.text);
+    if (sp.reflect) a = { ...a, text: sp.body };
     if (isWaitingTurn(a.text)) throw new Error('reflect: a turn that only waits for a dispatch takes no reflection; send the waiting line alone');
     assertProse(renderReflect(rf), 'reflect');
   }
