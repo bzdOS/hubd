@@ -2355,11 +2355,11 @@ function printWork(role, r) {
 command('queue', () => {
   const sub = args[1];
   if (sub === 'send') {
-    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]\n' +
+    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]\n' +
       '       hub queue send <role> --text "<text>" --from <who>     (text may start with "-")\n' +
       '       hub queue send <role> - --from <who> < file             (text from stdin)';
     let pos;
-    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces', '--not-before'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
+    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces', '--not-before', '--class'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
     const role = pos[0];
     const textFlag = getFlag('--text');
     let text = typeof textFlag === 'string' ? textFlag : pos[1];
@@ -2381,11 +2381,13 @@ command('queue', () => {
     const replaces = getFlags('--replaces');
     if (args.includes('--replaces') && !replaces.length) die(`--replaces takes the ids of your earlier blocks, comma-separated: --replaces pine-4,pine-5\n${USAGE}`);
     let sent;
-    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined, notBefore: args.includes('--not-before') ? getFlag('--not-before') : undefined }); }
+    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined, notBefore: args.includes('--not-before') ? getFlag('--not-before') : undefined, ownerClass: getFlag('--class') }); }
     catch (e) {
       // A full queue exits 4, apart from every other failure: the message is fine, its reader is not.
       if (e.code === 'queue-full') { console.error('Error [queue-full]: ' + e.message); done(4); return; }
       if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
+      // the owner's queue takes only what the owner decides (limits.json, owner.classes)
+      if (e.code === 'owner-class') { console.error('Error [owner-class]: ' + e.message); done(7); return; }
       // --replaces named a block that is not the sender's to replace: refused whole, nothing sent
       if (['not-yours', 'no-such-block', 'bad-id', 'ambiguous', 'bad-time'].includes(e.code)) { console.error(`Error [${e.code}]: ` + e.message); done(6); return; }
       throw e;
@@ -2608,15 +2610,16 @@ command('queue', () => {
     done(0);
   } else if (sub === 'forward') {
     // a block for another role goes to it whole, not retold (lib/queue.mjs, queueForward)
-    const usage = 'Usage: hub queue forward <block-id> <role> --from <who> [--note "<why>"] [--new-reader]';
-    let rest; try { rest = positionals(2, { values: ['--from', '--agent', '--note'], booleans: ['--new-reader'] }); } catch (e) { die(e.message + '\n' + usage); }
+    const usage = 'Usage: hub queue forward <block-id> <role> --from <who> [--note "<why>"] [--class <owner class>] [--new-reader]';
+    let rest; try { rest = positionals(2, { values: ['--from', '--agent', '--note', '--class'], booleans: ['--new-reader'] }); } catch (e) { die(e.message + '\n' + usage); }
     if (rest.length < 2) die(usage);
     const fromFlag = typeof getFlag('--agent') === 'string' && typeof getFlag('--from') !== 'string' ? '--agent' : '--from';
     const note = getFlag('--note');
     let r;
-    try { r = queueForward(rest[0], rest[1], { from: authorOrDie(fromFlag), note: typeof note === 'string' ? note : undefined, root: resolveQueueRoot(), newReader: args.includes('--new-reader') }); }
+    try { r = queueForward(rest[0], rest[1], { from: authorOrDie(fromFlag), note: typeof note === 'string' ? note : undefined, root: resolveQueueRoot(), newReader: args.includes('--new-reader'), ownerClass: getFlag('--class') }); }
     catch (e) {
       if (e.code === 'no-reader') { console.error('Error [no-reader]: ' + e.message); done(5); return; }
+      if (e.code === 'owner-class') { console.error('Error [owner-class]: ' + e.message); done(7); return; }
       die('queue forward: ' + e.message);
     }
     console.log(`→ ${r.forwarded} from ${r.fromQueue}'s queue forwarded whole to ${rest[1]} (${path.basename(r.file)})`);
@@ -2842,7 +2845,7 @@ const HELP = [
   ['gc --apply --by <you>', "archive it (moved, never deleted) and clear this node's litter"],
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
   ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
-  ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
+  ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
     "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)"],
   ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
   ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],

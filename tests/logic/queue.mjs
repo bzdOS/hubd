@@ -1809,4 +1809,35 @@ const AK = mktmp();
   ok(cli(['queue', 'send', 'hold-c', 'x', '--from', 'head-w', '--not-before', 'soon', '--new-reader'], { env }).code === 6, 'queue send --not-before: a time it cannot read exits 6');
 }
 
+// ── the owner's queue takes only what the owner decides ──
+{
+  const H = mktmp();
+  core.setHubBase(H); core.ensureHubDirs();
+  fs.mkdirSync(path.join(H, 'queues'), { recursive: true });
+  fs.writeFileSync(path.join(H, 'owner-roles.json'), '["pat"]');
+  core.runResourceSet({ name: 'shop-head', type: 'role', attrs: { rank: 'head', project: 'shop' }, by: 'dev-t' });
+  const t = core.runTaskAdd({ project: 'shop', text: 'renew the domain', by: 'dev-t' }).task.id;
+  const send = (role, o = {}) => { try { return queueLib.queueSendChecked(role, 'pay for the domain', { from: 'dev-t', root: H, newReader: true, ...o }); } catch (e) { return e; } };
+  ok(send('pat').id, 'owner class: a hub that names no classes takes every message to its owner');
+  fs.writeFileSync(path.join(H, 'limits.json'), JSON.stringify({ owner: { classes: ['money', 'hands'], roles: ['owner'] } }));
+  const bare = send('pat', { task: t });
+  ok(bare.code === 'owner-class' && /decides only money, hands/.test(bare.message) && /send it to shop-head/.test(bare.message),
+    `owner class: without one the send is refused and names who decides (${bare.message})`);
+  ok(send('owner', { task: t }).code === 'owner-class', 'owner class: a role in owner.roles is held to it too');
+  ok(send('pat', { task: t, ownerClass: 'technical' }).code === 'owner-class', 'owner class: a class the hub does not name is refused');
+  ok(/names the task/.test(send('pat', { ownerClass: 'money' }).message) && /names the task/.test(send('pat', { ownerClass: 'money', task: 'nope-77' }).message),
+    'owner class: a message about no known task is refused, nothing would ever withdraw it');
+  ok(send('worker').id && send('worker', { ownerClass: 'money' }).code === 'owner-class', 'owner class: another role is sent to as before, and takes no class');
+  const first = send('pat', { task: t, ownerClass: 'money' });
+  const second = send('pat', { task: t, ownerClass: 'hands', replaces: [first.id] });
+  const list = () => queueLib.queueList(['pat'], { root: H, pendingOnly: true }).filter(b => b.task);
+  ok(second.replaced?.[0] === first.id && list().length === 1 && list()[0].id === second.id && list()[0].ownerClass === 'hands',
+    `owner class: the block lists its class as a field, with --replaces too (${JSON.stringify(list().map(b => [b.id, b.ownerClass]))})`);
+  ok(queueLib.queueForward(send('worker', { task: t }).id, 'pat', { from: 'shop-head', root: H, ownerClass: 'money' }).id, 'owner class: a forward to the owner carries one');
+  core.runTaskUpdate({ id: t, status: 'done', why: 'test: the owner paid', by: 'dev-t' });
+  ok(list().length === 0, 'owner class: the task closed, so the message is withdrawn by itself');
+  ok(/already withdrawn/.test(send('pat', { task: t, ownerClass: 'money' }).message), 'owner class: a message about a closed task is refused');
+  core.setHubBase(T0);
+}
+
 done();

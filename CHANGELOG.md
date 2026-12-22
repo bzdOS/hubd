@@ -5,6 +5,12 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **The owner's queue takes only what the owner decides.** On one hub it had grown to 163 blocks, 101
+  of them unread, most of them technical questions a project's head was there to answer. A hub can
+  name the owner's classes in `limits.json` (`owner.classes`); a message to an owner role then needs
+  `--class` (`owner_class`) and the open task it is about. Without them it is refused (code
+  `owner-class`, exit 7) and the refusal names the role that decides. The message is withdrawn by
+  itself when its task closes. A hub that names no classes takes every message, as before.
 - **Reading one task no longer replays the whole ledger.** `hub task get` and `hub_task_get` ended with
   the task's cost, and to print that one line they bound every session of the hub to its task: on a
   hub with 60 MB of journal a read took 7.3 s of processor, and the MCP server answered nobody

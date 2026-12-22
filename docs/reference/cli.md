@@ -351,7 +351,7 @@ Also: `hub res`
 
 ## queue
 
-- `hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
+- `hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]` — address work to a role; a queue nobody reads is refused
 
   prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
 - `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
@@ -411,6 +411,7 @@ The commands each flag appears with, in their usage lines.
 | `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [task](#task), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
+| `--class` | [queue](#queue) |
 | `--claude` | [sessions](#sessions) |
 | `--clear` | [goal](#goal) |
 | `--commandcode` | [sessions](#sessions) |

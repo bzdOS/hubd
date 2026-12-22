@@ -529,6 +529,7 @@ Append a message to a role's queue (queues/&lt;role>.&lt;node>.queue.md) for cro
 | `new_reader` | boolean |  | true for a role whose first session is about to start: a send to a queue with no sign of a reader (never read on any node, no session present, no role on record) is otherwise refused |
 | `replaces` | string[] |  | ids of your own earlier blocks to this role that this message cancels and replaces; they are acked when this one is written, and the message names them for a reader already at work on one. A block that is not yours, or not in this role's queue, refuses the whole send (codes not-yours, no-such-block) and nothing is written; one already acked is skipped. The reply lists the ones acked as `replaced`. Use it instead of writing "cancelled" in a card. |
 | `not_before` | string |  | the order cannot be carried out before this time: 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d (30 days at most). The block is written now and handed to the reader only then. Use it instead of "do nothing until 08:41" in the text: a worker handed such an order has nothing to do with it. |
+| `owner_class` | string |  | for a message to an owner role on a hub that names what the owner decides (owner.classes in limits.json, e.g. money, release, security, hands): which of these it is. Without it, or without an open task, the send is refused (code owner-class) and the refusal names who decides instead. Leave it out for every other role. |
 
 ### hub_queue_wait
 
@@ -574,6 +575,7 @@ Pass a queue block on to the role it is really for, WHOLE: its body byte for byt
 | `from` | string | yes | who forwards it — the function you are performing |
 | `note` | string |  | one line of your own, added to the forward line (why it goes there); the body is never edited |
 | `new_reader` | boolean |  | true for a role whose first session is about to start |
+| `owner_class` | string |  | as in hub_queue_send: needed when the target is an owner role |
 
 ## Resources and the graph
 

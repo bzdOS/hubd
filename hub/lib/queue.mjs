@@ -791,6 +791,54 @@ export function queueLimits() {
   };
 }
 
+/* ── What may be put before the owner ──
+ *
+ * An owner's queue is read by a human who looks, so nothing pushes back on a sender: on one hub it
+ * reached 163 blocks, 101 unread, and most of them were technical questions the project's head was
+ * there to decide. A hub says what the owner decides in <hub>/limits.json,
+ * {"owner": {"classes": ["money", ...], "roles": [role, ...]}}: a message to an owner role (and to
+ * any other name in `roles`) then needs one of those classes and the open task it is about. The
+ * class is the sender's own statement, a field and not a guess at the text; the task is what
+ * withdraws the message by itself when its cause is gone (markStale: a closed task closes it).
+ * No `classes`: every message is taken, as before. */
+export function ownerPolicy() {
+  let o = {};
+  try { o = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8')).owner || {}; } catch {}
+  const names = (v) => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
+  return { classes: names(o.classes), roles: [...new Set([...ownerRoles(), ...names(o.roles)])] };
+}
+const ownerClassLine = (cls) => `(owner class: ${cls})`;
+/** The class a block to an owner was sent with: its first line, when it is exactly the one a send writes; else null. */
+export function ownerClassOf(body, classes = ownerPolicy().classes) {
+  const first = String(body || '').trimStart().split('\n', 1)[0];
+  return classes.find(c => ownerClassLine(c) === first) || null;
+}
+/** Where a question goes that is not the owner's: the live head of the task's project, else the fleet role. */
+function decidesInstead(taskId) {
+  const live = [...roleRegistry().values()].filter(x => !['off', 'retired'].includes(x.status));
+  const t = taskId == null ? null : loadTasks().tasks.find(x => String(x.id) === String(taskId));
+  return (t && live.find(x => x.rank === 'head' && x.project === t.project)?.role) || live.find(x => x.rank === 'fleet')?.role || null;
+}
+/** The body to write for a send to `role`: with its class line for an owner, unchanged for any other role. Refuses with code `owner-class`. */
+function forOwner(role, body, { from, cls, task }) {
+  const { classes, roles } = ownerPolicy();
+  const given = cls == null || cls === '' ? null : String(cls).trim();
+  const refuse = (why) => { throw Object.assign(new Error(why), { code: 'owner-class' }); };
+  if (!classes.length || !roles.includes(role)) {
+    if (given) refuse(`a class belongs to a message to the owner; ${role} is ${classes.length ? 'not an owner role' : 'sent to without one: this hub sets no owner.classes in limits.json'}. Send it without the class.`);
+    return body;
+  }
+  if (roles.includes(String(from ?? '').trim())) return body;
+  const to = decidesInstead(task);
+  const instead = to && to !== from ? `send it to ${to}` : 'decide it yourself and report what you did';
+  if (!classes.includes(given)) refuse(`${given ? `"${given}" is no class of this hub` : `a message to ${role} needs its class`}: the owner decides only ${classes.join(', ')}. ` +
+    `If it is one of these, send again with the class (--class, or owner_class). Anything else is not the owner's: ${instead}. Nothing was sent.`);
+  const known = task == null ? null : loadTasks().tasks.find(x => String(x.id) === String(task));
+  if (!known) refuse(`a message to ${role} names the task it is about (--task), one this hub has: the message is withdrawn by itself when that task closes. Nothing was sent.`);
+  if (known.status !== 'open') refuse(`task #${known.id} is ${known.status}, so a message to ${role} about it is already withdrawn. Nothing was sent.`);
+  return `${ownerClassLine(given)}\n${String(body ?? '').trim()}`;
+}
+
 /* What waits unread in `role`'s queue, as { msgs, bytes }: the blocks past the furthest read
  * position — this node's cursor and every node's read mark; for a broadcast role, the reader
  * furthest ahead in each file — and past the last block the ack log says was handed out. A reader
@@ -1946,7 +1994,7 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
   const stateDir = as ? path.join(r, '.qstate', as) : path.join(r, '.qstate');
   const fanout = new Set(subscriberRoles(r));
   const marksByRole = new Map();
-  const out = [], byText = new Map();
+  const out = [], byText = new Map(), owner = ownerPolicy();
   for (const { file: f, role: rl, node } of listShards(qdir).sort((a, b) => (a.file < b.file ? -1 : 1))) {
     if (!want.has(rl)) continue;
     const full = path.join(qdir, f);
@@ -1969,6 +2017,8 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
       // a copy still past its file's position is still handed out: the block is pending if any copy is
       if (seen) { seen.files.push(f); if (pending === true || seen.pending === null) seen.pending = pending; continue; }
       const x = { role: rl, node, files: [f], ts: b.ts, from: b.from, id: b.id, task: b.task, pending, text: b.body.trim() };
+      const cls = owner.roles.includes(rl) ? ownerClassOf(b.body, owner.classes) : null;
+      if (cls) x.ownerClass = cls;
       byText.set(whole, x);
       out.push(x);
     }
@@ -1992,7 +2042,7 @@ function markStale(out) {
   let tasks = null;
   try { tasks = new Map(loadTasks().tasks.map(t => [String(t.id), t])); } catch {}
   let owners = new Set();
-  try { owners = new Set(ownerRoles()); } catch {}
+  try { owners = new Set(ownerPolicy().roles); } catch {}
   const latest = new Map();
   for (const b of out) {
     const refs = b.task ? [String(b.task)] : [];
@@ -2464,7 +2514,7 @@ export function briefWithQueues({ root, ...a } = {}) {
  * the block whole, its body byte for byte, under one line that says who forwarded it, from which
  * queue, its first sender and id; the task it named goes with it. The target is checked like any
  * send: a queue with no reader is refused. */
-export function queueForward(id, toRole, { from, root, newReader = false, note, remote = false } = {}) {
+export function queueForward(id, toRole, { from, root, newReader = false, note, remote = false, ownerClass } = {}) {
   const blockId = idOf(id);
   if (typeof blockId === 'number' ? !(Number.isInteger(blockId) && blockId >= 1) : !ID_FULL.test(blockId))
     throw new Error(`block id is the "· id" of the block's header, as "pine-12", got ${JSON.stringify(id)}`);
@@ -2485,7 +2535,7 @@ export function queueForward(id, toRole, { from, root, newReader = false, note, 
   const mark = `FORWARDED by ${requireAuthor(from, 'from')} from queue ${b.role} · first sent ${b.ts} by ${b.from} · id ${blockId}` + (extra ? ` · ${extra}` : '');
   const body = b.body.replace(/^\n+/, '').replace(/\s+$/, '');
   return { forwarded: blockId, fromQueue: b.role,
-    ...queueSendChecked(toRole, mark + "\n" + body, { from, root: r, task: b.task || undefined, newReader, remote }) };
+    ...queueSendChecked(toRole, mark + "\n" + body, { from, root: r, task: b.task || undefined, newReader, remote, ownerClass }) };
 }
 
 /* A queue nobody reads is a file that grows. A Claude session had a hook that refused such a send;
@@ -2653,7 +2703,7 @@ function openOrdersAbout(role, sender, tasks, root, skip) {
 export const openOrdersNote = (role, task, open) =>
   `your earlier unacked orders to ${role} on #${task}: ${open.map(o => `${o.id} (${o.at})`).join(', ')} — if this one supersedes them, resend with --replaces or ack them`;
 
-export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore } = {}) {
+export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore, ownerClass } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
   refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
@@ -2677,6 +2727,7 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     const many = replacing.ids.length > 1;
     text = `(replaces ${replacing.ids.join(', ')}: ${many ? 'those orders are' : 'that order is'} cancelled; drop ${many ? 'them' : 'it'}, this one stands)\n\n${String(text ?? '').trim()}`;
   }
+  text = forOwner(role, text, { from, cls: ownerClass, task: task === '' ? null : task });
   const { file, id } = queueSendBlock(role, text, { from, root: r, task, notBefore });
   const replaced = [], replaceFailed = [];
   for (const old of replacing?.pending || []) {
