@@ -33,19 +33,26 @@ function hub_plugin_overview(room_id)
     }
 end
 
--- view_roles:start
---   purpose: The parts of the "HubWhole" view in display order. A role is the
---            semantic group of a vocabulary line (kanban/graph/thread/...);
+-- view_parts:start
+--   purpose: The parts of the "HubWhole" view in display order: what happens
+--            now first (open tasks, journal), the reference parts last. A role
+--            is the semantic group of a vocabulary line (kanban/graph/...);
 --            hub_widget_view maps each role to a widget name of the vocabulary
---            and to the data this read surface can supply.
+--            and to the data this read surface can supply. The kanban is two
+--            parts, one per column, so the journal stands between them.
 --   input:   none
---   output:  array of role names
+--   output:  array of part names; ROLE_OF gives the role of a part that is not
+--            its own role
 --   sideEffects: none
--- view_roles:end
-local VIEW_ROLES = {
-    "kanban", "graph", "presence", "laws", "journal",
-    "attempts", "morning", "whatsnew", "agenda", "thread",
+-- view_parts:end
+local VIEW_PARTS = {
+    "open", "journal", "closed", "graph", "attempts",
+    "morning", "whatsnew", "agenda", "thread", "presence", "laws",
 }
+local ROLE_OF = { open = "kanban", closed = "kanban" }
+
+-- The view shows who checked in during the last day.
+local PRESENT_WITHIN_SECS = 24 * 60 * 60
 
 -- fallback_widget:start
 --   purpose: The one widget served for a part that cannot be drawn: it has
@@ -94,6 +101,20 @@ local function kanban_data(cards)
         }
     end
     return { tasks = cards.total, columns = columns }
+end
+
+-- kanban_column:start
+--   purpose: One column of the kanban as its own part.
+--   input:   kanban_data() result, column name
+--   output:  the part, or nil for an empty column
+--   sideEffects: none
+-- kanban_column:end
+local function kanban_column(kanban, column)
+    local cards = kanban.columns[column]
+    if #cards == 0 then
+        return nil
+    end
+    return { tasks = kanban.tasks, columns = { [column] = cards } }
 end
 
 -- graph_data:start
@@ -332,7 +353,7 @@ end
 
 -- hub_widget_view:start
 --   purpose: The "HubWhole" rfw description of one project room: each part of
---            VIEW_ROLES carries the widget name its vocabulary role assigns
+--            VIEW_PARTS carries the widget name its vocabulary role assigns
 --            plus the hub data this read surface can give it; a role without
 --            content is left out, a role with content but no vocabulary name is
 --            served as HubFallback. No vocabulary at all (env unset / file unreadable)
@@ -358,13 +379,15 @@ function hub_widget_view(room_id)
     local room = room_id or ""
     local events = hub_room_events(room)
     local tail = hub_journal_tail(room)
-    local people = people_data(hub_presence())
+    local people = people_data(hub_presence(PRESENT_WITHIN_SECS))
     local laws = hub_laws(room)
     local cards = hub_task_cards(room)
     local attempts = attempts_data(events, tail)
     local thread = card_data(hub_tasks(room))
+    local kanban = kanban_data(cards)
     local data = {
-        kanban = filled(cards.items, kanban_data(cards)),
+        open = kanban_column(kanban, "open"),
+        closed = kanban_column(kanban, "closed"),
         graph = filled(cards.items, graph_data(cards.items)),
         presence = filled(people, { people = people }),
         laws = filled(laws, { laws = laws }),
@@ -383,8 +406,8 @@ function hub_widget_view(room_id)
         thread = filled(thread.cards, thread),
     }
     local widgets, by_role = {}, {}
-    for _, role in ipairs(VIEW_ROLES) do
-        local part = data[role]
+    for _, key in ipairs(VIEW_PARTS) do
+        local part, role = data[key], ROLE_OF[key] or key
         if part ~= nil then
             local name = first_widget(vocab, role)
             local w = { role = role, composition = {} }
