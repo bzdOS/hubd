@@ -131,4 +131,18 @@ execFileSync('git', ['init', '-q', '-b', 'main', u], { env });
 put(u, `journal.${U}.jsonl`, line('u')); commit(u); g(u, 'remote', 'add', 'inbox', inbox); send(u, U);
 refused(U, /no common ancestor/, 'an unrelated history');
 
+// the common repository is itself a slice of one commit, without history
+const cut = path.join(R, 'cut.git'), box = path.join(R, 'box.git'), S = 'bc-slice000';
+execFileSync('git', ['clone', '-q', '--bare', '--depth', '1', 'file://' + common, cut], { env, stdio: 'ignore' });
+execFileSync('git', ['init', '-q', '--bare', '-b', 'main', box], { env });
+put(box, 'objects/info/alternates', path.join(cut, 'objects') + '\n');
+g(box, 'config', 'receive.shallowUpdate', 'true');
+const c = path.join(R, 'c');
+execFileSync('git', ['clone', '-q', '--depth', '1', 'file://' + cut, c], { env, stdio: 'ignore' });
+put(c, `journal.${S}.jsonl`, line('s'));
+const s1 = commit(c);
+g(c, 'push', '-q', box, `HEAD:refs/heads/device/${S}`);
+const z = spawnSync('sh', [path.join(REPO, 'scripts/device-inbox.sh'), box, cut], { env, encoding: 'utf8' });
+ok(z.status === 0 && g(cut, 'rev-parse', `refs/nodes/${S}`) === s1, `a shallow common repository takes a device too (${(z.stdout + z.stderr).trim()})`);
+
 done();

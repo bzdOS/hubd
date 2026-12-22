@@ -38,6 +38,8 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/device-inbox.XXXXXX")" || exit 2
 trap 'rm -rf "$T"' EXIT
 git init -q --bare "$T/scratch" || exit 2
 printf '%s\n' "$COMMON/objects" "$IN/objects" > "$T/scratch/objects/info/alternates"
+# A common repository that is itself a slice of history: its boundary holds in the scratch one too.
+[ ! -f "$COMMON/shallow" ] || cp "$COMMON/shallow" "$T/scratch/shallow"
 s() { git --git-dir="$T/scratch" -c core.quotePath=false "$@"; }
 
 # allowed <node> <path> -> "log" (appended to, and may be moved into a segment), "append", "state"
