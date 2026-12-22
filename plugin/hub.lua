@@ -74,33 +74,26 @@ local function first_widget(vocab, role)
 end
 
 -- kanban_data:start
---   purpose: Kanban columns of the room's task events: one card per task id
---            seen, in first-seen order, under "open" until a close/done event
---            moves it to "closed".
---   input:   task events from hub_room_events(room_id)
---   output:  table { tasks: number, columns: { open: {id...}, closed: {id...} } }
+--   purpose: Kanban columns of the room's tasks; the host folds the events into
+--            cards (add plus every later patch) and bounds them.
+--   input:   hub_task_cards(room_id) -> { total, items }
+--   output:  table { tasks, columns: { open: {card...}, closed: {card...} } },
+--            card = { id, title, priority?, assignee?, dep? }
 --   sideEffects: none
 -- kanban_data:end
-local function kanban_data(events)
-    local order, state = {}, {}
-    for _, ev in ipairs(events) do
-        local id = ev.id
-        if type(id) == "string" then
-            if state[id] == nil then
-                state[id] = "open"
-                order[#order + 1] = id
-            end
-            if ev.ev == "close" or ev.ev == "done" or ev.status == "done" then
-                state[id] = "closed"
-            end
-        end
-    end
+local function kanban_data(cards)
     local columns = { open = {}, closed = {} }
-    for _, id in ipairs(order) do
-        local col = columns[state[id]]
-        col[#col + 1] = id
+    for _, c in ipairs(cards.items) do
+        local col = c.closed and columns.closed or columns.open
+        col[#col + 1] = {
+            id = c.id,
+            title = c.title,
+            priority = c.priority,
+            assignee = c.assignee,
+            dep = c.dep,
+        }
     end
-    return { tasks = #order, columns = columns }
+    return { tasks = cards.total, columns = columns }
 end
 
 -- graph_data:start
@@ -108,25 +101,16 @@ end
 --            dependency a task event declares (depends_on), plus the length of
 --            the longest dependency chain (critical path; 0 without edges).
 --            Cycles are cut by a visiting set.
---   input:   task events from hub_room_events(room_id)
+--   input:   task cards from hub_task_cards(room_id).items
 --   output:  table { nodes: {id...}, edges: {{from, to}...}, critical_path: number }
 --   sideEffects: none
 -- graph_data:end
-local function graph_data(events)
-    local nodes, seen, edges = {}, {}, {}
-    for _, ev in ipairs(events) do
-        local id = ev.id
-        if type(id) == "string" and not seen[id] then
-            seen[id] = true
-            nodes[#nodes + 1] = id
-        end
-        local deps = ev.depends_on
-        if type(id) == "string" and type(deps) == "table" then
-            for _, dep in ipairs(deps) do
-                if type(dep) == "string" then
-                    edges[#edges + 1] = { from = dep, to = id }
-                end
-            end
+local function graph_data(cards)
+    local nodes, edges = {}, {}
+    for _, card in ipairs(cards) do
+        nodes[#nodes + 1] = card.id
+        for _, dep in ipairs(card.depends_on or {}) do
+            edges[#edges + 1] = { from = dep, to = card.id }
         end
     end
     local adj = {}
@@ -167,15 +151,51 @@ local function graph_data(events)
     return { nodes = nodes, edges = edges, critical_path = critical }
 end
 
--- journal_data:start
---   purpose: Journal part of the view: the room's journal tail as returned by
---            the read surface, with its length.
+-- journal_rows:start
+--   purpose: Journal lines as the client's JournalRow reads them: kind, text and
+--            either time (a ready string) or ts (unix seconds; hub numeric
+--            stamps are milliseconds).
 --   input:   journal tail from hub_journal_tail(room_id)
---   output:  table { lines: number, entries: {line...} }
+--   output:  array of rows
+--   sideEffects: none
+-- journal_rows:end
+local function journal_rows(tail)
+    local rows = {}
+    for _, line in ipairs(tail) do
+        local row = { kind = line.kind or "note", text = line.text or "", agent = line.agent }
+        if type(line.ts) == "string" then
+            row.time = line.ts
+        elseif type(line.ts) == "number" then
+            row.ts = line.ts > 1e11 and math.floor(line.ts / 1000) or line.ts
+        end
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
+-- journal_data:start
+--   purpose: Journal part of the view: the rows of the tail, with their number.
+--   input:   journal tail from hub_journal_tail(room_id)
+--   output:  table { lines: number, entries: {row...} }
 --   sideEffects: none
 -- journal_data:end
 local function journal_data(tail)
-    return { lines = #tail, entries = tail }
+    local rows = journal_rows(tail)
+    return { lines = #rows, entries = rows }
+end
+
+-- people_data:start
+--   purpose: Presence part of the view as the client reads it.
+--   input:   hub_presence() rows
+--   output:  array of { name, note?, state? }
+--   sideEffects: none
+-- people_data:end
+local function people_data(rows)
+    local people = {}
+    for _, p in ipairs(rows) do
+        people[#people + 1] = { name = p.agent or p.name, note = p.status or p.note, state = p.state }
+    end
+    return people
 end
 
 -- digest_data:start
@@ -200,7 +220,7 @@ local function digest_data(tail)
     for _, kind in ipairs(order) do
         metrics[#metrics + 1] = { label = kind, values = { counts[kind] } }
     end
-    return { rows = tail, metrics = metrics }
+    return { rows = journal_rows(tail), metrics = metrics }
 end
 
 -- attempts_data:start
@@ -303,7 +323,8 @@ end
 --            from the vocabulary or without a data source is served as
 --            HubFallback. No vocabulary at all (env unset / file unreadable)
 --            degrades the whole view to one HubFallback widget.
---   input:   room_id (string) — project room "!hub-<slug>:hubd".
+--   input:   room_id (string) — project room "!hub-<slug>:hubd", or the plugin
+--            room "!hubd-hub:hubd" for the whole hub.
 --   output:  table { data = { view: "HubWhole", by_role: { role = type } },
 --            widgets: {{type, role, data?, composition}, ...} }, where
 --            composition lists every vocabulary name of that role.
@@ -323,12 +344,13 @@ function hub_widget_view(room_id)
     local room = room_id or ""
     local events = hub_room_events(room)
     local tail = hub_journal_tail(room)
-    local presence = hub_presence()
+    local people = people_data(hub_presence())
     local laws = hub_laws(room)
+    local cards = hub_task_cards(room)
     local data = {
-        kanban = kanban_data(events),
-        graph = graph_data(events),
-        presence = { people = presence },
+        kanban = kanban_data(cards),
+        graph = graph_data(cards.items),
+        presence = { people = people },
         laws = { laws = laws },
         journal = journal_data(tail),
         attempts = attempts_data(events, tail),
