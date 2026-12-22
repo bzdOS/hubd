@@ -389,6 +389,155 @@ function hub_widget_view(room_id)
     }
 end
 
+-- named_project:start
+--   purpose: The project an action names, as a slug: a room id or a slug.
+--   input:   args table
+--   output:  slug or nil
+--   sideEffects: none
+-- named_project:end
+local function named_project(args)
+    local p = args.project
+    if type(p) ~= "string" or p == "" then
+        return nil
+    end
+    return p:match("^!hub%-(.-):hubd$") or p
+end
+
+-- write_project:start
+--   purpose: The project a new record goes to: the named one (created when
+--            new), else the hub's first project.
+--   input:   args table
+--   output:  slug
+--   sideEffects: may create the project card
+-- write_project:end
+local function write_project(args)
+    local name = named_project(args)
+    if not name then
+        local first = hub_rooms()[1]
+        name = first and first.id:match("^!hub%-(.-):hubd$") or "home"
+    end
+    return hub_ensure_project(name)
+end
+
+local TASK_STATUS = {
+    open = true, todo = true, in_progress = true, blocked = true, done = true, closed = true,
+}
+
+local function required(args, key)
+    local v = args[key]
+    if type(v) ~= "string" or v == "" then
+        error("missing " .. key, 0)
+    end
+    return v
+end
+
+local ACTIONS = {}
+
+function ACTIONS.task_add(args)
+    local title = required(args, args.title and "title" or "text")
+    local id, project = hub_new_id(), write_project(args)
+    hub_write_task({
+        ev = "add",
+        id = id,
+        t = {
+            id = id,
+            text = title,
+            project = project,
+            importance = args.priority or args.importance or "normal",
+            assignee = args.assignee,
+            depends_on = args.depends_on,
+            status = "open",
+            created = hub_now(),
+        },
+    })
+    return { id = id, project = project }
+end
+
+function ACTIONS.task_set(args)
+    local id = required(args, "id")
+    if not hub_task_card(id) then
+        error("unknown task " .. id, 0)
+    end
+    if args.status ~= nil and not TASK_STATUS[args.status] then
+        error("unknown status " .. tostring(args.status), 0)
+    end
+    local patch = {
+        status = args.status,
+        text = args.title or args.text,
+        importance = args.priority or args.importance,
+        assignee = args.assignee,
+        depends_on = args.depends_on,
+    }
+    if next(patch) == nil then
+        error("nothing to change", 0)
+    end
+    if args.status == "done" then
+        patch.done = hub_now()
+    end
+    hub_write_task({ ev = "set", id = id, patch = patch })
+    return { id = id }
+end
+
+-- Without a project the list spans the whole hub; status is "open" or "closed".
+function ACTIONS.task_list(args)
+    local cards = hub_task_cards(named_project(args) or "!hubd-hub:hubd")
+    local items = {}
+    for _, c in ipairs(cards.items) do
+        if args.status == nil or (args.status == "closed") == c.closed then
+            items[#items + 1] = c
+        end
+    end
+    return { total = cards.total, items = items }
+end
+
+function ACTIONS.report(args)
+    local project = write_project(args)
+    hub_write_journal({
+        agent = args.agent or hub_node(),
+        project = project,
+        kind = args.kind or "fact",
+        text = required(args, "text"),
+        task = args.task,
+    })
+    return { project = project }
+end
+
+function ACTIONS.whatsnew(args)
+    local project = named_project(args)
+    local room = project and ("!hub-" .. project .. ":hubd") or "!hubd-hub:hubd"
+    return {
+        journal = journal_rows(hub_journal_tail(room, args.limit and math.floor(args.limit))),
+        tasks = hub_task_cards(room).items,
+    }
+end
+
+-- With a status or state the caller's row is written first; answers who is here.
+function ACTIONS.presence(args)
+    if args.status or args.state then
+        hub_write_presence({
+            agent = args.agent or hub_node(),
+            status = args.status,
+            state = args.state,
+        })
+    end
+    return { people = people_data(hub_presence()) }
+end
+
+-- hub_call:start
+--   purpose: One hub action by name, for a host that lets the plugin write
+--            (it provides the hub_write_* primitives).
+--   input:   tool name, args table
+--   output:  result table; error text on a bad call
+--   sideEffects: what the action writes into the hub files
+-- hub_call:end
+function hub_call(tool, args)
+    local action = ACTIONS[tool]
+    if not action then
+        error("unknown tool " .. tostring(tool), 0)
+    end
+    return action(args)
+end
+
 -- hub_plugin_answer:start
 --   purpose: Turn one role-chat answer into a typed host outbox write:
 --            hub_send(room_id, {kind="answer", card=<card id>, value=yes|no}).
