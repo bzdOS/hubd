@@ -213,8 +213,8 @@ const HL = mktmp();
   // task get --json took the flag and printed the text view anyway
   const tj = cli(['task', 'get', String(uid), '--json'], { env });
   let tjo = null; try { tjo = JSON.parse(tj.stdout); } catch {}
-  ok(tj.code === 0 && tjo && String(tjo.task.id) === String(uid) && tjo.task.assignee === 'new-role' && Array.isArray(tjo.blockedBy) && Array.isArray(tjo.blocks) && 'cost' in tjo,
-    `task get --json: stdout is one JSON object, the task with its links and cost (task ${tjo && tjo.task && tjo.task.id}, id ${uid})`);
+  ok(tj.code === 0 && tjo && String(tjo.task.id) === String(uid) && tjo.task.assignee === 'new-role' && Array.isArray(tjo.blockedBy) && Array.isArray(tjo.blocks),
+    `task get --json: stdout is one JSON object, the task with its links (task ${tjo && tjo.task && tjo.task.id}, id ${uid})`);
   const tjf = cli(['task', 'get', '--json', String(uid)], { env });
   let tjfo = null; try { tjfo = JSON.parse(tjf.stdout); } catch {}
   ok(tjfo && String(tjfo.task.id) === String(uid), 'task get: --json before the id reads the same task');

@@ -648,12 +648,3 @@ function checkOf(B) {
   return { ok, sessions: B.sessions.tok, bound: parts.task, unbound: parts.unbound, probes: parts.probe,
     sessionTotalsDiffer: B.sessions.totalsDiffer };
 }
-
-/** What one task cost, for hub task get; null when the hub holds no sessions or none touched it. */
-export function taskCost(id) {
-  if (!ledgerFiles().length) return null;
-  const s = statsOf({ task: id }, false).task;
-  if (!s || (!s.attempts && !s.tokens && !s.outcome)) return null;
-  const { attemptList, title, status, ...rest } = s;
-  return { ...rest, attemptList };
-}

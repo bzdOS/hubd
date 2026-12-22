@@ -24,7 +24,7 @@ import { CARD_ATTRS, CARD_DRIVER, installCardDriver, removeCardDriver } from './
 import { STATE_ATTRS, STATE_DRIVER, installStateDriver, removeStateDriver } from './lib/statemerge.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
 import { runSessionsIngest } from './lib/sessions.mjs';
-import { runStats, runPricePull, runPriceMap, runPriceList, taskCost } from './lib/stats.mjs';
+import { runStats, runPricePull, runPriceMap, runPriceList } from './lib/stats.mjs';
 import { runCardsCompact, runCardsMergeSections, runCardsMerge } from './lib/cards.mjs';
 import { runRecall } from './lib/recall.mjs';
 import { renderPrep } from './lib/prep.mjs';
@@ -856,9 +856,7 @@ command('task', () => {
     const r = runTaskGet({ id });
     const t = r.task;
     if (args.includes('--json')) {
-      // the whole answer of hub_task_get, with the cost the text view prints as its last line
-      let cost = null; try { cost = taskCost(t.id); } catch {}
-      console.log(JSON.stringify({ ...r, cost })); done(0);
+      console.log(JSON.stringify(r)); done(0);   // the whole answer of hub_task_get
     }
     console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}`);
     console.log(t.text);
@@ -877,8 +875,6 @@ command('task', () => {
     for (const [label, rows] of [['blocked by', r.holding && r.holding.length ? r.blockedBy.filter(x => x.status !== 'open') : r.blockedBy], ['blocks', r.blocks]]) {
       if (rows.length) console.log(`${label}: ` + rows.map(x => `#${x.id} (${x.status})`).join(', '));
     }
-    let c = null; try { c = taskCost(t.id); } catch {}
-    if (c) console.log(`cost: ${costLine(c)}` + (c.outcome ? ` · ${c.outcome}ed` : '') + '  (hub stats --task ' + t.id + ' for the attempts)');
     if (r.standing) printThread(r);
   } else if (sub === 'prep') {
     /* The prep of one task, as hub_task_prep writes it. --step, --file and --trap repeat, one value

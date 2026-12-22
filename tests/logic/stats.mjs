@@ -201,9 +201,12 @@ ok(a1.code === 0 && a1.stdout === a2.stdout && a1.stdout.length > 100, 'stats --
 ok(cli(['stats', '--group', 'model', '--json'], { env }).stdout === cli(['stats', '--group', 'model', '--json'], { env }).stdout, 'stats --group model: the same, twice');
 const txt = cli(['stats', '--check'], { env });
 ok(txt.code === 0 && /check: ok/.test(txt.out) && /READ/.test(txt.out) && /MEASURED/.test(txt.out), 'hub stats: the text view, check ok');
-ok(/cost: .*accepted/.test(cli(['task', 'get', 'cedar-1'], { env }).out), 'hub task get: a cost line');
-ok(/cost: /.test(cli(['task', 'get', 'cedar-1'], { env }).out) && stats.taskCost('cedar-1').attempts === 1, 'taskCost: one attempt');
-ok(stats.taskCost('cedar-1').tokens === 198, 'taskCost: its tokens');
+{
+  const g = cli(['task', 'get', 'cedar-1', '--json'], { env }), c = stats.runStats({ task: 'cedar-1' }).task;
+  ok(g.code === 0 && !('cost' in JSON.parse(g.stdout)) && !/cost: /.test(cli(['task', 'get', 'cedar-1'], { env }).out),
+    'hub task get: reads the task, not the ledger (cost is hub stats --task)');
+  ok(c.attempts === 1 && c.tokens === 198 && /accepted/.test(cli(['stats', '--task', 'cedar-1'], { env }).out), 'hub stats --task: one attempt, its tokens, its outcome');
+}
 ok(/group week/.test(cli(['stats', '--group', 'week'], { env }).out), 'stats: an unknown group is refused');
 
 /* ── A changed session is taken in again, whole ── */

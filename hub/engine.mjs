@@ -15,7 +15,7 @@ import {
   PRESET,
 } from './lib/core.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
-import { runStats, taskCost } from './lib/stats.mjs';
+import { runStats } from './lib/stats.mjs';
 import { runRecall } from './lib/recall.mjs';
 import { queueWait, queueWaitAll, queueAck, queueDefer, queueSendChecked, queueForward } from './lib/queue.mjs';
 import { sessionId, subscriberId } from './lib/session.mjs';
@@ -141,7 +141,7 @@ const TOOLS = [
     }, required: ['project', 'text', 'by'] } },
 
   { name: 'hub_task_get',
-    description: 'ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, when the task touches another project, `review`: who must rule, who has, what each said, and the exact command. Once the hub holds sessions (hub sessions ingest), also `cost`: the tokens its attempts spent, at list price, and the verdict on them. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.',
+    description: 'ONE task by id, plus what it is blocked by and what it blocks, `holding` (each open task it waits on, who has it or null, and when it last moved: why an epic is not done), and, when the task touches another project, `review`: who must rule, who has, what each said, and the exact command. What its attempts cost is hub_stats {task}. When anyone has recorded an attempt on it (hub_attempt), also the thread: `standing` first (lenses already dead and why, spaces covered, leads waiting for someone, claims and where their review stands), then the attempts themselves, newest last. Read the standing before you start on a task: repeating a dead lens without a new argument wastes the run. Use this when you know the id — do NOT go guessing project × status combinations with hub_task_list. Know a keyword but not the id? hub_search first.',
     inputSchema: { type: 'object', properties: {
       id: { type: ['integer', 'string'], description: 'bare number or a node-scoped id like "pine-3"' },
     }, required: ['id'] } },
@@ -597,13 +597,9 @@ const DISPATCH = {
       textPreview: String(t.text || '').slice(0, 80) + (String(t.text || '').length > 80 ? '…' : '') };
   },
   hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_review: runTaskReview, hub_card_link: runCardLink,
-  // cost: only once the hub holds sessions; a ledger it cannot read never costs the task itself
   hub_attempt: runAttemptAdd, hub_task_prep: runTaskPrep, hub_prep: runPrep, hub_holds: runHolds, hub_hold_set: runHoldSet, hub_holds_run: runHoldsRun,
-  hub_task_get: (a) => {
-    const r = runTaskGet(a);
-    let cost = null; try { cost = taskCost(r.task.id); } catch {}
-    return cost ? { ...r, cost } : r;
-  },
+  // what a task cost is hub_stats {task}: it replays the whole ledger, and a read of one task must not
+  hub_task_get: runTaskGet,
   hub_stats: runStats,
   // root: teamRoot() captured synchronously here, same reasoning as hub_queue_send/wait below —
   // a plain string value, not a live reference, so a concurrent HTTP request repointing

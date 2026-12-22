@@ -5,6 +5,11 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **Reading one task no longer replays the whole ledger.** `hub task get` and `hub_task_get` ended with
+  the task's cost, and to print that one line they bound every session of the hub to its task: on a
+  hub with 60 MB of journal a read took 7.3 s of processor, and the MCP server answered nobody
+  meanwhile. The cost is `hub stats --task <id>` (`hub_stats {task}`); the read takes 0.2 s. A task
+  reference is resolved from an index instead of a scan of every task, which halves `hub stats`.
 - **A goal says what must be true for it, and how each statement is checked.** A goal was one task
   and the tasks under it; what it meant lived in the words of whoever set it. On one hub a product's
   schema had 259 interface elements and no scenario touched 210 of them, and a feature its owner

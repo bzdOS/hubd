@@ -3527,12 +3527,28 @@ function misshapenDone(line, tasks) {
  * there), else as the one task whose id ends in -N, since roles leave the node's prefix out. Of
  * several, those of the project; still several, it resolves to none and names them. A DONE: line,
  * a VERDICT: line, a queue header and the stats read a reference by this one rule. */
+const refIndexes = new WeakMap();
+/* The stats resolve one reference per order and per touched task of the whole ledger: a scan of
+ * every task for each took half of a seven-second read. The index is rebuilt when tasks were added. */
+function refIndex(tasks) {
+  let x = refIndexes.get(tasks);
+  if (x && x.size === tasks.length) return x;
+  x = { size: tasks.length, ids: new Set(), byNumber: new Map() };
+  for (const t of tasks) {
+    const id = String(t.id), m = /-(\d+)$/.exec(id);
+    x.ids.add(id);
+    if (m) (x.byNumber.get(m[1]) || (x.byNumber.set(m[1], []), x.byNumber.get(m[1]))).push(t);
+  }
+  refIndexes.set(tasks, x);
+  return x;
+}
 export function resolveTaskRef(raw, tasks, { project, node } = {}) {
   const id = String(raw).trim().replace(/^#/, '').trim();   // "DONE: #a, #b" hands over " #b"
-  if (tasks.some(t => String(t.id) === id)) return { id, known: true };
+  const { ids, byNumber } = refIndex(tasks);
+  if (ids.has(id)) return { id, known: true };
   if (!/^\d+$/.test(id)) return { id, known: false };
-  if (node && tasks.some(t => String(t.id) === `${node}-${id}`)) return { id: `${node}-${id}`, known: true };
-  let hits = tasks.filter(t => String(t.id).endsWith('-' + id));
+  if (node && ids.has(`${node}-${id}`)) return { id: `${node}-${id}`, known: true };
+  let hits = byNumber.get(id) || [];
   if (hits.length > 1 && hits.some(t => t.project === project)) hits = hits.filter(t => t.project === project);
   if (hits.length === 1) return { id: String(hits[0].id), known: true };
   return hits.length ? { id, known: false, ambiguous: hits.map(t => String(t.id)) } : { id, known: false };
