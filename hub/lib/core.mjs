@@ -6094,7 +6094,7 @@ export function runHoldsRun(a = {}) {
       for (const f of flipped) {
         const h = holds.find(x => x.n === f.n);
         journalAppend({ ts: now(), project, agent: author, kind: 'note',
-          text: `hold ${f.n} of the goal #${cur.id} ${f.ok ? 'holds' : 'DOES NOT HOLD'}${f.was == null ? ' (first run)' : ''}: ${cutTo(h.text, 120)} · ${cutTo(h.check, 80)}` });
+          text: `hold ${f.n} of the goal #${cur.id} ${f.ok ? 'holds' : 'DOES NOT HOLD'}${f.timedOut ? ` (the check ran over ${timeoutS}s and was killed: a slow check or a queue, not a measured failure)` : ''}${f.was == null ? ' (first run)' : ''}: ${cutTo(h.text, 120)} · ${cutTo(h.check, 80)}` });
       }
     }
     return { project, goal: cur.id, results, skipped, flipped };

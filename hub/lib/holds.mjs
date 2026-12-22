@@ -102,8 +102,8 @@ export function applyResults(holds = [], results = [], { ts, node } = {}) {
     const r = by.get(Number(h.n));
     if (!r || !live(h) || h.kind !== 'machine') return h;
     if (h.last && h.last.ok === !!r.ok) return h;
-    flipped.push({ n: h.n, ok: !!r.ok, was: h.last ? h.last.ok : null });
-    return { ...h, last: { ok: !!r.ok, ts, node } };
+    flipped.push({ n: h.n, ok: !!r.ok, was: h.last ? h.last.ok : null, ...(r.timedOut ? { timedOut: true } : {}) });
+    return { ...h, last: { ok: !!r.ok, ts, node, ...(r.timedOut ? { timedOut: true } : {}) } };
   });
   return { holds: next, flipped };
 }
@@ -120,7 +120,7 @@ export function renderHolds(holds = []) {
     out.push(`  ${String(r.n).padStart(2)}. [${MARK[r.state]}] ${r.text}`);
     if (r.said) out.push(`      said: ${r.said}`);
     else out.push('      a reading by ' + (r.by || '?') + ': not confirmed by the one who decides');
-    if (r.kind === 'machine') out.push(`      check: ${r.check}  (in ${r.dir})` + (r.last ? `  ${r.last.ok ? 'passed' : 'FAILED'} since ${r.last.ts || '?'} on ${r.last.node || '?'}` : ''));
+    if (r.kind === 'machine') out.push(`      check: ${r.check}  (in ${r.dir})` + (r.last ? `  ${r.last.ok ? 'passed' : r.last.timedOut ? 'TIMED OUT' : 'FAILED'} since ${r.last.ts || '?'} on ${r.last.node || '?'}` : ''));
     // `since`: applyResults stamps a result only when it flips, so the time is when the state
     // began, not the last run — 21.12 a check red since 18.12 read as "not run for three days".
     else if (r.kind === 'human') out.push(`      human: ${r.human}`);
