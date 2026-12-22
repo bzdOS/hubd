@@ -487,7 +487,7 @@ function ACTIONS.task_list(args)
             items[#items + 1] = c
         end
     end
-    return { total = cards.total, items = items }
+    return { total = cards.total, open = cards.open, items = items }
 end
 
 function ACTIONS.report(args)
