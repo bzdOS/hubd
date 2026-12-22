@@ -4,8 +4,8 @@
 -- hub: role answers and ✅/❌ reactions leave only through the host's hub_send
 -- outbox as typed {kind, card, value} payloads, drained by the hub tick.
 -- Widget names come exclusively from the vocabulary served by
--- hub_widgets_vocab(): a part whose role the vocabulary lacks, or whose data
--- source this read surface does not have, is served as HubFallback instead.
+-- hub_widgets_vocab(): a part with nothing to show is left out of the view, and
+-- a part with content whose role the vocabulary lacks is served as HubFallback.
 
 -- hub_plugin_overview:start
 --   purpose: Aggregate the hub read surface for one project room: room count
@@ -48,9 +48,9 @@ local VIEW_ROLES = {
 }
 
 -- fallback_widget:start
---   purpose: The one widget served for a part that cannot be built: its role
---            has no widget name in the vocabulary, or the read surface has no
---            data for it. Agreed degradation path of the view.
+--   purpose: The one widget served for a part that cannot be drawn: it has
+--            content but its role has no widget name in the vocabulary. Agreed
+--            degradation path of the view.
 --   input:   none
 --   output:  widget name string
 --   sideEffects: none
@@ -316,12 +316,26 @@ local function card_data(events)
     return { n = #list, cards = list }
 end
 
+-- filled:start
+--   purpose: A part is in the view only when it has something to show; the
+--            client would otherwise draw a dash or a bare heading.
+--   input:   the list the part is made of, the part
+--   output:  the part, or nil for an empty list
+--   sideEffects: none
+-- filled:end
+local function filled(list, part)
+    if #list == 0 then
+        return nil
+    end
+    return part
+end
+
 -- hub_widget_view:start
 --   purpose: The "HubWhole" rfw description of one project room: each part of
 --            VIEW_ROLES carries the widget name its vocabulary role assigns
---            plus the hub data this read surface can give it; a role missing
---            from the vocabulary or without a data source is served as
---            HubFallback. No vocabulary at all (env unset / file unreadable)
+--            plus the hub data this read surface can give it; a role without
+--            content is left out, a role with content but no vocabulary name is
+--            served as HubFallback. No vocabulary at all (env unset / file unreadable)
 --            degrades the whole view to one HubFallback widget.
 --   input:   room_id (string) — project room "!hub-<slug>:hubd", or the plugin
 --            room "!hubd-hub:hubd" for the whole hub.
@@ -347,44 +361,48 @@ function hub_widget_view(room_id)
     local people = people_data(hub_presence())
     local laws = hub_laws(room)
     local cards = hub_task_cards(room)
+    local attempts = attempts_data(events, tail)
+    local thread = card_data(hub_tasks(room))
     local data = {
-        kanban = kanban_data(cards),
-        graph = graph_data(cards.items),
-        presence = { people = people },
-        laws = { laws = laws },
-        journal = journal_data(tail),
-        attempts = attempts_data(events, tail),
-        morning = digest_data(tail),
-        whatsnew = digest_data(tail),
+        kanban = filled(cards.items, kanban_data(cards)),
+        graph = filled(cards.items, graph_data(cards.items)),
+        presence = filled(people, { people = people }),
+        laws = filled(laws, { laws = laws }),
+        journal = filled(tail, journal_data(tail)),
+        attempts = filled(attempts.attempts, attempts),
+        morning = filled(tail, digest_data(tail)),
+        whatsnew = filled(tail, digest_data(tail)),
         -- thread_card:start
         --   purpose: Card (task root plus its answers, each with the agent
         --            signature) for the thread role; the widget name comes
         --            only from the vocabulary, else the loop serves fallback.
         --   input:   hub_tasks(room) task events for the project room.
-        --   output:  data.thread card part; a nil part leaves the role on
-        --            HubFallback. Read-only; no plugin storage, no writes.
+        --   output:  data.thread card part, absent without task events.
+        --            Read-only; no plugin storage, no writes.
         -- thread_card:end
-        thread = card_data(hub_tasks(room)),
+        thread = filled(thread.cards, thread),
     }
     local widgets, by_role = {}, {}
     for _, role in ipairs(VIEW_ROLES) do
-        local name = first_widget(vocab, role)
         local part = data[role]
-        local w = { role = role, composition = {} }
-        for _, n in ipairs(vocab.by_role[role] or {}) do
-            w.composition[#w.composition + 1] = n
+        if part ~= nil then
+            local name = first_widget(vocab, role)
+            local w = { role = role, composition = {} }
+            for _, n in ipairs(vocab.by_role[role] or {}) do
+                w.composition[#w.composition + 1] = n
+            end
+            if name ~= nil then
+                w.type = name
+                w.data = part
+            else
+                w.type = FALLBACK_WIDGET
+            end
+            widgets[#widgets + 1] = w
+            by_role[role] = w.type
         end
-        if name ~= nil and part ~= nil then
-            w.type = name
-            w.data = part
-        else
-            w.type = FALLBACK_WIDGET
-        end
-        widgets[#widgets + 1] = w
-        by_role[role] = w.type
     end
     return {
-        data = { view = "HubWhole", by_role = by_role },
+        data = { view = "HubWhole", by_role = next(by_role) and by_role or nil },
         widgets = widgets,
     }
 end
