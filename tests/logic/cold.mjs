@@ -34,9 +34,12 @@ const hub = (d, ...a) => cli(a, { env: { ...env, HUBD_DIR: d, HUBD_NODE: path.ba
 const session = (id, t = 1e12, v = 1) => JSON.stringify({ id, v, t0: t, t1: t, rd: 4, x: crypto.randomBytes(1500).toString('base64') }) + '\n';
 const put = (d, name, ...ids) => fs.appendFileSync(path.join(d, name), ids.map(i => session(i)).join(''));
 const many = (p, n) => Array.from({ length: n }, (_, i) => `${p}-${i}`);
-const ledger = (d) => fs.readdirSync(d).filter(f => /^ledger\..+\.jsonl$/.test(f)).sort();
+const ledgerAll = (d) => fs.readdirSync(d).filter(f => /^ledger\..+\.jsonl$/.test(f)).sort();
+const ledger = (d) => ledgerAll(d).filter(f => !f.endsWith('._moved.jsonl'));
+const textOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+const rowsOf = (file) => textOf(file).split('\n').filter(Boolean).map(l => JSON.parse(l));
 const inCold = (d) => ledger(path.join(d, 'cold'));
-const atMirror = (repo, re) => g(repo, 'ls-tree', '--name-only', 'main').split('\n').filter(f => re.test(f));
+const atMirror = (repo, re) => g(repo, 'ls-tree', '--name-only', 'main').split('\n').filter(f => re.test(f) && !f.endsWith('._moved.jsonl'));
 const sessionsOf = async (d) => {
   core.setHubBase(d);
   const { readLedger } = await import(path.join(REPO, 'hub/lib/sessions.mjs'));
@@ -85,6 +88,10 @@ const n = /(\d+) lines before = (\d+) lines/.exec(r.out);
 ok(r.code === 0 && n && n[1] === '151' && n[2] === '151', `the move says the ledger before and after plus cold is the same (${r.out.trim().split('\n').slice(-2)[0]})`);
 ok(ledger(oak).join() === 'ledger.oak.jsonl' && inCold(oak).length === 3, 'the closed segments are in cold, the live file stays');
 ok(await sessionsOf(oak) === all, 'and the ledger reads the same');
+const stubs = rowsOf(path.join(oak, 'ledger.oak._moved.jsonl'));
+ok(stubs.length === 150 && stubs.every(s => s.v === 1 && s.rd === 4 && s.t0 === 1e12 && !s.log.length && !s.x), `one stub per session that left (${stubs.length})`);
+const whole1 = (await import(path.join(REPO, 'hub/lib/sessions.mjs'))).readLedger().find(s => s.id === 'oak-a-0');
+ok(!!whole1.x && !whole1.log, 'at an equal version the row in cold is the one read, not the stub');
 
 // cold's mirror away: the removal does not leave the node, and nothing is put back
 fs.renameSync(coldMirror, coldMirror + '.away');
@@ -159,5 +166,35 @@ ok(hub(solo, 'cold', 'init').code === 0, 'cold without a mirror');
 r = hub(solo, 'gc', '--apply', '--by', 'tester');
 ok(r.code === 0 && inCold(solo).length === 1 && ledger(solo).join() === 'ledger.solo-2026-11.jsonl', `hub gc moves old committed segments, an uncommitted one waits (${r.code})`);
 ok(g(solo, 'status', '--porcelain', '--', 'ledger.solo-2026-10.jsonl') === '' && g(solo, 'ls-files', 'ledger.solo-2026-10.jsonl') === '', 'and commits the removal');
+
+// an ingest of a hubd from before cold, the whole installed package, on a node with no cold clone
+const oldHub = [process.env.HUBD_TEST_OLD_HUBD, path.join(path.dirname(process.execPath), '../lib/node_modules/@bzdos/hubd'), '/usr/local/lib/node_modules/@bzdos/hubd']
+  .find(d => d && fs.existsSync(path.join(d, 'hub/cli.mjs')) && !fs.existsSync(path.join(d, 'hub/lib/cold.mjs')));
+if (oldHub) {
+  const d = mktmp();
+  const at = (cli_, ...a) => spawnSync(process.execPath, [path.join(cli_, 'hub/cli.mjs'), ...a], { env: { ...env, HOME: d, HUBD_DIR: path.join(d, 'hub'), HUBD_NODE: 'ash' }, encoding: 'utf8' });
+  execFileSync('git', ['init', '-q', '-b', 'main', path.join(d, 'hub')], { env });
+  const lines = [];
+  for (let i = 0; i < 6; i++) {
+    const t = 1.79e12 + i * 60000;
+    lines.push({ table: 'session', row: { id: `s${i}`, time_created: t, time_updated: t + 9, directory: '/w', agent: 'worker' } },
+      { table: 'message', row: { id: `m${i}`, session_id: `s${i}`, time_created: t, data: JSON.stringify({ role: 'assistant', modelID: 'm', providerID: 'p' }) } },
+      { table: 'part', row: { id: `p${i}`, message_id: `m${i}`, session_id: `s${i}`, time_created: t, data: JSON.stringify({ type: 'step-finish', tokens: { input: 100, output: 10 }, cost: 0.001 }) } });
+  }
+  const client = path.join(d, 'client.jsonl');
+  fs.writeFileSync(client, lines.map(l => JSON.stringify(l)).join('\n') + '\n');
+  const ingest = () => at(oldHub, 'sessions', 'ingest', '--rows', client, '--db', 'a');
+  ok(ingest().status === 0, 'the old package takes six sessions in');
+  const hubDir = path.join(d, 'hub');
+  fs.renameSync(path.join(hubDir, 'ledger.ash.jsonl'), path.join(hubDir, 'ledger.ash-2026-10.jsonl'));
+  g(hubDir, 'add', '-A'); g(hubDir, ...who, 'commit', '-q', '-m', 'seed');
+  at(REPO, 'cold', 'init'); at(REPO, 'cold', 'move', '--apply');
+  fs.rmSync(path.join(hubDir, 'cold'), { recursive: true });
+  ok(ledger(hubDir).length === 0, 'its sessions have left, as on a node that only syncs');
+  const stubBytes = textOf(path.join(hubDir, 'ledger.ash._moved.jsonl'));
+  const again = ingest();
+  ok(again.status === 0 && ledger(hubDir).length === 0, `and the old ingest appends none of them again (${(again.stdout + again.stderr).split('\n')[0]})`);
+  ok(textOf(path.join(hubDir, 'ledger.ash._moved.jsonl')) === stubBytes, 'the stubs are untouched');
+} else console.log('SKIP the old ingest: no installed hubd from before cold here (HUBD_TEST_OLD_HUBD names one)');
 
 done();

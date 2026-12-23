@@ -272,11 +272,16 @@ the two places; run it again.
 cold's mirror. Until then it stays uncommitted and the run exits 9 or says `waiting`. A ledger file
 removed without its lines in cold is put back, as before.
 
+For every session that leaves, the move appends a stub to `ledger.<node>._moved.jsonl`, the moving
+node's own file: the id, the version and the times, no steps. An ingest reads it as "taken in
+already", so a node with no cold clone, or with a hubd from before `cold/`, does not append its
+old sessions to the hub again. A node with cold reads the whole row, and `hub stats` counts nothing
+for a stub.
+
 The order of the switch:
 
 1. Upgrade hubd on every node and wait until each has synced. A node with an older hubd takes the
-   removal without harm, but it does not read `cold/`, and if it takes in client sessions it appends
-   its old ones to the hub again.
+   removal without harm, but it does not read `cold/`: its `hub stats` counts the live ledger only.
 2. Make an empty bare repository for cold beside the hub's mirror: `git init --bare -b main
    <path>/hub-cold.git`.
 3. On one node: `hub cold init <url>`. It makes `HUB/cold` and sends it to the new mirror.
@@ -285,7 +290,7 @@ The order of the switch:
 5. On one node, after its sync: `hub cold move` lists what would move, `hub cold move --apply`
    moves it. Then run `mesh-sync.sh` there, or let the timer: cold goes first, the removal after it.
 6. Check: `hub stats` counts the same sessions on a node with cold, and the hub's mirror lists only
-   the live `ledger.<node>.jsonl` files.
+   the live `ledger.<node>.jsonl` files and the stubs, `ledger.<node>._moved.jsonl`.
 
 Later segments move with `hub gc --apply`, those untouched for `--days`. A node or a device without
 `cold/` has the live ledger only.

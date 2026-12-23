@@ -13,13 +13,19 @@
  *     difference and nothing is removed;
  *   - only then does the segment leave HUB. Stopped before that, it is in both places, and a reader
  *     takes each session once, in its newest version.
+ * What stays behind for a node with no cold clone is a stub, one line per moved session in
+ * ledger.<node>._moved.jsonl: its id, version, reader version and times, and no steps. An ingest of
+ * a hubd from before cold knows nothing of the other repository; the stubs are what tell it that
+ * those sessions are taken in already, so it does not append its whole history again. A reader with
+ * cold reads cold first and keeps the first of two equal versions: the whole row, never the stub.
+ *
  * The removal reaches the peers through mesh-sync, which lets it through only when cold on this
  * node's mirror already holds those lines. */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HUB, JOURNAL_NODE } from './base/env.mjs';
-import { readBytes, readDir, readObject, replaceFile, appendWhole, readText, withLock } from './base/fs.mjs';
+import { readBytes, readDir, readObject, replaceFile, appendWhole, readText, shareMode, withLock } from './base/fs.mjs';
 import { execGit } from './base/git.mjs';
 
 export const coldDir = () => path.join(HUB, 'cold');
@@ -125,6 +131,29 @@ export function coldPlan({ days = 0 } = {}) {
   return { ready: coldReady(), days, files, held };
 }
 
+/* Per session id, its newest row in these files' bytes. */
+function newestRows(parts) {
+  const best = new Map();
+  for (const bytes of parts) for (const l of bytes.toString('utf8').split('\n')) {
+    if (!l.trim()) continue;
+    let r; try { r = JSON.parse(l); } catch { continue; }
+    if (r && typeof r.id === 'string' && !(best.get(r.id)?.v >= r.v)) best.set(r.id, r);
+  }
+  return best;
+}
+
+export const stubFile = () => path.join(HUB, `ledger.${JOURNAL_NODE}._moved.jsonl`);
+
+/* A stub for every session that leaves and that no file staying in the hub speaks of as newly. */
+function leaveStubs(leaving, staying) {
+  const have = newestRows(staying);
+  const lines = [...newestRows(leaving).values()].filter(r => !(have.get(r.id)?.v >= r.v))
+    .map(({ id, v, rd, t0, t1 }) => JSON.stringify({ id, v, rd, t0, t1, log: [] }) + '\n');
+  if (!lines.length) return;
+  appendWhole(stubFile(), lines.join(''));
+  shareMode(stubFile());
+}
+
 /** Move the planned segments into cold. Returns what moved and the two measures that agreed. */
 export function coldMove({ days = 0 } = {}) {
   if (!coldReady()) throw new Error('this hub has no cold repository here: run `hub cold init <url>` first');
@@ -156,6 +185,8 @@ export function coldMove({ days = 0 } = {}) {
       if (!readBytes(path.join(HUB, f.file))?.equals(kept.get(f.file))) throw new Error(`${f.file} changed during the move: nothing moved`);
     }
 
+    // before the removal: stopped between the two, a session is in a stub and in its segment
+    leaveStubs([...kept.values()], stayed);
     const marker = '{"moved":["ledger"]}\n';
     if (readText(coldMarker()) !== marker) replaceFile(coldMarker(), marker);
     for (const f of plan.files) fs.unlinkSync(path.join(HUB, f.file));
@@ -164,7 +195,7 @@ export function coldMove({ days = 0 } = {}) {
     // with none is where the others fetch from: cold is already committed here, so the removal is too.
     let commit = null;
     if (isRepo() && !gitTry(HUB, ['remote']).split('\n').includes('origin')) {
-      const paths = ['cold.json', ...plan.files.map(f => f.file)];
+      const paths = ['cold.json', ...[stubFile()].filter(f => fs.existsSync(f)).map(f => path.basename(f)), ...plan.files.map(f => f.file)];
       git(HUB, ['add', '-A', '--', ...paths]);
       git(HUB, [...who(), 'commit', '-q', '-m', `cold: ${plan.files.length} ledger segment(s) moved`, '--', ...paths]);
       commit = git(HUB, ['rev-parse', '--short', 'HEAD']).trim();
