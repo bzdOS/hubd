@@ -267,6 +267,7 @@ const ENV = [
     ['HUBD_SESSION_AS', 'unset', 'Internal: the session id the shell resolved, passed to its engine (`none` for no session).'],
     ['HUBD_SUBSCRIBER_AS', 'unset', 'Internal: the queue subscriber id the shell resolved, passed to its engine (`none` for none).'],
     ['HUBD_KEY_DIR', '`~/.config/hubd/keys`', 'Where this user\'s role signing keys live (`hub key init`): one file per role, readable by this user only.'],
+    ['HUBD_SYNC_LOCK_AGE', '`600`', 'Seconds after which `mesh-sync.sh` takes a git lock left in the hub as abandoned, when no git process works there; one older than the machine\'s boot needs neither. It is moved to `.git/hubd-quarantine/`.'],
     ['HUBD_SYNC_SLOW', '`60`', 'Seconds a fetch of `mesh-sync.sh` may take before the run says so in its log (the fetch goes on; `HUBD_SYNC_TIMEOUT` is what stops it).'],
     ['HUBD_SYNC_VIA', 'unset', 'A remote of the hub that `mesh-sync.sh` syncs through first (a transport that carries git); when its fetch or its push fails, the same run goes through `origin` and says so. Direct git is never switched off. Unset: `origin` alone.'],
     ['HUBD_SYNC_PUSH_TRIES', '`3`', 'Pushes a run makes in all when another node\'s push wins the race; each one fetches and merges first. Every push also updates `refs/nodes/<node>`, so commits of a run that lost all its tries reach the branch through the next node to sync.'],

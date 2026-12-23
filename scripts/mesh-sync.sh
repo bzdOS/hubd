@@ -96,6 +96,12 @@
 #     name. Lines in cold that have not reached the mirror leave the removal waiting, uncommitted,
 #     for a run that gets cold out; lines that are not in cold at all are put back as any deleted
 #     log is. Cold's own files never change: an edit or a deletion there is undone from its HEAD.
+#   * WHAT A KILLED GIT LEFT BEHIND IS MOVED ASIDE. A node went down in the middle of a sync and
+#     came back with .git/ORIG_HEAD.lock and an empty .git/ORIG_HEAD: main was whole, and fifteen
+#     runs in a row still failed on the merge. A lock older than the machine's boot has no holder;
+#     a younger one is taken only when it is older than HUBD_SYNC_LOCK_AGE seconds (600) AND no git
+#     process works in this hub. An ORIG_HEAD that names nothing goes with them. All of it moves to
+#     .git/hubd-quarantine/<time>/, nothing is deleted.
 #   * PUSH FAILURE IS NOT DATA LOSS (exit 3). The commit is already local; the next run
 #     retries. A busy or briefly unreachable peer must not turn into an error you learn
 #     about by losing work.
@@ -295,6 +301,43 @@ share_perms() {
   chmod -R g+rwX . 2>/dev/null || true
   find . -type d ! -perm -g+s -exec chmod g+s {} + 2>/dev/null || true
 }
+
+# 0. WHAT A KILLED GIT LEFT BEHIND (see the top). Before anything that needs a ref or the index.
+boot_time() {
+  b="$(sed -n 's/^btime //p' /proc/stat 2>/dev/null)"
+  [ -n "$b" ] || b="$(sysctl -n kern.boottime 2>/dev/null | sed -n 's/^[^0-9]*sec = \([0-9][0-9]*\),.*/\1/p')"
+  echo "${b:-0}"
+}
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW_S"; }
+# git_busy -> a git process may be working in this hub. Where its folder cannot be read, it counts.
+git_busy() {
+  top="$(pwd -P)"
+  pids="$(pgrep '^git' 2>/dev/null)" || pids="$(ps -A -o pid= -o comm= 2>/dev/null | awk '$2 ~ /(^|\/)git/ {print $1}')"
+  for p in $pids; do
+    cwd="$(readlink "/proc/$p/cwd" 2>/dev/null)"
+    if [ -z "$cwd" ]; then kill -0 "$p" 2>/dev/null || [ -d "/proc/$p" ] || continue; return 0; fi
+    case "$cwd/" in "$top"/*) return 0 ;; esac
+    tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -qF -- "$top" && return 0
+  done
+  return 1
+}
+clear_leftovers() {
+  boot="$(boot_time)"; q=".git/hubd-quarantine/$(date -u +%Y%m%d-%H%M%S)"; moved=""
+  for f in $(find .git -type f -name '*.lock' ! -path '.git/hubd-*' 2>/dev/null) .git/ORIG_HEAD; do
+    [ -f "$f" ] || continue
+    if [ "$f" = .git/ORIG_HEAD ]; then
+      git rev-parse -q --verify 'ORIG_HEAD^{object}' >/dev/null 2>&1 && continue
+      [ "$(mtime "$f")" -lt "$boot" ] || ! git_busy || continue
+    elif [ "$(mtime "$f")" -ge "$boot" ]; then
+      [ $(( NOW_S - $(mtime "$f") )) -ge "${HUBD_SYNC_LOCK_AGE:-600}" ] && ! git_busy || continue
+    fi
+    mkdir -p "$q/${f%/*}" && mv "$f" "$q/$f" && moved="$moved $f"
+  done
+  [ -n "$moved" ] || return 0
+  echo "mesh-sync: moved aside what a killed git left:$moved -> $DIR/$q" >&2
+  journal_alarm note "mesh-sync: on $NODE, moved aside what a killed git left:$moved (kept in $q)"
+}
+clear_leftovers
 
 # THE COLD REPOSITORY, FIRST. Its own run of this script, with its own lock and every guard below;
 # what it brings is what the deletion guard of the main hub reads.
