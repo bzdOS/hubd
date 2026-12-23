@@ -3,10 +3,14 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  segmentBytes, now, escRe, loadPresence, ownerRoles, parseTs, requireAuthor, shareMode, touchPresenceIfOwner, withLock, assertProse, loadTasks,
-  resolveTaskRef, roleRegistry, refuseOffRole, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, setReportOpenBlocks,
-} from '../core.mjs';
+import { segmentBytes, shareMode, withLock } from '../base/fs.mjs';
+import { now, escRe, parseTs } from '../base/env.mjs';
+import { loadPresence, nodeKey, presenceAlive } from '../core/presence-presence.mjs';
+import { ownerRoles, roleRegistry, refuseOffRole, rulesConfig } from '../core/rules-read.mjs';
+import { requireAuthor, assertProse } from '../base/guard.mjs';
+import { touchPresenceIfOwner } from '../core/journal-write.mjs';
+import { loadTasks } from '../core/tasks-store.mjs';
+import { resolveTaskRef, setReportDelivery, setReportReplyAck, setReportOpenBlocks } from '../core/report-report.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import {
   acksPath, archiveQueueFile, assertRole, listShards, nodeName, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles,

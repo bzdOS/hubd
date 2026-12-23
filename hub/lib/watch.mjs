@@ -25,10 +25,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import {
-  HUB, acquireLock, atomicWrite, ensureGitignored, ensureLocalIgnores, journalFileEndMs, journalFiles, journalNodeOf,
-  parseTs, projectSlugSet, readJson, releaseLock, sinceToMs, withLock,
-} from './core.mjs';
+import { HUB, parseTs } from './base/env.mjs';
+import { acquireLock, atomicWrite, readJson, releaseLock, withLock } from './base/fs.mjs';
+import { ensureGitignored, ensureLocalIgnores } from './core/env-checks.mjs';
+import { journalFileEndMs, journalFiles, journalNodeOf, sinceToMs } from './core/journal-read.mjs';
+import { projectSlugSet } from './core/cards-read.mjs';
 
 export const WINDOW_DAYS = 7;
 /* A new cursor starts this far back: journal times are whole minutes, so an entry written in the

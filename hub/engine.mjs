@@ -6,22 +6,37 @@
 import fs from 'node:fs';
 import readline from 'node:readline';
 import path from 'node:path';
+import { VERSION, tenantKey, isCommons, setHubBase, ensureHubDirs, HUB } from './lib/base/env.mjs';
+import { runSync, ensureProtocol, harvestPrompt } from './lib/core/env-sync.mjs';
+import { runCardSet, runSectionAdd } from './lib/core/cards-commands.mjs';
+import { runReport } from './lib/core/report-report.mjs';
+import { runStatus, runGet, runSearch, runKanban, runInbox, runTrajectory } from './lib/core/views-read.mjs';
+import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runPrep, runTaskReview, runAttemptAdd } from './lib/core/tasks-commands.mjs';
+import { runTaskUpdate } from './lib/core/tasks-update.mjs';
 import {
-  VERSION, tenantKey, runSync, runCardSet, runReport, runStatus, runGet, runSearch, runSectionAdd, runTaskAdd,
-  runTaskList, runTaskUpdate, runTaskGet, runTaskPrep, runPrep, runHolds, runHoldSet, runHoldsRun, runTaskReview, runCardLink, runAttemptAdd, isCommons, assertNoLeak, commonsProtocol, runClaim, runClaimCheck, runRelease, runKanban, setAuthorTransport,
-  setHubBase, ensureHubDirs, HUB, runResourceSet, runResourceList, runResourceGet, runGraph, ensureProtocol, harvestPrompt,
-  runOnboarding, runInbox, runContext, runHeartbeat, runPresence, refreshPresenceSnapshot, runTrajectory, requireAuthor,
-  envChecks, ackEnvNotices, capOutput, runLint, runNext, runAgenda, runRules, runOperatorGet, ownerWaiting, runReflect, runPromote, runLaw, runLawRetire,
-} from './lib/core.mjs';
+  runHolds, runHoldSet, runHoldsRun, runRules, runOperatorGet, runReflect, runPromote, runLaw, runLawRetire,
+} from './lib/core/rules-commands.mjs';
+import { runCardLink, runResourceSet, runResourceList, runResourceGet, runGraph } from './lib/core/graph-resources.mjs';
+import { assertNoLeak, setAuthorTransport, requireAuthor } from './lib/base/guard.mjs';
+import { commonsProtocol, envChecks, ackEnvNotices } from './lib/core/env-checks.mjs';
+import { runClaim, runClaimCheck, runRelease } from './lib/core/claims-commands.mjs';
+import { runOnboarding, runContext } from './lib/core/views-session.mjs';
+import { runHeartbeat, runPresence, refreshPresenceSnapshot } from './lib/core/presence-presence.mjs';
+import { capOutput } from './lib/base/output.mjs';
+import { runLint } from './lib/core/audit-lint.mjs';
+import { runNext, runAgenda, ownerWaiting } from './lib/core/views-next.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
 import { runStats } from './lib/stats.mjs';
 import { runRecall } from './lib/recall.mjs';
-import { queueWait, queueWaitAll, queueAck, queueDefer, queueSendChecked, queueForward } from './lib/queue.mjs';
+import { queueWait, queueWaitAll } from './lib/queue/wait.mjs';
+import { queueAck, queueDefer } from './lib/queue/ack.mjs';
+import { queueSendChecked } from './lib/queue/send.mjs';
+import { queueForward } from './lib/queue/views.mjs';
 import { sessionId, subscriberId } from './lib/session.mjs';
 import { runHeavy } from './lib/heavy.mjs';
 import { promptList, renderPrompt, templateNames } from './lib/prompts.mjs';
 import { beginEmbedded } from './lib/scaffold.mjs';
-import { JOURNAL_NODE } from './lib/core.mjs';
+import { JOURNAL_NODE } from './lib/base/env.mjs';
 import { TOOLS, VIEW, SMALL } from './lib/mcp/tools.mjs';
 
 /* An embedded hub (task 498): a host application starts this server on a folder it names

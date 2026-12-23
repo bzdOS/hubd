@@ -38,11 +38,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import {
-  HUB, JOURNAL_NODE, now, parseTs, slugify, loadTasks, journalSinceMs, reflectLocalEntries, headConf, runPresence,
-  runReport, atomicWrite, withLock, parseVerdict, shareMode, readJson, nobodysWork, claimedTaskIds, reviewSensorInput,
-} from './core.mjs';
-import { queueSend, recentBlocks, resolveQueueRoot } from './queue.mjs';
+import { HUB, JOURNAL_NODE, now, parseTs, slugify } from './base/env.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { journalSinceMs, reflectLocalEntries } from './core/journal-read.mjs';
+import { headConf } from './core/rules-read.mjs';
+import { runPresence } from './core/presence-presence.mjs';
+import { runReport } from './core/report-report.mjs';
+import { atomicWrite, withLock, shareMode, readJson } from './base/fs.mjs';
+import { parseVerdict } from './core/views-read.mjs';
+import { nobodysWork, claimedTaskIds } from './core/views-next.mjs';
+import { reviewSensorInput } from './core/tasks-commands.mjs';
+import { queueSend } from './queue/send.mjs';
+import { recentBlocks } from './queue/views.mjs';
+import { resolveQueueRoot } from './queue/files.mjs';
 import { splitReflect } from './reflect.mjs';
 import { appendWhole } from './base/fs.mjs';
 

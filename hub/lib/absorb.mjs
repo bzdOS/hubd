@@ -1,9 +1,11 @@
 /* absorb.mjs — `hub absorb`: fold a hub base written in isolation into this one, as a new node. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  PROJ, RESOURCES, HUB, escRe, journalAppend, now, rebuildTaskCache, requireAuthor, shareMode, VERSION,
-} from './core.mjs';
+import { PROJ, RESOURCES, HUB, escRe, now, VERSION } from './base/env.mjs';
+import { journalAppend } from './core/journal-write.mjs';
+import { rebuildTaskCache } from './core/tasks-store.mjs';
+import { requireAuthor } from './base/guard.mjs';
+import { shareMode } from './base/fs.mjs';
 
 /* ── Absorb: fold a hub base that was written in isolation into this one ──
  *

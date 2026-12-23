@@ -3,7 +3,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownerRoles, parseTs, requireAuthor, runBrief, ownerWaiting, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from '../core.mjs';
+import { ownerRoles } from '../core/rules-read.mjs';
+import { parseTs } from '../base/env.mjs';
+import { requireAuthor } from '../base/guard.mjs';
+import { runBrief } from '../core/views-session.mjs';
+import { ownerWaiting } from '../core/views-next.mjs';
+import { sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from '../core/journal-read.mjs';
 import { SHARD_RE, listShards, readCursor, readTail, resolveQueueRoot } from './files.mjs';
 import { ID_FULL, blocksIn, idOf } from './blocks.mjs';
 import { queueSendChecked } from './send.mjs';

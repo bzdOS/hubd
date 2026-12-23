@@ -4,7 +4,10 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadPresence, ownerRoles, parseTs, loadTasks } from '../core.mjs';
+import { loadPresence } from '../core/presence-presence.mjs';
+import { ownerRoles } from '../core/rules-read.mjs';
+import { parseTs } from '../base/env.mjs';
+import { loadTasks } from '../core/tasks-store.mjs';
 import { SHARD_RE, assertRole, assertSubscriber, listShards, readCursor, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { blocksIn } from './blocks.mjs';

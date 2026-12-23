@@ -3,7 +3,8 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { now, withLock, readJson, atomicWrite } from '../core.mjs';
+import { now } from '../base/env.mjs';
+import { withLock, readJson, atomicWrite } from '../base/fs.mjs';
 import { nodeName, readCursor, readTail } from './files.mjs';
 
 export const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from .*$/gm;

@@ -2,7 +2,8 @@
  * tools.mjs — what the MCP server offers: each tool's name, description and input schema, and the
  * sizes of the default views the descriptions quote. Data only; the handlers are in engine.mjs.
  */
-import { ATTEMPT_OUTCOMES, REVIEW_CHECKS, PRESET } from '../core.mjs';
+import { ATTEMPT_OUTCOMES, REVIEW_CHECKS } from '../core/tasks-store.mjs';
+import { PRESET } from '../base/output.mjs';
 import { LEVELS, OBSTACLES, RESULTS, VERDICTS } from '../reflect.mjs';
 
 /* The default views' sizes, here once, because a tool's description quotes them: under

@@ -17,11 +17,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { HUB, setHubBase, ensureHubDirs, tenantKey, now, parseTs, journalSinceMs, sparklineData, runKanban, rulesFilePath,
-  loadTasks, runTaskGet, isCommons, loadPresence, presenceAlive } from './core.mjs';
+import { HUB, setHubBase, ensureHubDirs, tenantKey, now, parseTs, isCommons } from './base/env.mjs';
+import { journalSinceMs, sparklineData } from './core/journal-read.mjs';
+import { runKanban } from './core/views-read.mjs';
+import { rulesFilePath } from './core/rules-commands.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { runTaskGet } from './core/tasks-commands.mjs';
+import { loadPresence, presenceAlive } from './core/presence-presence.mjs';
 import { runBoard } from './board.mjs';
 import { runSummary, emptySummary } from './summary.mjs';
-import { resolveQueueRoot } from './queue.mjs';
+import { resolveQueueRoot } from './queue/files.mjs';
 
 /* ── Live updates: what changed on disk, in the shape the board repaints from ──
  *

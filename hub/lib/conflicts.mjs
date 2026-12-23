@@ -5,7 +5,8 @@
  * CONFLICT_RE itself stays in core, where the card writers refuse a half-merged card. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { PROJ, RESOURCES, CONFLICT_RE } from './core.mjs';
+import { PROJ, RESOURCES } from './base/env.mjs';
+import { CONFLICT_RE } from './core/cards-read.mjs';
 
 /* Files left holding git conflict markers.
  *

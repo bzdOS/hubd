@@ -12,13 +12,18 @@
  *
  * Kept out of core.mjs because it needs the queue module, which imports core.
  */
-import {
-  now, parseTs, slugify, escRe, loadTasks, loadClaims, activeClaims, readCard, sectionBody, projectSlugSet,
-  journalSinceMs, roleRegistry, ownerRoles, runPresence, eligibleOpen, byUrgency, isOwnerTask, taskTitle, taskClaimArea, parseVerdict,
-} from './core.mjs';
+import { now, parseTs, slugify, escRe } from './base/env.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { loadClaims, activeClaims, taskClaimArea } from './core/claims-store.mjs';
+import { readCard, sectionBody, projectSlugSet } from './core/cards-read.mjs';
+import { journalSinceMs } from './core/journal-read.mjs';
+import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
+import { runPresence } from './core/presence-presence.mjs';
+import { eligibleOpen, byUrgency, isOwnerTask } from './core/views-next.mjs';
+import { taskTitle, parseVerdict } from './core/views-read.mjs';
 
 export { taskTitle, parseVerdict };
-import { ownerQueueItems } from './queue.mjs';
+import { ownerQueueItems } from './queue/views.mjs';
 import { escalationState } from './escalations.mjs';
 import { senseSnapshots } from './sense.mjs';
 

@@ -101,7 +101,8 @@ const WR = mktmp();
   const wr = (a) => { try { execSync(`node ${WR}/hub/hub.mjs ${a}`, { stdio: 'pipe', env: { ...process.env, HUBD_DIR: WR } }); return { code: 0, err: '' }; } catch (e) { return { code: e.status, err: String(e.stderr || '') }; } };
   const bs = wr('sense h1');
   ok(bs.code === 3 && /sense\.mjs/.test(bs.err), `hub: a module that fails to load exits 3 for hub sense, with the error printed — never 1, "no events" (got ${bs.code})`);
-  ok(wr('version').code === 1, 'hub: every other command keeps the exit code a crash always had');
+  ok(wr('status').code === 1, 'hub: another command of the family that cannot load keeps the exit code a crash always had');
+  ok(wr('version').code === 0, 'hub: a command of another family does not load the broken module and answers');
   let good = 0; try { execSync(`node ${REPO}/hub/hub.mjs version`, { stdio: 'pipe' }); } catch (e) { good = e.status; }
   ok(good === 0, 'hub: the wrapper runs the CLI as before');
   // The command word is not checked as a flag of its own command: `hub --version` printed the

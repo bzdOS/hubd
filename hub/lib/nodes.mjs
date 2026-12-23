@@ -19,7 +19,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUB, parseTs } from './core.mjs';
+import { HUB, parseTs } from './base/env.mjs';
 
 export const SNAPSHOT_STALE_MIN = 5;
 export const DISK_FULL_PCT = 90;

@@ -3,7 +3,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { now, liveMeshNodes, shardHold, shareMode, withLock } from '../core.mjs';
+import { now } from '../base/env.mjs';
+import { liveMeshNodes, shardHold } from '../core/presence-presence.mjs';
+import { shareMode, withLock } from '../base/fs.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import { NS_ARCHIVE, archiveQueueFile, assertRole, listShards, pidAlive, readCursor, resolveQueueRoot, subscriberDirs, writeCursor } from './files.mjs';
 import { BLOCK_HEAD, blockEndAt, readMarks } from './marks.mjs';

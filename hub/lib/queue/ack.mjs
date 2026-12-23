@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { escRe, parseTs } from '../core.mjs';
+import { escRe, parseTs } from '../base/env.mjs';
 import { acksPath, readCursor, readTail, resolveQueueRoot, roleFileRe } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_ID_RE, ID_FULL, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';

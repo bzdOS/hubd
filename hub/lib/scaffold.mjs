@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HUB_GITIGNORE } from './core.mjs';
+import { HUB_GITIGNORE } from './core/env-checks.mjs';
 
 
 export const AGENTS_MD = `# AGENTS.md — Team Constitution

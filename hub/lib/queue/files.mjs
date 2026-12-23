@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUB, JOURNAL_NODE, escRe } from '../core.mjs';
+import { HUB, JOURNAL_NODE, escRe } from '../base/env.mjs';
 import { replaceFile } from '../base/fs.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain

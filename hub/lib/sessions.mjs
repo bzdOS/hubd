@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock, rotateSegment } from './core.mjs';
+import { canonProject } from './core/cards-read.mjs';
+import { HUB, JOURNAL_NODE } from './base/env.mjs';
+import { nodeKey } from './core/presence-presence.mjs';
+import { shareMode, withLock, rotateSegment } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
 
 /* ── The ledger ──

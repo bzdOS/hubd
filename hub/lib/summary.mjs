@@ -45,10 +45,14 @@
  * more, a relay failed or not active — and a file that cannot be read named, not skipped.
  */
 import path from 'node:path';
-import {
-  HUB, parseTs, escRe, readJson, loadTasks, readCard, digestOf, sectionBody, liveHeading, hasHeading, isPlaceholder,
-  journalSinceMs, roleRegistry, eligibleOpen, taskTitle,
-} from './core.mjs';
+import { HUB, parseTs, escRe } from './base/env.mjs';
+import { readJson, digestOf } from './base/fs.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { readCard, sectionBody, liveHeading, hasHeading, isPlaceholder } from './core/cards-read.mjs';
+import { journalSinceMs } from './core/journal-read.mjs';
+import { roleRegistry } from './core/rules-read.mjs';
+import { eligibleOpen } from './core/views-next.mjs';
+import { taskTitle } from './core/views-read.mjs';
 export { namesTask } from './tasknames.mjs';
 import { firstTaskNamed, namesTask } from './tasknames.mjs';
 import { trackLayout } from './board.mjs';

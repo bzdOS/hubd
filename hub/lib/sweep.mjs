@@ -21,7 +21,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { HUB, JOURNAL_NODE, nodeKey, extractLinks, slugify, acceptMuteTail, SWEEP_CLOSE, isReviewHeld, loadTasks, roleRegistry, runTaskUpdate, now, readJson, atomicWrite, ensureLocalIgnores, ensureGitignored } from './core.mjs';
+import { HUB, JOURNAL_NODE, slugify, now } from './base/env.mjs';
+import { nodeKey } from './core/presence-presence.mjs';
+import { extractLinks } from './core/cards-read.mjs';
+import { acceptMuteTail, SWEEP_CLOSE } from './core/tasks-fields.mjs';
+import { isReviewHeld } from './core/tasks-review-state.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { roleRegistry } from './core/rules-read.mjs';
+import { runTaskUpdate } from './core/tasks-update.mjs';
+import { readJson, atomicWrite } from './base/fs.mjs';
+import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
 
 export const SWEEP_MIN_S = 600;
 export const ACCEPT_TIMEOUT_S = 60;

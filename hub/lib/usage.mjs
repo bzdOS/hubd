@@ -1,9 +1,12 @@
 /* usage.mjs — what the work cost: `hub usage`, hub_usage and hub_usage_add. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  canonProject, HUB, JOURNAL_NODE, journalSince, loadTasks, now, parseTs, requireAuthor, shareMode,
-} from './core.mjs';
+import { canonProject } from './core/cards-read.mjs';
+import { HUB, JOURNAL_NODE, now, parseTs } from './base/env.mjs';
+import { journalSince } from './core/journal-read.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { requireAuthor } from './base/guard.mjs';
+import { shareMode } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
 
 /* ── Usage: how long, how many tokens, how much ──

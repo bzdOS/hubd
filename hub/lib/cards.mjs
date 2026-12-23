@@ -3,11 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { replaceFile } from './base/fs.mjs';
+import { PROJ, HUB, now, slugify } from './base/env.mjs';
+import { appendHistory, readJson, atomicWrite } from './base/fs.mjs';
+import { cardLimits, editSection, keptWhole, rotateCardOverflow } from './core/cards-edit.mjs';
 import {
-  PROJ, appendHistory, readJson, atomicWrite, cardLimits, cardPath, cardTrace, CONFLICT_RE, editSection, HUB, isPlaceholder,
-  journalAppend, cardLogAppend, keptWhole, liveHeading, MOVED_MARK, now, projectAliases, readCard, requireAuthor,
-  rotateCardOverflow, sectionBody, sectionHeadings, sectionsConfig, slugify,
-} from './core.mjs';
+  cardPath, CONFLICT_RE, isPlaceholder, liveHeading, MOVED_MARK, projectAliases, readCard, sectionBody, sectionHeadings, sectionsConfig,
+} from './core/cards-read.mjs';
+import { cardTrace, journalAppend, cardLogAppend } from './core/journal-write.mjs';
+import { requireAuthor } from './base/guard.mjs';
 
 /** Bring every existing card under the cap — the one-off for a hub that grew before the cap
  *  existed. Dry by default: the plan says which section of which card loses how much, and where

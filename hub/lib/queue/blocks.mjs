@@ -2,7 +2,8 @@
  * blocks.mjs — the blocks of a queue file, their ids, acks and times.
  */
 import fs from 'node:fs';
-import { now, shareMode } from '../core.mjs';
+import { now } from '../base/env.mjs';
+import { shareMode } from '../base/fs.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import { readTail, subscriberRoles } from './files.mjs';
 import { blockEndAt, lastHeaderIn } from './marks.mjs';

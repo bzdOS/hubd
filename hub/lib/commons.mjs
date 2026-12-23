@@ -17,7 +17,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION, leakIn } from './core.mjs';
+import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION } from './base/env.mjs';
+import { leakIn } from './base/guard.mjs';
 
 export const COMMONS_URL = 'https://mcp.hubd.net';
 export const COMMONS_KEY = 'hubd-commons-public';

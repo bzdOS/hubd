@@ -41,11 +41,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  HUB, JOURNAL_NODE, now, readJson, atomicWrite, withLock, journalAppend, ensureLocalIgnores, ensureGitignored,
-  roleRegistry, ownerRoles, slugify, runHeartbeat,
-} from './core.mjs';
-import { queueSend, pidAlive } from './queue.mjs';
+import { HUB, JOURNAL_NODE, now, slugify } from './base/env.mjs';
+import { readJson, atomicWrite, withLock } from './base/fs.mjs';
+import { journalAppend } from './core/journal-write.mjs';
+import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
+import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
+import { runHeartbeat } from './core/presence-presence.mjs';
+import { queueSend } from './queue/send.mjs';
+import { pidAlive } from './queue/files.mjs';
 import { watchExec, execEntry } from './watch.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.mjs');

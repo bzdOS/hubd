@@ -35,12 +35,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { HUB, PRESENCE, JOURNAL_NODE, now, parseTs, slugify } from './base/env.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
 import {
-  HUB, PRESENCE, JOURNAL_NODE, now, parseTs, slugify, loadTasks, roleRegistry, ownerRoles, loadPresence, presenceSnapshots, requireAuthor,
-  liveMeshNodes, shardHold, presenceAlive, nodeKey, readJson, staleEnvSessions, newestStampMs, QUEUE_BLOCK_RE,
-  envObservations, clearEnvObservation, journalAppend,
-} from './core.mjs';
-import { resolveQueueRoot, subscriberRoles, pidAlive, subscriberNamespaces, archiveStaleSubscribers, listShards, archiveQueueFile } from './queue.mjs';
+  loadPresence, presenceSnapshots, liveMeshNodes, shardHold, presenceAlive, nodeKey, newestStampMs, QUEUE_BLOCK_RE,
+} from './core/presence-presence.mjs';
+import { requireAuthor } from './base/guard.mjs';
+import { readJson } from './base/fs.mjs';
+import { staleEnvSessions, envObservations, clearEnvObservation } from './core/env-checks.mjs';
+import { journalAppend } from './core/journal-write.mjs';
+import { resolveQueueRoot, subscriberRoles, pidAlive, listShards, archiveQueueFile } from './queue/files.mjs';
+import { subscriberNamespaces, archiveStaleSubscribers } from './queue/gc.mjs';
 
 const DAY = 86400000;
 

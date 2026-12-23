@@ -3,7 +3,12 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUB, now, ownerRoles, parseTs, envLimit, loadTasks, roleRegistry, journalAppend, journalTail } from '../core.mjs';
+import { HUB, now, parseTs } from '../base/env.mjs';
+import { ownerRoles, roleRegistry } from '../core/rules-read.mjs';
+import { envLimit } from '../base/guard.mjs';
+import { loadTasks } from '../core/tasks-store.mjs';
+import { journalAppend } from '../core/journal-write.mjs';
+import { journalTail } from '../core/journal-read.mjs';
 import { acksPath, listShards, readCursor, readTail, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_RE, idOf, readAcks } from './blocks.mjs';

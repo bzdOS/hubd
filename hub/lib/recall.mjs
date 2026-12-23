@@ -1,9 +1,12 @@
 /* recall.mjs — "what do we know about X": ranked, dated hits across cards, tasks and the journal. */
 
-import {
-  cardStamp, digestOf, escRe, isPlaceholder, journalTail, loadTasks, now, parseTs, projectCards, projectFilter,
-  sectionBody, sectionsConfig, slugify, reflectLocalEntries, cardLogEntries, memoryNotes,
-} from './core.mjs';
+import { cardStamp, journalTail, reflectLocalEntries, cardLogEntries } from './core/journal-read.mjs';
+import { digestOf } from './base/fs.mjs';
+import { escRe, now, parseTs, slugify } from './base/env.mjs';
+import { isPlaceholder, projectCards, sectionBody, sectionsConfig } from './core/cards-read.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
+import { projectFilter } from './core/views-read.mjs';
+import { memoryNotes } from './core/views-session.mjs';
 import { entryReflect, isExampleRule, isNoRule, splitReflect } from './reflect.mjs';
 
 /* ── Recall: what do we know about X, and was it still true when we learned it ──

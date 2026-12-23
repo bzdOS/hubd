@@ -4,12 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO, ok, done, sourceFiles } from './_h.mjs';
+import { FAMILIES } from '../../hub/lib/cli/registry.mjs';
 
 const LIMIT = 800;
-const OVER = {
-  'hub/cli.mjs': 2952,
-  'hub/lib/doctor.mjs': 921,
-};
+const OVER = {};
 
 const files = sourceFiles('hub');
 const text = new Map(files.map((f) => [f, fs.readFileSync(path.join(REPO, f), 'utf8')]));
@@ -42,7 +40,8 @@ ok(!cycles.length, 'no import cycle' + (cycles.length ? ': ' + cycles.join('; ')
 // gone. replaceFile, atomicWrite and appendWhole (base/fs) are the ways; what still calls fs
 // directly is listed here with the number of calls and why losing a half-written one costs nothing.
 const DIRECT = {
-  'hub/cli.mjs': [2, 'the freeze marker, where existing is the fact; --out, already written aside and renamed'],
+  'hub/lib/cli/live.mjs': [1, 'the freeze marker, where existing is the fact'],
+  'hub/lib/cli/ops.mjs': [1, '--out, already written aside and renamed'],
   'hub/lib/absorb.mjs': [1, 'new files only, all removed if one fails'],
   'hub/lib/cardmerge.mjs': [1, 'scratch files in a temporary directory'],
   'hub/lib/demo.mjs': [1, 'a demo hub made from nothing'],
@@ -61,5 +60,34 @@ for (const f of files.filter((f) => f !== 'hub/lib/base/fs.mjs')) {
 }
 wrong.push(...Object.keys(DIRECT).filter((f) => !text.has(f)).map((f) => `${f}: gone`));
 ok(!wrong.length, 'every file is written through base/fs or is on the list' + (wrong.length ? ': ' + wrong.join('; ') : ''));
+
+// The facades core.mjs and queue.mjs are for what imports hubd from outside. Inside, a module names the
+// file that defines what it uses: an import of a facade loads every module behind it.
+const FACADES = ['hub/lib/core.mjs', 'hub/lib/queue.mjs'];
+const viaFacade = files.filter((f) => [...text.get(f).matchAll(/(?:from\s+|import\(\s*|^import\s+)'(\.[^']+)'/gm)]
+  .some((m) => FACADES.includes(path.posix.join(path.posix.dirname(f), m[1]))));
+ok(!viaFacade.length, 'no module inside hub imports a facade' + (viaFacade.length ? ': ' + viaFacade.join(', ') : ''));
+
+const loads = (entries, seen = new Set()) => {
+  for (const f of entries) if (!seen.has(f)) { seen.add(f); loads(uses.get(f), seen); }
+  return seen;
+};
+const families = Object.keys(FAMILIES).map((n) => `hub/lib/cli/${n}.mjs`);
+
+// What a report does with the queues is connected by loading queue/send, not by a call: a way in that
+// can write a report and does not load it would file the report and deliver nothing.
+const writers = files.filter((f) => /^import\s[^'";]*\brunReport\b[^'";]*'[^']*report-report\.mjs'/m.test(text.get(f)));
+const mute = ['hub/engine.mjs', ...families].filter((e) => { const c = loads([e]); return writers.some((w) => c.has(w)) && !c.has('hub/lib/queue/send.mjs'); });
+ok(writers.length >= 3 && !mute.length, 'whatever can write a report loads queue/send' + (mute.length ? ': ' + mute.join(', ') : ''));
+
+// `queue status` is what roles and timers call all day; the ceiling only comes down.
+const QUEUE_STATUS_MODULES = 50;
+const n = loads(['hub/cli.mjs', 'hub/lib/cli/queue.mjs']).size;
+ok(n <= QUEUE_STATUS_MODULES, `queue status loads ${n} modules of hubd, the ceiling is ${QUEUE_STATUS_MODULES}`);
+
+// every command of the table is registered by its family file, and nothing is registered outside it
+const registered = (f) => [...text.get(f).matchAll(/^command\((\[[^\]]*\]|'[^']*')/gm)].flatMap((m) => [...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1]));
+const off = Object.entries(FAMILIES).filter(([family, names]) => [...new Set(registered(`hub/lib/cli/${family}.mjs`))].sort().join() !== [...names].sort().join()).map(([family]) => family);
+ok(!off.length, 'the command table and the family files agree' + (off.length ? ': ' + off.join(', ') : ''));
 
 done();

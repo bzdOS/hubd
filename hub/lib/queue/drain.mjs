@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { withLock } from '../core.mjs';
+import { withLock } from '../base/fs.mjs';
 import { acksPath, nodeName, readCursor, readTail, writeCursor } from './files.mjs';
 import { BLOCK_HEAD, blockEndAt, lastHeaderIn, recordRead } from './marks.mjs';
 import { BLOCK_ID_RE, blockStates, blocksIn, headerBefore, idOf, notAfter, offsetAfterShrink, readAcks, withoutHeld, writeAck } from './blocks.mjs';

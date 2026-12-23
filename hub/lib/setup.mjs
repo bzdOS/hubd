@@ -15,7 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { VERSION, requireAuthor } from './core.mjs';
+import { VERSION } from './base/env.mjs';
+import { requireAuthor } from './base/guard.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const NAME = 'hubd';

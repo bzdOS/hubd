@@ -10,13 +10,16 @@ import { fileURLToPath } from 'node:url';
 const SELF = fileURLToPath(import.meta.url);
 
 const run = async ({ tool, args, hub, transport }) => {
-  const core = await import('./core.mjs');
-  const queue = await import('./queue.mjs');
-  core.setHubBase(hub);
-  core.setAuthorTransport(transport);
-  if (tool === 'brief') return queue.briefWithQueues(args);
-  if (tool === 'audit') return core.runAudit({ ...args, queues: queue.queueSummaryForBrief({ root: args.root }) });
-  if (tool === 'whatsnew') return core.runWhatsNew({ ...args, queues: queue.queueSummaryForBrief({ root: args.root }) });
+  // queue/send first: loading it is what connects a report to the queues (acks, replies, delivery)
+  await import('./queue/send.mjs');
+  const [{ setHubBase }, { setAuthorTransport }] = await Promise.all([import('./base/env.mjs'), import('./base/guard.mjs')]);
+  setHubBase(hub);
+  setAuthorTransport(transport);
+  if (tool === 'brief') return (await import('./queue/views.mjs')).briefWithQueues(args);
+  const { queueSummaryForBrief } = await import('./queue/inspect.mjs');
+  const withQueues = () => ({ ...args, queues: queueSummaryForBrief({ root: args.root }) });
+  if (tool === 'audit') return (await import('./core/audit-audit.mjs')).runAudit(withQueues());
+  if (tool === 'whatsnew') return (await import('./core/views-session.mjs')).runWhatsNew(withQueues());
   throw new Error(`heavy: unknown call ${tool}`);
 };
 
