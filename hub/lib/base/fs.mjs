@@ -1,0 +1,179 @@
+/**
+ * fs.mjs — how hubd writes files: the lock, the atomic replace, the history file and the journal
+ * segments.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { HISTORY } from './env.mjs';
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/* `waitMs` is how long a caller stands in line. Two seconds suits a write that may be told "busy,
+ * retry"; a caller that must not go on without the lock (the block-id counter) waits past the 30 s
+ * after which an abandoned lock is taken over, so only a lock that is held and alive ends its wait. */
+export function acquireLock(file, waitMs = 2000) {
+  const lock = file + '.lock';
+  const deadline = Date.now() + waitMs;
+  let madeDir = false;
+  while (Date.now() < deadline) {
+    try {
+      const fd = fs.openSync(lock, 'wx');
+      fs.closeSync(fd);
+      return lock;
+    } catch (e) {
+      // the directory is made by the first write into it, not by pointing at the hub (ensureHubDirs)
+      if (e.code === 'ENOENT' && !madeDir) { madeDir = true; fs.mkdirSync(path.dirname(lock), { recursive: true }); continue; }
+      if (e.code !== 'EEXIST') throw e;
+      // Check for stale lock: if mtime > 30s old, treat as abandoned and steal it.
+      try {
+        const st = fs.statSync(lock);
+        if (Date.now() - st.mtimeMs > 30000) {
+          /* Steal by RENAME, then look at what was taken. unlink-by-path had a window: two waiters
+           * both see the stale lock, the first removes it and takes a fresh one, and the second's
+           * unlink then removes that FRESH lock — two holders at once. A rename moves exactly one
+           * inode; if the one we moved turns out to be fresh, it is linked back before retrying. */
+          const grave = `${lock}.stale.${process.pid}.${crypto.randomBytes(3).toString('hex')}`;
+          try { fs.renameSync(lock, grave); } catch (renameErr) {
+            if (renameErr.code !== 'ENOENT') throw renameErr;
+            continue;                                      // someone else took it first — retry
+          }
+          let fresh = false;
+          try { fresh = Date.now() - fs.statSync(grave).mtimeMs <= 30000; } catch {}
+          if (fresh) { try { fs.linkSync(grave, lock); } catch {} }
+          try { fs.unlinkSync(grave); } catch {}
+          if (!fresh) continue;                              // the stale one is gone — retry now
+          sleepMs(50);
+          continue;
+        }
+      } catch (statErr) {
+        if (statErr.code !== 'ENOENT') throw statErr;
+        // Lock vanished between our open attempt and the stat — retry.
+        continue;
+      }
+      sleepMs(50);
+    }
+  }
+  throw Object.assign(new Error('hub busy, retry'), { code: 'HUB_BUSY' });
+}
+
+export function releaseLock(lock) {
+  try { fs.unlinkSync(lock); } catch {}
+}
+
+/* A file in a SHARED directory must be writable by the group that shares it.
+ *
+ * On a fleet node one hub directory is written by several users — the roles under one account, the
+ * sync under another, an operator under a third. The directory is group-writable and setgid, so
+ * everyone can create files in it; but a file created with the default umask (0022) is writable by
+ * its OWNER only, and the next user to need it is locked out of that one file forever. Measured
+ * 2026-09-14 on bsdbox: the role ran as `freebsd`, its queue cursor had been created by `agent`
+ * as rw-r--r--, and nine orders sat undelivered because a byte offset could not be advanced (task
+ * maple-98). mesh-sync cannot repair it either — chmod requires ownership, and the file
+ * belongs to the other user.
+ *
+ * So the rule is applied where the file is born: if the containing directory grants group write,
+ * the file does too. A private hub (no group write on the directory) is untouched, which is every
+ * single-user install. Failures are ignored on purpose — not owning the file is exactly the case
+ * this prevents in the future, and it must never break the write that is happening now. */
+export function shareMode(file) {
+  try {
+    const dir = fs.statSync(path.dirname(file));
+    // shared = group write OR setgid: a shared hub dir that lost g+w (seen 14.12, 2755) still
+    // carries setgid, and every file born in it must stay writable by the group
+    if (!(dir.mode & 0o020) && !(dir.mode & 0o2000)) return; // private directory — leave modes alone
+    const st = fs.statSync(file);
+    if ((st.mode & 0o060) === 0o060) return;               // already group rw
+    fs.chmodSync(file, st.mode | 0o060);
+  } catch {}
+}
+
+/** A JSON file's value, or `fallback` when it is missing, unreadable, malformed or null. */
+export function readJson(file, fallback = null) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) ?? fallback; } catch { return fallback; }
+}
+
+export function atomicWrite(file, data) {
+  const tmp = file + '.tmp.' + process.pid;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data, null, 1));
+    fs.renameSync(tmp, file);
+    shareMode(file);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {} // cleanup on error or after successful rename
+  }
+}
+
+/* projects/history/<name>.md — superseded digests and rotated card sections. Appended by whichever
+ * user happens to write the card, so on a shared hub it needs the same group bit as every other
+ * append: the first writer used to leave it rw-r--r--, and the next user's card write then failed
+ * on the history step, before the card itself was saved. One helper, so no caller forgets. */
+export function appendHistory(name, text) {
+  // a file a day (task 397): every node appends to a project's history, so it cannot be moved aside
+  // by size the way a node's own log is (two nodes moving it at once would each keep a copy, and the
+  // union merge would put the old lines back); a file named by the day is appended to by all and
+  // closed by the calendar. projects/history/<name>.md is the history up to this change, kept as is.
+  const dir = path.join(HISTORY, name);
+  const f = path.join(dir, new Date().toISOString().slice(0, 10) + '.md');
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    // in a shared hub the next user appends here too: the folder is group-writable like its parent
+    try { if (fs.statSync(HISTORY).mode & 0o020) fs.chmodSync(dir, fs.statSync(dir).mode | 0o2070); } catch {}
+  }
+  fs.appendFileSync(f, text);
+  shareMode(f);
+  return f;
+}
+/** A project's history files, oldest first: the single file it had before task 397, then a file a day. */
+export function historyFiles(name) {
+  const legacy = path.join(HISTORY, name + '.md'), dir = path.join(HISTORY, name);
+  let days = [];
+  try { days = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort().map(f => path.join(dir, f)); } catch {}
+  return [...(fs.existsSync(legacy) ? [legacy] : []), ...days];
+}
+
+/* An append-only file is a segment, not a lifetime (task 397). Git keeps a whole new blob of a file
+ * on every commit that touches it, so a log appended to once a minute cost its full size each
+ * minute: on one node's day, 9531 new blobs and 10.6 GB of them, 5.7 GB from card history files of
+ * up to 20 MB and 3.1 GB from task event logs of up to 9.5 MB, for 21 MB of real change on the wire.
+ * Each sync rebuilt those objects, and a node ran out of disk. So a node's own log (its journal, its
+ * task events) is moved aside under its month once it passes HUBD_SEGMENT_BYTES (512 KB): a move is
+ * the same blob under a new name, and what each commit adds is then bounded by the segment, not by
+ * the history. Readers take the family: the segments and the live file. A file every node appends
+ * to (card history) goes by the day instead: see appendHistory. */
+export const segmentBytes = () => Number(process.env.HUBD_SEGMENT_BYTES) || 512 * 1024;
+export function rotateSegment(file, archiveFor) {
+  try {
+    if (!fs.existsSync(file) || fs.statSync(file).size <= segmentBytes()) return null;
+    const ym = new Date().toISOString().slice(0, 7);
+    let n = 1, a;
+    do { a = archiveFor(ym, n++); } while (fs.existsSync(a));   // never over an existing segment
+    fs.renameSync(file, a);
+    return a;
+  } catch { return null; }
+}
+
+export function withLock(file, fn, waitMs) {
+  const lock = acquireLock(file, waitMs);
+  try { return fn(); } finally { releaseLock(lock); }
+}
+
+/* The "## Digest" body ends at the NEXT "## " heading — never at a literal "## Facts".
+ * Cutting on that one name only worked for cards whose following section happens to be
+ * Facts. On a hub that localises its sections (HUB/sections.json) or on any card_set card
+ * without that exact heading, the "digest" swallowed the whole rest of the body: hub_status
+ * and hub_context reported an entire card where a one-liner belongs, and runSync compared a
+ * new digest against that blob — so "the digest changed" was true on every sync and archived
+ * the full card into history each time. runResourceSet already cut on the next heading; this
+ * is the same rule, in one place, for project cards. */
+export function digestOf(text) {
+  if (!text) return null;
+  const i = text.indexOf('## Digest');
+  if (i === -1) return null;
+  const rest = text.slice(i + '## Digest'.length);
+  const nm = rest.match(/\n## /);
+  return (nm ? rest.slice(0, nm.index) : rest).trim();
+}
