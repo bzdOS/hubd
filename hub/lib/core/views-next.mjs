@@ -53,8 +53,12 @@ export function claimedTaskIds() {
 export const OFF_HOLDER = 'held by a role that is switched off';
 /** (task) => is it assigned to a role that is switched off (or retired), with nothing else holding
  *  it: no live claim, no owner hold, no review. A role that merely has not reported stays a holder. */
-export function switchedOffHolder({ gone = goneRoles(), claimed = claimedTaskIds() } = {}) {
-  return (t) => !!t.assignee && gone.has(slugify(t.assignee)) && !claimed.has(String(t.id)) && !isHeldTask(t) && !isReviewHeld(t);
+export function switchedOffHolder({ gone = goneRoles(), claimed = null } = {}) {
+  // Claims are read only once a task sits on such a role: a task read does not otherwise need them,
+  // and must not fail on a claims file that cannot be read (doctor and every claim verb say so).
+  let ids = claimed;
+  const claims = () => { try { return claimedTaskIds(); } catch { return new Set(); } };
+  return (t) => !!t.assignee && gone.has(slugify(t.assignee)) && !isHeldTask(t) && !isReviewHeld(t) && !(ids ??= claims()).has(String(t.id));
 }
 
 /* Work nobody holds. Two signals, both read from the task graph alone:
@@ -113,7 +117,8 @@ export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, projec
     .map(x => { const reason = offReason(x.t); return { ...short(x.t), ageHours: Math.floor(x.age / 60), ...(reason ? { reason } : {}) }; });
   const deadlocks = [];
   for (const t of open) {
-    if (!inProject(t) || !deps(t).length) continue;
+    // a task left on a switched-off role is listed and counted as such; it waits for no one here
+    if (!inProject(t) || off(t) || !deps(t).length) continue;
     // walk every chain out of t; the first dead end or loop is the reason
     const seen = new Set([String(t.id)]), clean = new Set();
     let found = null;
