@@ -42,6 +42,10 @@ ok((fs.statSync(one.file).mode & 0o777) === 0o600 && /^-----BEGIN OPENSSH PRIVAT
 const lineOf = (n) => fs.readFileSync(keys, 'utf8').split('\n').find((l) => l.includes(` ${n}"`));
 ok(/^restrict,command="sh \S+\/device-gate\.sh serve \S+ bc-[a-z0-9]{8}" ssh-ed25519 \S+ bc-/.test(lineOf(A)), 'the key has the gate as its forced command and nothing else');
 ok(!(one.out + one.err).includes('PRIVATE') && gate('add', common, url, hostKey, keys, one.file).code !== 0, 'the key is not printed; an existing file is not overwritten');
+const rsaHost = path.join(R, 'host-rsa.pub'), before = fs.readFileSync(keys, 'utf8'), rsaOut = path.join(R, 'rsa.json');
+fs.writeFileSync(rsaHost, 'ssh-rsa AAAAhostkey root@hub\n');
+const rsa = gate('add', common, url, rsaHost, keys, rsaOut);
+ok(rsa.code !== 0 && /ssh-ed25519/.test(rsa.err) && !fs.existsSync(rsaOut) && fs.readFileSync(keys, 'utf8') === before, 'a host key the device cannot check is refused, and nothing is issued');
 
 // GIT_SSH_COMMAND stands in for ssh + sshd: it runs the forced command of the node's own line
 const asSshd = (n) => {

@@ -142,7 +142,8 @@ case "${1:-}" in
     common="$(git -C "$2" rev-parse --absolute-git-dir 2>/dev/null)" || die "$2 is not a git repository" 2
     [ ! -e "$6" ] || die "$6 exists"
     host="$(awk 'NR==1 {print $1" "$2}' "$4")"
-    case "$host" in "ssh-"*" "?*|"ecdsa-"*" "?*) ;; *) die "$4 has no host key" ;; esac
+    # the only host key algorithm the device's own ssh knows
+    case "$host" in "ssh-ed25519 "?*) ;; *) die "$4 is not an ssh-ed25519 host key" ;; esac
     case "$common$HERE$3" in *[\"\\\ ]*) die "a path or the url holds a quote or a space" ;; esac
     while :; do
       node="bc-$(od -An -N16 -tx1 /dev/urandom | tr -dc a-z0-9 | cut -c1-8)"
