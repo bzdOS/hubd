@@ -60,19 +60,33 @@ export function claimedTaskIds() {
  * A held task is not nobody's (the owner froze it), nor one an agent has started (a live claim on
  * task:<id>, ids in `claimed`), nor one younger than `unownedMin`: fresh work with no assignee is
  * the pool `hub now --for` hands out, not a stall. Neither ends a chain as a deadlock.
+ * Nor is a task that waits, directly or down the chain, on an open task someone holds: that holder
+ * carries it, and nobody could start it meanwhile. A chain with no holder anywhere stays listed.
  * Pure over its inputs; brief, agenda and the head's sensor all read it. */
 export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, project, claimed = new Set() } = {}) {
   const open = tasks.filter(t => t.status === 'open');
   const byId = new Map(open.map(t => [String(t.id), t]));
   const inProject = (t) => !project || project.has(t.project);
   const ageMin = (t) => { const c = t.created ? parseTs(t.created).getTime() : NaN; return Number.isFinite(c) ? (nowMs - c) / 60000 : null; };
-  const nobodys = (t) => { const age = ageMin(t); return !t.assignee && !isHeldTask(t) && !isReviewHeld(t) && !claimed.has(String(t.id)) && age != null && age >= unownedMin; };
+  const deps = (t) => (Array.isArray(t.depends_on) ? t.depends_on : []).map(String).filter(d => byId.has(d));
+  const held = (t) => !!t.assignee || isHeldTask(t) || isReviewHeld(t) || claimed.has(String(t.id));
+  const carried = (t) => {
+    const seen = new Set([String(t.id)]), queue = deps(t);
+    while (queue.length) {
+      const id = queue.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (held(byId.get(id))) return true;
+      queue.push(...deps(byId.get(id)));
+    }
+    return false;
+  };
+  const nobodys = (t) => { const age = ageMin(t); return !held(t) && !carried(t) && age != null && age >= unownedMin; };
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance || 'normal', assignee: t.assignee || null, text: (t.text || '').slice(0, 100) });
   const unowned = open.filter(t => inProject(t) && t.importance === 'high' && nobodys(t))
     .map(t => ({ t, age: ageMin(t) }))
     .sort((x, y) => y.age - x.age)
     .map(x => ({ ...short(x.t), ageHours: Math.floor(x.age / 60) }));
-  const deps = (t) => (Array.isArray(t.depends_on) ? t.depends_on : []).map(String).filter(d => byId.has(d));
   const deadlocks = [];
   for (const t of open) {
     if (!inProject(t) || !deps(t).length) continue;

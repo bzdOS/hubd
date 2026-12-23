@@ -792,6 +792,16 @@ ok(core.loadTasks().tasks.length === 1 && JSON.parse(fs.readFileSync(path.join(F
     T('h4', { importance: 'high', created: ago(30) }), T('n1'), T('h5', { importance: 'high', status: 'done' })]).unowned;
   ok(u.map(t => t.id).join() === 'h1' && u[0].ageHours === 10,
     'nobody holds: a high task with no assignee over an hour old is listed; one with an assignee, one held, one younger than an hour, a normal one and a closed one are not');
+  const c1 = [T('a', { importance: 'high', depends_on: ['b'] }), T('b', { depends_on: ['c'] }), T('c', { assignee: 'y' })];
+  ok(W(c1).unowned.length === 0 && W([...c1, T('z', { assignee: 'x', depends_on: ['a'] })]).deadlocks.length === 0,
+    'nobody holds: a task waiting, down a chain, on one that has an assignee is carried by that holder, and ends no deadlock');
+  ok(W([T('a', { importance: 'high', depends_on: ['b'] }), T('b')], { claimed: new Set(['b']) }).unowned.length === 0,
+    'nobody holds: a claim on the blocker carries the waiting task too');
+  ok(W([T('a', { importance: 'high', depends_on: ['b'] }), T('b')]).unowned.map(t => t.id).join() === 'a'
+    && W([T('a', { importance: 'high', depends_on: ['b'] }), T('b', { depends_on: ['a'] })]).unowned.length === 1,
+    'nobody holds: a chain or a loop with no holder anywhere stays listed');
+  ok(W([T('a', { depends_on: ['b', 'c'] }), T('b', { assignee: 'y' }), T('c'), T('z', { assignee: 'x', depends_on: ['a'] })]).deadlocks.map(t => t.id).join() === 'a,z',
+    'deadlock: a second blocker nobody holds is still found past a held one');
   ok(W([T('h1', { importance: 'high', created: ago(30) })], { unownedMin: 20 }).unowned.length === 1, 'nobody holds: the hour is a parameter');
 
   const d1 = W([T('a', { assignee: 'x', depends_on: ['b'] }), T('b')]).deadlocks;
