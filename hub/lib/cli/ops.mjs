@@ -15,6 +15,7 @@ import {
 } from '../secrets.mjs';
 import { templateNames, renderPrompt, lineDiff } from '../prompts.mjs';
 import { runHubGc } from '../gc.mjs';
+import { coldInit, coldMove, coldPlan } from '../cold.mjs';
 import { appendWhole, digestOf, readText, replaceFile } from '../base/fs.mjs';
 import { sh } from '../base/git.mjs';
 import { journalAppend } from '../core/journal-write.mjs';
@@ -237,6 +238,7 @@ command('gc', () => {
   ], x => x);
   show(`queues of no live role, untouched ${g.days}d+, that this node may archive`, g.queues, q => `${pad(q.file, 44)} ${pad(q.reason, 20)} ${pad(q.idleDays + 'd', 5)} ${pad(q.bytes + 'B', 8)} ${q.whose}`);
   show('left where they are', g.skipped, q => `${pad(q.file, 44)} ${q.why}`);
+  show(`ledger segments untouched ${g.days}d+, to move into cold/`, g.cold.files, x => `${pad(x.file, 44)} ${x.bytes}B`);
   show('dead waiter markers', g.waiters, w => `${w.file}  (pid ${w.pid ?? '?'})`);
   show(`presence of names that are not roles, ${g.days}d+ old`, g.presence, p => `${pad(p.agent, 30)} last ${p.lastSeen}`);
   show('environment notices whose cause is gone', g.env, e => `${e.kind}: ${e.value}`);
@@ -244,15 +246,42 @@ command('gc', () => {
     t => `${pad(t.assignee, 24)} ${pad(t.reason, 20)} ${t.count} task(s) in ${t.projects.join(', ')}`);
   const litter = L.locks.length + L.backups.length + L.tmp.length + L.readers.length + L.sessions;
   if (!g.apply) {
-    if (g.queues.length || g.waiters.length || g.presence.length || g.env.length || litter) console.log(`\ndry run, nothing touched — apply with: hub gc --apply --by <you>${g.days !== 14 ? ' --days ' + g.days : ''}`);
+    if (g.queues.length || g.cold.files.length || g.waiters.length || g.presence.length || g.env.length || litter) console.log(`\ndry run, nothing touched — apply with: hub gc --apply --by <you>${g.days !== 14 ? ' --days ' + g.days : ''}`);
     else console.log('\nnothing to clean');
   } else {
     console.log(`\narchived ${g.moved.length} queue file(s) to queues/archive/, removed ${g.waitersRemoved} waiter marker(s), archived ${g.presenceMoved} presence record(s), cleared ${g.envCleared} notice(s)`);
     console.log(`  local: removed ${g.localRemoved.removed} file(s), archived ${g.localRemoved.readers} idle reader(s), dropped ${g.localRemoved.sessions} session record(s)`);
+    if (g.coldMoved.length) console.log(`  moved ${g.coldMoved.length} ledger segment(s) into cold/`);
     if (g.commit) console.log(`  one commit: ${g.commit} — mesh-sync carries it to every peer`);
     else if (g.moved.length) console.log(`  not committed${g.commitError ? ' (' + g.commitError + ')' : ''} — mesh-sync accepts the move on its next run, the bytes are in the archive`);
     for (const f of g.failed) console.log(`  FAILED ${f.file}: ${f.error}`);
   }
+  done(0);
+});
+
+command('cold', () => {
+  const what = args[1] && !args[1].startsWith('-') ? args[1] : 'status';
+  const json = args.includes('--json'), daysF = getFlag('--days');
+  const days = typeof daysF === 'string' ? parseInt(daysF, 10) : 0;
+  let r;
+  try {
+    if (what === 'init') r = coldInit({ url: positionals(2)[0] });
+    else if (what === 'move' && args.includes('--apply')) r = coldMove({ days });
+    else if (what === 'move' || what === 'status') r = coldPlan({ days });
+    else die('hub cold [status | init [url] | move [--days N] [--apply]]');
+  } catch (e) { die(e.message); }
+  if (json) { console.log(JSON.stringify(r)); done(0); }
+  if (what === 'init') {
+    console.log(`${r.dir}: ${r.created ? (r.cloned ? 'cloned' : 'created') : 'already there'}${r.origin ? ', origin ' + r.origin : ', no origin'}`);
+    done(0);
+  }
+  if (!r.ready) console.log('no cold repository here (hub cold init <url>)');
+  for (const x of r.moved || r.files) console.log(`  ${pad(x.file, 44)} ${x.bytes}B -> cold/${x.to}`);
+  for (const x of r.held) console.log(`  ${pad(x.file, 44)} stays: ${x.why}`);
+  if (r.moved) {
+    console.log(r.moved.length ? `moved ${r.moved.length} segment(s); checked: ${r.before.lines} lines before = ${r.after.lines} lines that stay and are in cold, same digest` : 'nothing to move');
+    if (r.moved.length && !r.commit) console.log('  the next mesh-sync sends cold first, then the removal');
+  } else console.log(r.files.length ? `dry run, nothing touched — apply with: hub cold move --apply${days ? ' --days ' + days : ''}` : 'nothing to move');
   done(0);
 });
 

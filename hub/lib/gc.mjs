@@ -21,6 +21,8 @@
  *             stopped waiting). Cleared.
  *   tasks     open tasks assigned to a name that is not a role. LISTED ONLY: reassigning or closing
  *             them is the project head's decision, never a cleanup's.
+ *   cold      closed ledger segments untouched for `days`, when the hub has a cold repository here
+ *             (cold.mjs). Moved there.
  *   local     this node's own litter, which never travels: locks older than a minute, the task
  *             cache's backups, orphaned .tmp.<pid> files of a crashed write, reader namespaces idle
  *             for a week (moved to .qstate/_archive/), session records older than a week.
@@ -47,6 +49,7 @@ import { journalAppend } from './core/journal-write.mjs';
 import { resolveQueueRoot, subscriberRoles, pidAlive, listShards, archiveQueueFile } from './queue/files.mjs';
 import { subscriberNamespaces, archiveStaleSubscribers } from './queue/gc.mjs';
 import { execGit } from './base/git.mjs';
+import { coldReady, coldPlan, coldMove } from './cold.mjs';
 
 const DAY = 86400000;
 
@@ -159,7 +162,8 @@ export function hubGcPlan({ root, days = 14 } = {}) {
         projects: [...new Set(list.map(x => x.project))].sort(), ids: list.map(x => x.id) });
     }
   }
-  return { root: r, days, node: JOURNAL_NODE, queues, skipped, waiters, presence: stalePresence, env, tasks, local: localLitter({ root: r }), notes, generated: now() };
+  const cold = coldReady() ? coldPlan({ days }) : { ready: false, days, files: [], held: [] };
+  return { root: r, days, node: JOURNAL_NODE, cold, queues, skipped, waiters, presence: stalePresence, env, tasks, local: localLitter({ root: r }), notes, generated: now() };
 }
 
 const git = (args, cwd) => execGit(args, { cwd });
@@ -184,6 +188,11 @@ export function runHubGc({ root, days = 14, apply = false, by } = {}) {
   }
   for (const e of plan.env) clearEnvObservation(e.kind, e.value);
   const local = applyLocalLitter(plan.local, r);
+  let coldMoved = [];
+  if (plan.cold.files.length) {
+    try { coldMoved = coldMove({ days }).moved; }
+    catch (e) { failed.push({ file: 'cold', error: e.message }); }
+  }
 
   /* One commit for the whole move, so every peer receives it as one change it can read. When
    * that is not possible (not a repo, a sync holding the index right now) the files stay moved and
@@ -198,9 +207,9 @@ export function runHubGc({ root, days = 14, apply = false, by } = {}) {
       commit = git(['rev-parse', '--short', 'HEAD'], r).trim();
     } catch (e) { commitError = String(e.stderr || e.message).trim().split('\n')[0]; }
   }
-  if (moved.length || waitersRemoved || presenceMoved || plan.env.length) {
+  if (moved.length || waitersRemoved || presenceMoved || plan.env.length || coldMoved.length) {
     journalAppend({ ts: now(), project: 'hub', agent: author, kind: 'note',
-      text: `hub gc: archived ${moved.length} queue file(s), removed ${waitersRemoved} dead waiter marker(s), archived ${presenceMoved} presence record(s), cleared ${plan.env.length} stale observation(s)` });
+      text: `hub gc: archived ${moved.length} queue file(s), removed ${waitersRemoved} dead waiter marker(s), archived ${presenceMoved} presence record(s), cleared ${plan.env.length} stale observation(s), moved ${coldMoved.length} ledger segment(s) to cold` });
   }
-  return { apply: true, ...plan, moved, failed, waitersRemoved, presenceMoved, envCleared: plan.env.length, localRemoved: local, commit, commitError };
+  return { apply: true, ...plan, moved, failed, waitersRemoved, presenceMoved, envCleared: plan.env.length, coldMoved, localRemoved: local, commit, commitError };
 }

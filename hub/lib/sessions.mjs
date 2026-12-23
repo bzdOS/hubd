@@ -9,6 +9,7 @@ import { HUB, JOURNAL_NODE } from './base/env.mjs';
 import { nodeKey } from './core/presence-presence.mjs';
 import { readDir, readText, rotateSegment, shareMode, withLock } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
+import { coldDir, coldMissing } from './cold.mjs';
 
 /* ── The ledger ──
  *
@@ -32,7 +33,9 @@ import { appendWhole } from './base/fs.mjs';
  * In segments, as the journal is (task 397): the file is closed at the segment size and renamed
  * ledger.<node>-<YYYY-MM>[.N].jsonl, never written again. One file grew to 129 MB, taken in after
  * every role's turn, and each of its 78 commits a day was a new blob of the whole file: 7 GB a day
- * of a sync for a few hundred kilobytes of change. */
+ * of a sync for a few hundred kilobytes of change.
+ *
+ * Closed segments can be moved into HUB/cold (cold.mjs); the ledger is both directories. */
 export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 /* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
  * branches and commits a step touched, the role from the loop's marker, orders read from a queue
@@ -41,7 +44,7 @@ export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 export const READER = 4;
 export function ledgerFile() { return path.join(HUB, `ledger.${JOURNAL_NODE}.jsonl`); }
 export function ledgerFiles() {
-  return readDir(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f));
+  return [coldDir(), HUB].flatMap(dir => readDir(dir).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(dir, f)));
 }
 
 /** Every session in the ledger, its newest version only, oldest first. */
@@ -551,6 +554,8 @@ export async function runSessionsIngest(a = {}) {
   for (const k of ['omp', 'claude', 'commandcode']) if (a[k] && !fs.existsSync(a[k])) throw new Error(`--${k} ${a[k]}: no such file or directory`);
   const node = nodeKey(a.node || JOURNAL_NODE);
   const db = String(a.db || os.userInfo().username || 'default');
+  const missing = coldMissing();
+  if (missing) throw new Error(missing);
   const have = new Map();
   for (const r of readLedger()) have.set(r.id, (r.rd || 1) >= READER ? r.v : -1);
   const wanted = (s) => !(have.has(String(s.id)) && have.get(String(s.id)) >= num(s.v ?? s.time_updated));

@@ -89,6 +89,13 @@
 #     node's journal as broken, once, and again when it beats. The stuck node itself counts its
 #     failed runs in .git/hubd-sync-fails and says STUCK from HUBD_SYNC_ALARM_AFTER runs on (5).
 #     HUBD_SYNC_ALARM_CMD, when set, is run with MESH_SYNC_ALARM in its environment on both.
+#   * HUB/cold GOES FIRST (exit 9). When the hub has a second repository in cold/ (history moved out
+#     of the main one, hub cold), this script syncs it too, the same way, before the main one. A
+#     ledger file gone from the main hub is a move, not a deletion, only when its lines are in this
+#     node's cold files of the same node AND cold's mirror already has them: by content, never by
+#     name. Lines in cold that have not reached the mirror leave the removal waiting, uncommitted,
+#     for a run that gets cold out; lines that are not in cold at all are put back as any deleted
+#     log is. Cold's own files never change: an edit or a deletion there is undone from its HEAD.
 #   * PUSH FAILURE IS NOT DATA LOSS (exit 3). The commit is already local; the next run
 #     retries. A busy or briefly unreachable peer must not turn into an error you learn
 #     about by losing work.
@@ -174,6 +181,8 @@ else
 fi
 
 DIR="${HUBD_DIR:-$HOME/.hubd}"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+IS_COLD="${HUBD_SYNC_IS_COLD:-}"
 cd "$DIR" 2>/dev/null || { echo "mesh-sync: missing $DIR" >&2; exit 1; }
 # THE NODE'S OWN SSH, IF IT HAS ONE. A transport set for this hub (GIT_SSH_COMMAND in the timer's
 # environment, core.sshCommand in the repo) is used as it is: this line used to overwrite both, and
@@ -245,7 +254,8 @@ echo "$$" > "$LOCK/pid"; echo "$STAMP" > "$LOCK/since"
 trap 'rc=$?; rm -rf "$LOCK"; sync_exit $rc' EXIT
 journal_alarm() {   # journal_alarm <kind> <text> -> one line in this node's own journal
   t="$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
-  printf '{"ts":"%s","project":"general","agent":"mesh-sync-%s","kind":"%s","text":"%s"}\n' "$STAMP" "$NODE" "$1" "$t" >> "journal.$NODE.jsonl"
+  # the cold repository has no journal anyone reads: its alarms go into the hub's
+  printf '{"ts":"%s","project":"general","agent":"mesh-sync-%s","kind":"%s","text":"%s"}\n' "$STAMP" "$NODE" "$1" "$t" >> "${IS_COLD:+../}journal.$NODE.jsonl"
 }
 BEAT_MIN="${HUBD_SYNC_BEAT_MIN:-10}"; QUIET_MIN="${HUBD_SYNC_PEER_QUIET_MIN:-30}"
 NOW_S="$(date -u +%s)"
@@ -285,6 +295,25 @@ share_perms() {
   chmod -R g+rwX . 2>/dev/null || true
   find . -type d ! -perm -g+s -exec chmod g+s {} + 2>/dev/null || true
 }
+
+# THE COLD REPOSITORY, FIRST. Its own run of this script, with its own lock and every guard below;
+# what it brings is what the deletion guard of the main hub reads.
+COLD_RC=0
+sync_cold() {
+  [ -z "$IS_COLD" ] && [ -d cold/.git ] || return 0
+  grep -qx '/cold/' .git/info/exclude 2>/dev/null || { mkdir -p .git/info && echo '/cold/' >> .git/info/exclude; }
+  ssh_cmd="${GIT_SSH_COMMAND:-$(git config --get core.sshCommand 2>/dev/null)}"
+  HUBD_DIR="$PWD/cold" HUBD_SYNC_IS_COLD=1 HUBD_SYNC_VIA="" GIT_SSH_COMMAND="$ssh_cmd" sh "$SELF" || COLD_RC=$?
+}
+sync_cold
+if [ -n "$IS_COLD" ]; then
+  # a file in cold is never written again
+  git -c core.quotePath=false diff --name-only --diff-filter=M HEAD -- '*.jsonl' 2>/dev/null | while IFS= read -r f; do
+    case "$f" in mesh/*) continue ;; esac
+    mkdir -p .git/hubd-heal && cp -p "$f" ".git/hubd-heal/$(date -u +%Y%m%dT%H%M%SZ)-${f##*/}"
+    git checkout -q HEAD -- "$f" && echo "mesh-sync: healed - cold/$f was changed here; HEAD's copy put back (cold files are never rewritten)" >&2
+  done
+fi
 
 # 0. A NODE THAT DIED MID-COMMIT. Empty object files, a branch naming no readable commit, an index
 #    git cannot read: each is a git killed between writing and syncing a file. Nothing here is
@@ -448,10 +477,53 @@ archived() {
   done
   return 1
 }
-DELETED_LOGS=""
+# A ledger file moved into the cold repository (hub cold move).
+# cold_has <ref> <file> -> every line of the hub's HEAD:<file> is in cold's <ref>, in ledger files
+# of the same node. The whole file as one blob is the usual case, answered without reading it.
+cold_has() {
+  n="$(node_of "$2")"; want="$(git rev-parse -q --verify "HEAD:$2" 2>/dev/null)" || return 1
+  list="$(git -C cold ls-tree "$1" 2>/dev/null | while read -r _ _ sha name; do
+    case "$name" in ledger.*.jsonl) [ "$(node_of "$name")" = "$n" ] && echo "$sha" ;; esac
+  done)"
+  [ -n "$list" ] || return 1
+  printf '%s\n' "$list" | grep -qx "$want" && return 0
+  left="$({ git show "HEAD:$2"; echo "$SEP"; printf '%s\n' "$list" | while read -r sha; do git -C cold cat-file blob "$sha"; done; } |
+    awk -v sep="$SEP" '$0 == sep { k = 1; next } !k { lost[$0] = 1; next } { delete lost[$0] } END { n = 0; for (l in lost) n++; print n }')"
+  [ "$left" = 0 ]
+}
+SEP="--- hubd cold $$ ---"
+# Where cold's lines have to be for a removal to leave this node: at cold's mirror, when the hub
+# has one; in cold's own HEAD when the hub has none (it is then the mirror itself).
+cold_out() {
+  if git remote | grep -qx origin; then
+    b="$(git -C cold symbolic-ref --short -q HEAD)" && git -C cold rev-parse -q --verify "refs/remotes/origin/$b" 2>/dev/null
+  else
+    git -C cold rev-parse -q --verify HEAD 2>/dev/null
+  fi
+}
+moved_cold() {   # moved_cold <file> -> 0 moved and safe to send, 1 not in cold, 2 in cold only here
+  case "$1" in ledger.*.jsonl) ;; *) return 1 ;; esac
+  [ -z "$IS_COLD" ] && [ -d cold/.git ] || return 1
+  out="$(cold_out)" && cold_has "$out" "$1" && return 0
+  cold_has HEAD "$1" && return 2
+  return 1
+}
+DELETED_LOGS=""; HELD=""
 for f in $(git diff --name-only --diff-filter=D HEAD -- '*.jsonl' '*.queue.md' 2>/dev/null); do
-  archived "$f" || DELETED_LOGS="$DELETED_LOGS $f"
+  archived "$f" && continue
+  moved_cold "$f"
+  case $? in
+    0) ;;
+    2) HELD="$HELD $f" ;;
+    *) DELETED_LOGS="$DELETED_LOGS $f" ;;
+  esac
 done
+[ -z "$HELD" ] || echo "mesh-sync: waiting - ledger file(s) moved to cold/ here, and cold/ has not reached its mirror; the removal stays uncommitted:$HELD" >&2
+# everything to commit, without the removals that wait
+stage() {
+  git add -A
+  [ -z "$HELD" ] || git reset -q HEAD -- $HELD
+}
 HEAL_DIR=".git/hubd-heal/$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -n "$DELETED_LOGS" ]; then
   NOT_BACK=""
@@ -555,7 +627,7 @@ ba="$(beat_age "$NODE")"
 # not refused. One that cannot be written at all is not silence: peers read this node as dead, so
 # the run ends as a failure (exit 8), after the exchange, and names it.
 BEAT_FAILED=""
-if [ "$ba" -lt 0 ] || [ "$ba" -ge $(( BEAT_MIN * 60 )) ]; then
+if [ -z "$IS_COLD" ] && { [ "$ba" -lt 0 ] || [ "$ba" -ge $(( BEAT_MIN * 60 )) ]; }; then
   if ! { mkdir -p mesh && printf '%s %s\n' "$NOW_S" "$STAMP" > "mesh/.$NODE.beat.$$" && mv -f "mesh/.$NODE.beat.$$" "mesh/$NODE.beat"; } 2>/dev/null; then
     rm -f "mesh/.$NODE.beat.$$" 2>/dev/null
     BEAT_FAILED="$(ls -ld mesh "mesh/$NODE.beat" 2>/dev/null | awk '{print $3 ":" $4 " " $NF}' | tr '\n' ' ')"
@@ -566,9 +638,11 @@ fi
 # the add is not "left out", a file a hook unstaged (or a refused commit) is.
 LEFT_OUT=""
 if [ -n "$(git status --porcelain)" ]; then
-  git add -A
+  stage
   STAGED="$(git -c core.quotePath=false diff --cached --raw --no-abbrev --diff-filter=AM 2>/dev/null)"
-  git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE $STAMP" || true
+  # nothing staged when all there is to commit is a removal that waits
+  { [ -n "$HELD" ] && git diff --cached --quiet; } ||
+    git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE $STAMP" || true
   LEFT_OUT="$(printf '%s\n' "$STAGED" | while IFS= read -r l; do
     [ -n "$l" ] || continue
     f="$(printf '%s\n' "$l" | cut -f2-)"; b="$(printf '%s\n' "$l" | cut -f1 | awk '{print $4}')"
@@ -648,7 +722,7 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
           # survives that (two paths differing by case) is exit 5.
           if [ -z "${RECOMMITTED:-}" ] && [ -n "$(git status --porcelain)" ]; then
             RECOMMITTED=1
-            git add -A
+            stage
             git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE $STAMP (written during the sync)" || true
             echo "mesh-sync: writes landed during the sync; committed them, merging again" >&2
             continue
@@ -718,7 +792,7 @@ nice git -c gc.autoDetach=false gc --auto --quiet ||
 [ -z "${PUSH_FAILED:-}" ] || { echo "mesh-sync: push failed (remote busy/dirty?) — retry next run" >&2; exit 3; }
 # Peers that stopped beating: written once to this node's journal, which the next run carries.
 for f in mesh/*.beat; do
-  [ -f "$f" ] || continue
+  [ -f "$f" ] && [ -z "$IS_COLD" ] || continue
   p="${f#mesh/}"; p="${p%.beat}"
   [ "$p" = "$NODE" ] && continue
   a="$(beat_age "$p")"; mark=".git/hubd-quiet-$p"
@@ -746,6 +820,16 @@ if [ -n "$BEAT_FAILED" ]; then
   echo "mesh-sync: BEAT NOT WRITTEN - mesh/$NODE.beat could not be written ($BEAT_FAILED); the exchange went through, but peers read $NODE as not syncing. Make mesh/ writable by the user this runs as." >&2
   SYNC_WHY="this node's beat could not be written"
   exit 8
+fi
+# A removal that came in with this merge has its lines in cold already (they were sent first), but
+# maybe after cold was fetched above: fetch it once more, so this node is not left without them.
+if [ -n "${HEAD_BEFORE:-}" ] && [ -n "$(git diff --name-only --diff-filter=D "$HEAD_BEFORE" HEAD -- 'ledger.*.jsonl' 2>/dev/null)" ]; then
+  sync_cold
+fi
+if [ "$COLD_RC" != 0 ]; then
+  echo "mesh-sync: COLD NOT SYNCED - the run in $DIR/cold ended with exit $COLD_RC (lines above); the hub itself was exchanged" >&2
+  SYNC_WHY="cold/ did not sync (exit $COLD_RC)"
+  exit 9
 fi
 THROUGH=""
 [ -n "${VIA:-}" ] && THROUGH=", through $VIA"

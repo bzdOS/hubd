@@ -275,6 +275,7 @@ const ENV = [
     ['HUBD_SYNC_ALARM_AFTER', '`5`', 'Failed runs in a row after which a run says STUCK and runs `HUBD_SYNC_ALARM_CMD`; again every 60th.'],
     ['HUBD_SYNC_ALARM_CMD', '', 'A shell command run on STUCK here and on a quiet peer, with the message in `MESH_SYNC_ALARM`: a way to reach a person or a queue. Unset: the journal and the log only.'],
     ['HUBD_SYNC_OWN', '', 'Other node names this node writes files under, comma-separated. Their files count as its own: kept from the tree when a crash is repaired, and lines removed from them are not refused.'],
+    ['HUBD_SYNC_IS_COLD', 'unset', 'Set by `mesh-sync.sh` for its own run in the hub\'s `cold/` repository; never set it by hand.'],
   ]],
   ['Sensors and secrets', [
     ['HUBD_SENSE_DIR', '`<hub>/.sense`', 'Where `hub sense` keeps each head\'s sensor state. Node-local.'],

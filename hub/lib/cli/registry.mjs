@@ -5,7 +5,7 @@
  * called by roles and timers all day, and every file it loads is paid for on each call. */
 export const FAMILIES = {
   version: ['version', '--version', '-v', 'self-update'],
-  ops: ['upgrade', 'init', 'doctor', 'setup', 'secret', 'harvest', 'prompts', 'gc', 'sync', 'install-hook', '_commit-hook', 'demo', 'serve'],
+  ops: ['upgrade', 'init', 'doctor', 'setup', 'secret', 'harvest', 'prompts', 'gc', 'cold', 'sync', 'install-hook', '_commit-hook', 'demo', 'serve'],
   views: ['status', 'brief', 'inbox', 'whereami', 'where', 'board', 'recall', 'reflect', 'rules', 'operator', 'audit', 'lint', 'sense', 'noise'],
   journal: ['log', 'watch', 'reactions', 'report', 'decide', 'next'],
   tasks: ['task', 'attempt', 'goal', 'sweep', 'now', 'whatnext', 'holds', 'prep', 'agenda', 'plan', 'trajectory'],

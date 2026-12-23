@@ -61,6 +61,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`sync`](#sync) | sync a project (-m = non-interactive) |
 | [`install-hook`](#install-hook) | git post-commit hook |
 | [`gc`](#gc) | what has piled up, by class — dry: touches nothing; archive it (moved, never deleted) and clear this node's litter |
+| [`cold`](#cold) | what would move into HUB/cold, the hub's second repository; make or clone HUB/cold on this node; move closed ledger segments into it, counted and checked |
 | [`secret`](#secret) | values kept outside the replicated hub |
 | [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
 | [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
@@ -342,6 +343,12 @@ Also: `hub res`
 - `hub gc [--days 14] [--json]` — what has piled up, by class — dry: touches nothing
 - `hub gc --apply --by <you>` — archive it (moved, never deleted) and clear this node's litter
 
+## cold
+
+- `hub cold [status]` — what would move into HUB/cold, the hub's second repository
+- `hub cold init [url]` — make or clone HUB/cold on this node
+- `hub cold move [--days N] [--apply]` — move closed ledger segments into it, counted and checked
+
 ## secret
 
 - `hub secret set|get|path|list|rm|backup|restore|verify <name>` — values kept outside the replicated hub
@@ -403,7 +410,7 @@ The commands each flag appears with, in their usage lines.
 | `--all` | [prep](#prep), [board](#board) |
 | `--append` | [rules](#rules) |
 | `--append-line` | [card](#card) |
-| `--apply` | [task](#task), [cards](#cards), [absorb](#absorb), [audit](#audit), [gc](#gc), [queue](#queue) |
+| `--apply` | [task](#task), [cards](#cards), [absorb](#absorb), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue) |
 | `--artifact` | [attempt](#attempt) |
 | `--as` | [watch](#watch), [absorb](#absorb), [queue](#queue) |
 | `--assignee` | [now](#now), [task](#task) |
@@ -421,7 +428,7 @@ The commands each flag appears with, in their usage lines.
 | `--covered` | [attempt](#attempt) |
 | `--cwd` | [heartbeat](#heartbeat) |
 | `-d` | [task](#task) |
-| `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [queue](#queue), [board](#board) |
+| `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue), [board](#board) |
 | `--db` | [sessions](#sessions) |
 | `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
 | `--exclusive` | [claim](#claim) |

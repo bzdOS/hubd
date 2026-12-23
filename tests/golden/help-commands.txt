@@ -194,6 +194,10 @@
 == gc --help
   gc [--days 14] [--json]          what has piled up, by class — dry: touches nothing
   gc --apply --by <you>            archive it (moved, never deleted) and clear this node's litter
+== cold --help
+  cold [status]                    what would move into HUB/cold, the hub's second repository
+  cold init [url]                  make or clone HUB/cold on this node
+  cold move [--days N] [--apply]   move closed ledger segments into it, counted and checked
 == secret --help
   secret set|get|path|list|rm|backup|restore|verify <name>
                                    values kept outside the replicated hub

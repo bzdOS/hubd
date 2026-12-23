@@ -235,6 +235,7 @@ On the stuck node, read the exit code and the lines above it:
 | 6 | the branch is damaged and there is no origin | restore from a peer clone |
 | 7 | a write was left out of the commit | a commit hook in `.git/hooks` unstaged it: remove the hook |
 | 8 | this node's beat could not be written (the exchange went through) | `mesh/` or the beat file belongs to another user: make it writable by the user the sync runs as |
+| 9 | the cold repository did not sync (the hub itself did) | read the lines above the message: they are the run in `cold/`, with its own exit code from this table |
 
 After a crash in the middle of a sync, the usual state is a stale lock, a branch that points back in
 time, and other nodes' logs cut short. With the timer stopped (or `hub freeze`):
@@ -252,6 +253,45 @@ file often still holds its sha): `git update-ref refs/heads/main <sha>`, then `g
 the index. Take back every other node's file that is shorter than in that commit:
 `git checkout <sha> -- <files>`. This node's own files keep their content. Then run `mesh-sync.sh`
 once by hand: it has to say `ok`, and the peers' `broken` entry is followed by "node X syncs again".
+
+## The cold repository: history a device does not carry
+
+A hub's repository only grows, and a device that takes its last state (a clone of depth 1) takes
+every file in that state. The session ledger is the largest part of it, and its closed segments are
+never written again. They can move into a second repository, `HUB/cold`: the main one ignores it,
+`mesh-sync.sh` syncs both, and hubd reads the two ledgers as one. Nothing is rewritten: the history
+of the main repository keeps what it had.
+
+`hub cold move --apply` copies each closed segment into `cold/` under its name plus a hash of its
+contents, commits, reads back what `cold/` holds, and compares: the ledger before must be what stays
+plus what is in cold, by number of lines and by a digest of the sorted lines. Only then are the
+segments removed from the hub. A move that stops anywhere leaves each session in at least one of
+the two places; run it again.
+
+`mesh-sync.sh` lets the removal leave a node only when the same node's ledger lines are already at
+cold's mirror. Until then it stays uncommitted and the run exits 9 or says `waiting`. A ledger file
+removed without its lines in cold is put back, as before.
+
+The order of the switch:
+
+1. Upgrade hubd on every node and wait until each has synced. A node with an older hubd takes the
+   removal without harm, but it does not read `cold/`, and if it takes in client sessions it appends
+   its old ones to the hub again.
+2. Make an empty bare repository for cold beside the hub's mirror: `git init --bare -b main
+   <path>/hub-cold.git`.
+3. On one node: `hub cold init <url>`. It makes `HUB/cold` and sends it to the new mirror.
+4. On every other node that reads the ledger (`hub stats`) or takes sessions in (`hub sessions
+   ingest`): `hub cold init <url>`. After the move an ingest without a cold clone is refused.
+5. On one node, after its sync: `hub cold move` lists what would move, `hub cold move --apply`
+   moves it. Then run `mesh-sync.sh` there, or let the timer: cold goes first, the removal after it.
+6. Check: `hub stats` counts the same sessions on a node with cold, and the hub's mirror lists only
+   the live `ledger.<node>.jsonl` files.
+
+Later segments move with `hub gc --apply`, those untouched for `--days`. A node or a device without
+`cold/` has the live ledger only.
+
+To go back: copy the files of `cold/` named `ledger.*` into the hub and sync. A session present in
+both places is read once.
 
 ## The hub directory is data, not code
 

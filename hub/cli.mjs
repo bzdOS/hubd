@@ -29,6 +29,7 @@ function readOnlyRun() {
     case 'gc': case 'audit': case 'cards': case 'absorb': return dry;
     case 'usage': return sub !== 'add';
     case 'stats': return true;
+    case 'cold': return sub !== 'init' && (sub !== 'move' || dry);
     case 'prep': return true;
     case 'holds': return !['add', 'set', 'drop', 'run'].includes(sub);
     case 'price': return sub === 'list' || (sub === 'pull' && args.includes('--dry'));
