@@ -83,12 +83,19 @@ end
 -- kanban_data:start
 --   purpose: Kanban columns of the room's tasks; the host folds the events into
 --            cards (add plus every later patch) and bounds them.
---   input:   hub_task_cards(room_id) -> { total, items }
+--   input:   hub_task_cards(room_id) -> { total, items }, hub_presence() rows
 --   output:  table { tasks, columns: { open: {card...}, closed: {card...} } },
---            card = { id, title, priority?, assignee?, dep? }
+--            card = { id, title, status, updated?, priority?, assignee?, dep?,
+--            live? }; live = a fresh presence row works on the task
 --   sideEffects: none
 -- kanban_data:end
-local function kanban_data(cards)
+local function kanban_data(cards, present)
+    local busy = {}
+    for _, p in ipairs(present) do
+        if p.fresh and p.task_id and p.state ~= "waiting" and p.state ~= "exit" then
+            busy[tostring(p.task_id)] = true
+        end
+    end
     local columns = { open = {}, closed = {} }
     for _, c in ipairs(cards.items) do
         local col = c.closed and columns.closed or columns.open
@@ -98,6 +105,9 @@ local function kanban_data(cards)
             priority = c.priority,
             assignee = c.assignee,
             dep = c.dep,
+            status = c.status,
+            updated = c.updated,
+            live = busy[c.id],
         }
     end
     return { tasks = cards.total, columns = columns }
@@ -379,12 +389,13 @@ function hub_widget_view(room_id)
     local room = room_id or ""
     local events = hub_room_events(room)
     local tail = hub_journal_tail(room)
-    local people = people_data(hub_presence(PRESENT_WITHIN_SECS))
+    local present = hub_presence(PRESENT_WITHIN_SECS)
+    local people = people_data(present)
     local laws = hub_laws(room)
     local cards = hub_task_cards(room)
     local attempts = attempts_data(events, tail)
     local thread = card_data(hub_tasks(room))
-    local kanban = kanban_data(cards)
+    local kanban = kanban_data(cards, present)
     local data = {
         open = kanban_column(kanban, "open"),
         closed = kanban_column(kanban, "closed"),
