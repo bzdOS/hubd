@@ -2319,7 +2319,7 @@ export function ensureGitignored(entry) {
   const gi = path.join(HUB, '.gitignore');
   let g = ''; try { g = fs.readFileSync(gi, 'utf8'); } catch {}
   if (new RegExp('^' + escRe(entry) + '$', 'm').test(g)) return false;
-  try { fs.appendFileSync(gi, (g && !g.endsWith('\n') ? '\n' : '') + entry + '\n'); return true; } catch { return false; }
+  try { appendWhole(gi, entry + '\n'); return true; } catch { return false; }
 }
 /** The exclude file of the hub's OWN repository: null when the hub is not one (no .git directory
  *  in it — a plain folder, or a folder inside another checkout, whose exclude is not the hub's). */
@@ -2335,10 +2335,9 @@ export function ensureLocalIgnores() {
   const have = fileLines(ex);
   const add = HUB_GITIGNORE.filter(e => !have.includes(e));
   if (!add.length) return [];
-  let cur = ''; try { cur = fs.readFileSync(ex, 'utf8'); } catch {}
   try {
     fs.mkdirSync(path.dirname(ex), { recursive: true });
-    fs.appendFileSync(ex, (cur && !cur.endsWith('\n') ? '\n' : '') + add.join('\n') + '\n');
+    appendWhole(ex, add.join('\n') + '\n');
   } catch { return []; }
   return add;
 }

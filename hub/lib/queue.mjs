@@ -30,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startToken } from './session.mjs';
 import { segmentBytes } from './core.mjs';
-import { appendWhole } from './base/fs.mjs';
+import { appendWhole, replaceFile } from './base/fs.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
   roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, setReportOpenBlocks, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
@@ -297,8 +297,8 @@ export const readCursor = (offFile) => {
   } catch { return { off: 0, mark: null }; }
 };
 const writeCursor = (offFile, off, mark) => {
-  fs.writeFileSync(offFile, mark ? `${off}\n${mark}\n` : String(off), 'utf8');
-  shareMode(offFile);   // a cursor in a shared hub belongs to the group, or the next user stalls
+  // Never in place (an empty cursor reads as 0: the whole queue again); shared with the group.
+  replaceFile(offFile, mark ? `${off}\n${mark}\n` : String(off));
 };
 
 const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from .*$/gm;

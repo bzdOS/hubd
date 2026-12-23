@@ -32,6 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { appendWhole, replaceFile } from './base/fs.mjs';
 
 export const CARD_DRIVER = 'hubd-card';
 export const CARD_ATTR = `projects/*.md merge=${CARD_DRIVER}`;
@@ -191,7 +192,7 @@ export function mergeCard(base, ours, theirs) {
 export function runDriver([base, ours, theirs]) {
   const read = (f) => fs.readFileSync(f, 'utf8');
   const r = mergeCard(read(base), read(ours), read(theirs));
-  fs.writeFileSync(ours, r.text);
+  replaceFile(ours, r.text);
 }
 
 export const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
@@ -245,7 +246,7 @@ export function installDriver(hub, { name, label, command, attrs }) {
   const added = attrs.filter(a => !have.has(a));
   if (added.length) {
     fs.mkdirSync(path.dirname(af), { recursive: true });
-    fs.appendFileSync(af, (cur && !cur.endsWith('\n') ? '\n' : '') + added.map(a => a + '\n').join(''));
+    appendWhole(af, added.map(a => a + '\n').join(''));
   }
   return { driver: command, was: was || null, added, attrFile: af };
 }
@@ -259,7 +260,7 @@ export function removeDriver(hub, { name, attrs }) {
   let cur = '';
   try { cur = fs.readFileSync(af, 'utf8'); } catch {}
   const kept = cur.split('\n').filter(l => !attrs.includes(l.trim()));
-  if (kept.length !== cur.split('\n').length) { fs.writeFileSync(af, kept.join('\n')); had = true; }
+  if (kept.length !== cur.split('\n').length) { replaceFile(af, kept.join('\n')); had = true; }
   return { had, attrFile: af };
 }
 

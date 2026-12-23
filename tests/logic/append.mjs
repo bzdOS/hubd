@@ -66,4 +66,18 @@ ok(list.code === 0 && list.out.includes('first order') && list.out.includes('sec
 const parsed = read(acks).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).status; } catch { return 'torn'; } });
 ok(parsed.join() === 'torn,delivered,acked', `an ack written after a torn line is its own line (${parsed})`);
 
+// The queue cursor, rewritten under a size limit it does not fit (the sender's name makes its
+// watermark longer than one block): the old cursor must survive, or the queue is read all over.
+const c = mktmp(), cenv = { HUBD_DIR: c, HUBD_TEAM_DIR: c };
+const sender = 'alice-' + 'x'.repeat(1100);
+cli(['queue', 'send', 'coord', 'one', '--from', sender], { env: cenv });
+cli(['queue', 'wait', 'coord', '--timeout', '1'], { env: cenv });
+const state = path.join(c, '.qstate');
+const offset = path.join(state, fs.readdirSync(state).find(n => n.endsWith('.offset')));
+const had = read(offset);
+cli(['queue', 'send', 'coord', 'two', '--from', sender], { env: cenv });
+spawnSync('sh', ['-c', 'ulimit -f 1; exec "$0" "$@"', process.execPath, path.join(REPO, 'hub/cli.mjs'), 'queue', 'wait', 'coord', '--timeout', '1'],
+  { env: { ...process.env, ...cenv }, encoding: 'utf8' });
+ok(had.length > 1024 && read(offset) === had, `a cursor that cannot be rewritten stays as it was (${had.length} bytes, now ${read(offset).length})`);
+
 done();

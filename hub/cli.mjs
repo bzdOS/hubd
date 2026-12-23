@@ -42,10 +42,10 @@ import { renderPrompt, templateNames, lineDiff } from './lib/prompts.mjs';
 import { runSenseEvents, runSenseVerdict, runSenseBrief, senseConf, senseConfig, loadSenseState, checkBranch, escalationsPath } from './lib/sense.mjs';
 import { secretsRoot, setSecret, getSecret, secretPath, listSecrets, removeSecret, auditModes, backupSecret, restoreSecret, verifyBackups, backupDir } from './lib/secrets.mjs';
 import { createRoleKey, loadRoleKey } from './lib/keys.mjs';
+import { appendWhole, replaceFile } from './lib/base/fs.mjs';
 import { queueAck, queueDefer, openBlocksOf, roleWork, assertRole, briefWithQueues, queueSendChecked, queueWait, queueWaitAll, resolveQueueRoot, queueSummaryForBrief, runQueueGc, runQueueRepair, runQueueDedupe, queueLedger, queueList, queueForward, unreadLoad, unreadWhere, subscriberRoles, runNoise } from './lib/queue.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
-
 const args = process.argv.slice(2);
 const cmd = args[0];
 
@@ -1328,7 +1328,7 @@ command('card', () => args[1] === 'resolve', () => {
     try { text = fs.readFileSync(f, 'utf8'); } catch { console.log('  skip  ' + f + ' (unreadable)'); continue; }
     const r = resolveCardConflicts(text);
     if (!r.resolved && !r.unresolved.length) { console.log('  clean ' + path.basename(f)); continue; }
-    if (r.resolved) { fs.writeFileSync(f, r.text, 'utf8'); touched++; }
+    if (r.resolved) { replaceFile(f, r.text); touched++; }
     console.log('  ' + path.basename(f) + ': ' + r.resolved + ' list hunk(s) unioned' +
       (r.unresolved.length ? ', ' + r.unresolved.length + ' left for you' : ''));
     for (const u of r.unresolved) {
@@ -2324,11 +2324,11 @@ command('install-hook', () => {
     if (existing.includes('# hubd >>>')) {
       console.log('Hook already installed (idempotent)');
     } else {
-      fs.appendFileSync(hookFile, '\n' + block);
+      appendWhole(hookFile, '\n' + block);
       console.log('Block appended to existing hook');
     }
   } else {
-    fs.writeFileSync(hookFile, '#!/bin/sh\n' + block);
+    replaceFile(hookFile, '#!/bin/sh\n' + block);
   }
   fs.chmodSync(hookFile, 0o755);
   console.log('Hook: ' + hookFile);
@@ -2592,7 +2592,7 @@ command('queue', () => {
         console.log('  ' + path.basename(f) + ': ' + r.malformed + ' malformed hunk(s) left alone — look by hand');
       }
       if (!r.hunks) continue;
-      fs.writeFileSync(f, r.text, 'utf8');
+      replaceFile(f, r.text);
       touched++;
       console.log('  ' + path.basename(f) + ': ' + r.hunks + ' hunk(s), ' + r.carried +
         ' block(s) carried over from the other side');

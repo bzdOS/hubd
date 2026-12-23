@@ -25,6 +25,7 @@
  *
  * Nothing here imports the hub (cardmerge.mjs says why). */
 import fs from 'node:fs';
+import { replaceFile } from './base/fs.mjs';
 import { installDriver, removeDriver, shq, stableNode } from './cardmerge.mjs';
 
 export const STATE_DRIVER = 'hubd-state';
@@ -71,7 +72,7 @@ export function mergeState(base, ours, theirs) {
 export function runStateDriver([base, ours, theirs]) {
   const read = (f) => fs.readFileSync(f, 'utf8');
   const r = mergeState(read(base), read(ours), read(theirs));
-  if (r.took === 'theirs') fs.writeFileSync(ours, r.text);
+  if (r.took === 'theirs') replaceFile(ours, r.text);
 }
 
 /** Install (or refresh) the driver in the hub's own repository. `script` is scripts/state-merge.mjs. */

@@ -107,6 +107,32 @@ export function atomicWrite(file, data) {
   }
 }
 
+// replaceFile:start
+//   purpose: rewrite a whole file so that a failed write (disk full) leaves the old contents, never
+//     an empty or half file.
+//   input: file, data (string or Buffer); mode: the permissions the new contents have from the
+//     first byte. Without it the file keeps the ones it had, and a shared hub's group bit is added.
+//   invariant: the data is written beside the target and renamed over it; a symlinked target stays
+//     a link, what it points at is replaced.
+export function replaceFile(file, data, { mode = null } = {}) {
+  let real = file, perm = mode;
+  try { real = fs.realpathSync(file); perm = mode ?? (fs.statSync(real).mode & 0o7777); } catch {}
+  const tmp = real + '.tmp.' + process.pid;
+  try {
+    try { fs.unlinkSync(tmp); } catch {}
+    const fd = fs.openSync(tmp, 'wx', perm ?? 0o666);
+    try {
+      if (perm !== null) fs.fchmodSync(fd, perm);   // the umask must not narrow a mode that was asked for
+      fs.writeFileSync(fd, data);
+    } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, real);
+    if (mode === null) shareMode(real);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch {}
+  }
+}
+// replaceFile:end
+
 // appendWhole:start
 //   purpose: the one way a line or a block is added to a log: it lands whole or not at all.
 //   input: file (created when missing), text (a string, or bytes with line:false); line:false when the text continues what is already

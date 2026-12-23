@@ -25,6 +25,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { replaceFile } from './base/fs.mjs';
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -91,8 +92,7 @@ export function setSecret(name, value, { teamRoot } = {}) {
   assertNotReplicated(teamRoot);
   const f = fileFor(name);
   const buf = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
-  fs.writeFileSync(f, buf, { mode: 0o600 });
-  fs.chmodSync(f, 0o600);
+  replaceFile(f, buf, { mode: 0o600 });
   return { file: f, bytes: buf.length };
 }
 
@@ -222,7 +222,7 @@ export function backupSecret(name, { teamRoot }) {
   const dir = backupDir(teamRoot);
   fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, `${name}.gpg`);
-  fs.writeFileSync(f, out, { mode: 0o600 });
+  replaceFile(f, out, { mode: 0o600 });
   return { file: f, bytes: out.length };
 }
 

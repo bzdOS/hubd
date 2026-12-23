@@ -2,6 +2,7 @@
  * card holds twice, merge two cards for one project. Each is a dry run unless asked to apply. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from './base/fs.mjs';
 import {
   PROJ, appendHistory, readJson, atomicWrite, cardLimits, cardPath, cardTrace, CONFLICT_RE, editSection, HUB, isPlaceholder,
   journalAppend, cardLogAppend, keptWhole, liveHeading, MOVED_MARK, now, projectAliases, readCard, requireAuthor,
@@ -202,7 +203,7 @@ export function runCardsMerge(a = {}) {
   const aliases = readJson(af, {});
   const aliasExisted = !!aliases[from];
   if (!aliasExisted) aliases[from] = into;
-  fs.writeFileSync(af, JSON.stringify(aliases, null, 1));
+  replaceFile(af, JSON.stringify(aliases, null, 1));
 
   // Append sections from duplicate to canonical
   let text = intoCard;
