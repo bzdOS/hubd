@@ -3,14 +3,14 @@
   {
    "name": "same minute, the editor's name sorts before the maker's",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -21,7 +21,7 @@
       "ts": "2026-12-23 10:00",
       "node": "bc",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -29,8 +29,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "done"
     }
    }
@@ -51,10 +51,10 @@
       }
      }
     ],
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
       "id": "bc-1",
       "patch": {
@@ -73,14 +73,14 @@
   {
    "name": "the editor's clock is an hour behind",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -91,7 +91,7 @@
       "ts": "2026-12-23 09:00",
       "node": "zz",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -99,8 +99,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "done"
     }
    }
@@ -108,25 +108,25 @@
   {
    "name": "keyed to the origin, on a smaller line number of another log than the add",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
      },
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-2",
+      "id": "oak-2",
       "t": {
-       "text": "made pine-2 by pine",
+       "text": "made oak-2 by oak",
        "project": "home",
        "status": "open"
       }
@@ -135,9 +135,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-2",
+      "id": "oak-2",
       "patch": {
        "status": "done"
       },
@@ -146,12 +146,12 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     },
-    "pine-2": {
-     "text": "made pine-2 by pine",
+    "oak-2": {
+     "text": "made oak-2 by oak",
      "status": "done"
     }
    }
@@ -159,25 +159,25 @@
   {
    "name": "origin said only by node differing from the log",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
      },
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-2",
+      "id": "oak-2",
       "t": {
-       "text": "made pine-2 by pine",
+       "text": "made oak-2 by oak",
        "project": "home",
        "status": "open"
       }
@@ -186,9 +186,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-2",
+      "id": "oak-2",
       "patch": {
        "status": "done"
       }
@@ -196,12 +196,12 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     },
-    "pine-2": {
-     "text": "made pine-2 by pine",
+    "oak-2": {
+     "text": "made oak-2 by oak",
      "status": "done"
     }
    }
@@ -209,14 +209,14 @@
   {
    "name": "waiting events keep their own time order",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -225,11 +225,11 @@
     "bc": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "attempt",
-      "id": "pine-1",
+      "id": "oak-1",
       "keyed": "origin",
-      "aid": "pine-1.1",
+      "aid": "oak-1.1",
       "a": {
        "did": "x",
        "result": "y"
@@ -241,7 +241,7 @@
       "ts": "2026-12-23 09:00",
       "node": "aa",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -250,7 +250,7 @@
       "ts": "2026-12-23 09:30",
       "node": "aa",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "open"
       }
@@ -258,8 +258,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -267,23 +267,23 @@
   {
    "name": "a deleted task stays deleted",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
      },
      {
       "ts": "2026-12-23 10:01",
-      "node": "pine",
+      "node": "oak",
       "ev": "del",
-      "id": "pine-1"
+      "id": "oak-1"
      }
     ],
     "zz": [
@@ -291,7 +291,7 @@
       "ts": "2026-12-23 10:02",
       "node": "zz",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -303,14 +303,14 @@
   {
    "name": "a del that sorts before its add still deletes",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -321,7 +321,7 @@
       "ts": "2026-12-23 10:00",
       "node": "bc",
       "ev": "del",
-      "id": "pine-1"
+      "id": "oak-1"
      }
     ]
    },
@@ -330,14 +330,14 @@
   {
    "name": "a change of a task nobody added makes none",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -356,8 +356,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -418,25 +418,25 @@
   {
    "name": "two changes of one minute go by node name",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 09:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
      },
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
-       "text": "from pine"
+       "text": "from oak"
       },
       "keyed": "origin"
      }
@@ -446,7 +446,7 @@
       "ts": "2026-12-23 10:00",
       "node": "bc-1",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "text": "from the device"
       }
@@ -454,8 +454,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "from pine",
+    "oak-1": {
+     "text": "from oak",
      "status": "open"
     }
    }
@@ -463,14 +463,14 @@
   {
    "name": "the device edits, then hubd in the same minute (origin name sorts after the device)",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 09:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -481,7 +481,7 @@
       "ts": "2026-12-23 10:00",
       "node": "bc-1",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -490,9 +490,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "open"
       },
@@ -501,8 +501,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -510,14 +510,14 @@
   {
    "name": "the device edits, then hubd: the origin name sorts before the device, next minute",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 09:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -528,7 +528,7 @@
       "ts": "2026-12-23 10:00",
       "node": "zz-1",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       }
@@ -537,9 +537,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:01",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "open"
       },
@@ -548,8 +548,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -557,14 +557,14 @@
   {
    "name": "hubd edits, then the device in the same minute: its name sorts first, next minute",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 09:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -573,9 +573,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       },
@@ -587,7 +587,7 @@
       "ts": "2026-12-23 10:01",
       "node": "bc-1",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "open"
       }
@@ -595,8 +595,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -604,14 +604,14 @@
   {
    "name": "hubd edits, then the device: its name sorts after the origin, same minute",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 09:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -620,9 +620,9 @@
     "fir": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "done"
       },
@@ -634,7 +634,7 @@
       "ts": "2026-12-23 10:00",
       "node": "zz-1",
       "ev": "set",
-      "id": "pine-1",
+      "id": "oak-1",
       "patch": {
        "status": "open"
       }
@@ -642,8 +642,8 @@
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "open"
     }
    }
@@ -651,10 +651,10 @@
   {
    "name": "a numeric id of the add, the device names it as a string",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
       "id": 5,
       "t": {
@@ -740,14 +740,14 @@
   {
    "name": "a flat done line read before its add makes no second task",
    "logs": {
-    "pine": [
+    "oak": [
      {
       "ts": "2026-12-23 10:00",
-      "node": "pine",
+      "node": "oak",
       "ev": "add",
-      "id": "pine-1",
+      "id": "oak-1",
       "t": {
-       "text": "made pine-1 by pine",
+       "text": "made oak-1 by oak",
        "project": "home",
        "status": "open"
       }
@@ -757,13 +757,13 @@
      {
       "ts": "2026-12-23 10:00",
       "ev": "done",
-      "id": "pine-1"
+      "id": "oak-1"
      }
     ]
    },
    "tasks": {
-    "pine-1": {
-     "text": "made pine-1 by pine",
+    "oak-1": {
+     "text": "made oak-1 by oak",
      "status": "done"
     }
    }
@@ -785,8 +785,8 @@
    "ts": "2026-12-23 10:05",
    "last": {
     "ts": "2026-12-23 10:00",
-    "node": "pine",
-    "log": "pine"
+    "node": "oak",
+    "log": "oak"
    }
   },
   {
@@ -821,8 +821,8 @@
    "ts": "2026-12-23 10:01",
    "last": {
     "ts": "2026-12-23 10:00",
-    "node": "pine",
-    "log": "pine"
+    "node": "oak",
+    "log": "oak"
    }
   },
   {
@@ -839,7 +839,7 @@
   },
   {
    "name": "origin name after the last one",
-   "node": "pine",
+   "node": "oak",
    "log": "cedar",
    "clock": "2026-12-23 10:00",
    "ts": "2026-12-23 10:00",
@@ -851,7 +851,7 @@
   },
   {
    "name": "origin name before the last one",
-   "node": "pine",
+   "node": "oak",
    "log": "cedar",
    "clock": "2026-12-23 10:00",
    "ts": "2026-12-23 10:01",
@@ -863,37 +863,37 @@
   },
   {
    "name": "origin name equal, the last change in another log",
-   "node": "pine",
+   "node": "oak",
    "log": "cedar",
    "clock": "2026-12-23 10:00",
    "ts": "2026-12-23 10:01",
    "last": {
     "ts": "2026-12-23 10:00",
-    "node": "pine",
-    "log": "pine"
+    "node": "oak",
+    "log": "oak"
    }
   },
   {
    "name": "origin name equal, the last change in the writer's log",
-   "node": "pine",
+   "node": "oak",
    "log": "cedar",
    "clock": "2026-12-23 10:00",
    "ts": "2026-12-23 10:00",
    "last": {
     "ts": "2026-12-23 10:00",
-    "node": "pine",
+    "node": "oak",
     "log": "cedar"
    }
   },
   {
    "name": "origin name equal, two logs tie",
-   "node": "pine",
+   "node": "oak",
    "log": "cedar",
    "clock": "2026-12-23 10:00",
    "ts": "2026-12-23 10:01",
    "last": {
     "ts": "2026-12-23 10:00",
-    "node": "pine",
+    "node": "oak",
     "log": null
    }
   }
