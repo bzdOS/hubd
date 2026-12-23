@@ -115,6 +115,44 @@ export function presenceSnapshots() {
   return out.sort((a, b) => (a.node < b.node ? -1 : 1));
 }
 
+/* ── Is a node still here: one rule ──
+ *
+ * A node is as fresh as the newest thing it EXCHANGED with the hub: its beat (mesh/<node>.beat),
+ * the refs only it writes (refs/hubd-state/<node>, refs/hubd-nodes/<node>), a sync commit under
+ * its name, or its published registry. presence.<node>.json is about ROLES: it changes when a role
+ * there marks itself, so on a node whose roles are switched off it grows old while the node syncs
+ * every minute. Its time may only make a node fresher, never older. */
+export function nodeExchange({ root = HUB, days = 30, snaps = presenceSnapshots() } = {}) {
+  const at = new Map();   // nodeKey -> ms of the newest evidence
+  const see = (node, ms) => { const k = nodeKey(node); if (k && Number.isFinite(ms) && !(at.get(k) >= ms)) at.set(k, ms); };
+  for (const sn of snaps) if (sn.written) see(sn.node, parseTs(sn.written).getTime());
+  for (const f of readDir(path.join(HUB, 'mesh'))) {
+    if (!f.endsWith('.beat')) continue;
+    for (const m of readText(path.join(HUB, 'mesh', f)).matchAll(/^(\d+)\b/gm)) see(f.slice(0, -'.beat'.length), Number(m[1]) * 1000);
+  }
+  const repo = [root, HUB].find(d => d && fs.existsSync(path.join(d, '.git')));
+  if (!repo) return at;
+  for (const line of sh("git for-each-ref --format='%(committerdate:unix) %(refname)' refs/hubd-state refs/hubd-nodes", repo).split('\n')) {
+    const m = /^(\d+) refs\/[^/]+\/(.+)$/.exec(line);
+    if (m) see(m[2], Number(m[1]) * 1000);
+  }
+  for (const line of sh(`git log --since="${Math.max(1, Math.floor(days))} days ago" --format='%ct %cn'`, repo).split('\n')) {
+    const m = /^(\d+) (.+)$/.exec(line);
+    if (m) see(m[2].trim(), Number(m[1]) * 1000);
+  }
+  return at;
+}
+/** Minutes without any exchange after which a node is STALE: the limit the sync script itself uses
+ *  to call a peer's beat quiet. */
+const exchangeStaleMin = () => Number(process.env.HUBD_SYNC_PEER_QUIET_MIN) || 30;
+/** One node of runPresence().coverage as `hub presence` and `hub doctor` print it. */
+export function coverageText(c) {
+  if (c.self) return `${c.node} (here, ${c.agents})`;
+  const age = c.exchangeAgeMin == null ? null : `${c.exchangeAgeMin}m${c.stale ? ' STALE' : ''}`;
+  if (c.snapshot === null) return `${c.node} ${age ? age + ' (no registry)' : 'SILENT'}`;
+  return `${c.node} ${age ?? '?'} (${c.agents})`;
+}
+
 /* ── Who may move a queue file ──
  *
  * A shard <role>.<node>.queue.md has ONE writer: the node in its name (a sender appends to its own
@@ -155,7 +193,7 @@ export function newestStampMs(file, re, size) {
 export const QUEUE_BLOCK_RE = /^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · from /gm;
 const LOG_STAMP_RE = /"ts":"(\d{4}-\d{2}-\d{2} \d{2}:\d{2})/g;
 /** The nodes that still write to the mesh, or null when the hub is not a git mesh at all.
- *  A node counts by its presence snapshot, by the name its sync commits carry, and by its own
+ *  A node counts by its exchange (nodeExchange, the same evidence `hub presence` ages) and by its own
  *  files: the newest stamp in its journal, its task log or a queue shard of its name. The files
  *  are the part that does not depend on a name matching: mesh-sync commits under the hostname
  *  unless HUBD_NODE is set where it runs, so a node whose HUBD_NODE differs and whose presence
@@ -165,8 +203,7 @@ export function liveMeshNodes({ root = HUB, days = 30 } = {}) {
   if (!repo) return null;
   const live = new Set([JOURNAL_NODE]);
   const since = Date.now() - days * 86400000;
-  for (const sn of presenceSnapshots()) { const ms = sn.written ? parseTs(sn.written).getTime() : NaN; if (ms >= since) live.add(nodeKey(sn.node)); }
-  for (const n of sh(`git log --since="${Math.max(1, Math.floor(days))} days ago" --format=%cn`, repo).split('\n')) if (n.trim()) live.add(nodeKey(n.trim()));
+  for (const [node, ms] of nodeExchange({ root: repo, days })) if (ms >= since) live.add(node);
   const ls = (d) => readDir(d);
   const recent = (f, re) => (newestStampMs(f, re) ?? -Infinity) >= since;
   for (const f of ls(HUB)) {
@@ -349,13 +386,18 @@ export function runPresence(a = {}) {
   // absence one level along.
   for (const s of snaps) members.add(s.node);
   const byNode = new Map(snaps.map(s => [s.node, s]));
+  const exchanged = nodeExchange({ days: memberDays, snaps });
+  const staleMin = exchangeStaleMin();
   const coverage = [...members].sort().map(node => {
     if (node === JOURNAL_NODE) return { node, self: true, snapshot: 'live', agents: rows.filter(r => r.live).length };
     const s = byNode.get(node);
-    if (!s) return { node, self: false, snapshot: null, agents: 0 };
-    return { node, self: false, snapshot: s.written, snapshotAgeMin: ageMin(s.written),
-      stale: (ageMin(s.written) ?? Infinity) > PRESENCE_SNAPSHOT_MS / 60000 * 3, agents: s.agents.length,
-      ...(s.unreadable ? { unreadable: true } : {}) };
+    const ms = exchanged.get(nodeKey(node));
+    // no evidence at all is unknown, and unknown is not fresh
+    const seen = ms == null ? {} : { exchangeAgeMin: Math.max(0, Math.round((nowMs - ms) / 60000)) };
+    const stale = (seen.exchangeAgeMin ?? Infinity) > staleMin;
+    if (!s) return { node, self: false, snapshot: null, ...seen, ...(ms == null ? {} : { stale }), agents: 0 };
+    return { node, self: false, snapshot: s.written, snapshotAgeMin: ageMin(s.written), ...seen, stale,
+      agents: s.agents.length, ...(s.unreadable ? { unreadable: true } : {}) };
   });
   /* TWO different gaps, and the first version of this reported them as one — caught by running it
    * against the mesh rather than a fixture, which is the only place the difference shows.
@@ -363,22 +405,19 @@ export function runPresence(a = {}) {
    * `blindTo` is a node that has published NOTHING: its agents are unobservable from here, and
    * that is the state the whole 92-hour incident consisted of.
    *
-   * `laggingBehind` is a node whose registry IS here and was published a while ago. That is not
-   * blindness and must not read as it. The rows from that node carry their own `last_seen` and are
-   * judged by their own ttlMin, so nothing they say is any less true; what is missing is only
-   * heartbeats made SINCE the snapshot. A node refreshes on heartbeat and on any MCP tool call,
-   * and so has an old snapshot precisely because nothing ran on it — calling that a blind spot
-   * would flag a quiet machine as an unseen one, and then the warning is back to meaning two
-   * things at once. */
+   * `laggingBehind` is a node that has stopped EXCHANGING with the hub (nodeExchange). That is not
+   * blindness and must not read as it: the rows from that node carry their own `last_seen` and are
+   * judged by their own ttlMin; what is missing is only what it did since. A node that exchanges
+   * and has an old registry is not lagging at all: no role there has marked itself since. */
   const blind = coverage.filter(c => !c.self && c.snapshot === null).map(c => c.node);
-  const lagging = coverage.filter(c => !c.self && c.snapshot !== null && c.stale)
-    .map(c => ({ node: c.node, ageMin: c.snapshotAgeMin }));
+  const lagging = coverage.filter(c => !c.self && c.stale)
+    .map(c => ({ node: c.node, ageMin: c.exchangeAgeMin ?? null }));
   return {
     agents: list, coverage,
     ...(blind.length ? { blindTo: blind,
       note: 'no registry at all from ' + blind.join(', ') + ' — a role running there is invisible here, which is NOT the same as dead' } : {}),
     ...(lagging.length ? { laggingBehind: lagging,
-      lagNote: lagging.map(l => l.node + ' published ' + l.ageMin + 'm ago').join(', ') +
+      lagNote: lagging.map(l => l.node + (l.ageMin == null ? ' has no dated exchange' : ' last exchanged ' + l.ageMin + 'm ago')).join(', ') +
         ' — the rows from there are as good as their own last_seen; only heartbeats made SINCE are missing' } : {}),
     generated: now(),
   };

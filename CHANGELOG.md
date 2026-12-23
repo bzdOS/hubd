@@ -5,6 +5,10 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- `hub presence` and `hub doctor` age a node by what it last exchanged with the hub (beat, state
+  refs, sync commit), not by its role registry: a node with its roles switched off no longer reads
+  as STALE. `coverage` gains `exchangeAgeMin`.
+- A task that waits, down the chain, on a task someone holds is no longer listed as held by nobody.
 - **Node state can travel outside the branch.** Files a node rewrites about itself made most of the
   commits and merges of a busy hub. A `state-refs` file in the hub names the families that move to
   `refs/state/<node>`, one commit per node with no history; peers lay them at the same paths. Off by

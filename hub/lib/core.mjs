@@ -24,7 +24,7 @@ export {
   cardLogAppend, cardTrace, cardTraceText, journalAppend, journalAppendPrivate, reflectAppendLocal, touchPresenceIfOwner,
 } from './core/journal-write.mjs';
 export {
-  HEARTBEAT_STATES_RE, PRESENCE_SNAPSHOT_MS, QUEUE_BLOCK_RE, heartbeatState, liveMeshNodes, loadPresence, newestStampMs, nodeKey, presenceAlive,
+  HEARTBEAT_STATES_RE, PRESENCE_SNAPSHOT_MS, QUEUE_BLOCK_RE, coverageText, heartbeatState, liveMeshNodes, loadPresence, newestStampMs, nodeExchange, nodeKey, presenceAlive,
   presencePath, presenceSnapshotPath, presenceSnapshots, readPresenceRecord, refreshPresenceSnapshot, runHeartbeat, runPresence, shardHold,
   writePresenceSnapshot,
 } from './core/presence-presence.mjs';

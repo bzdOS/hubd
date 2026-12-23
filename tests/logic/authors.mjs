@@ -135,6 +135,32 @@ ok(/only heartbeats made SINCE are missing/.test(ps3.lagNote || ''),
 ok(ps3.agents.find(r => r.agent === 'dozing')?.alive === true,
   'runPresence: a row from a lagging node is still judged by its OWN last_seen and ttl, not by the snapshot age');
 
+/* A node whose roles are switched off: its registry grows old, the node itself keeps exchanging.
+ * The beat, not the registry, says whether it is here. */
+const psBeat = path.join(psRoot, 'mesh', 'sleepy.beat');
+fs.mkdirSync(path.dirname(psBeat), { recursive: true });
+fs.writeFileSync(psBeat, `${Math.floor(Date.now() / 1000) - 120} beat\n`);
+const ps4 = core.runPresence({});
+const psSleepy = ps4.coverage.find(c => c.node === 'sleepy');
+ok(psSleepy.stale === false && psSleepy.exchangeAgeMin <= 3 && psSleepy.snapshotAgeMin >= 59 && !(ps4.laggingBehind || []).some(l => l.node === 'sleepy'),
+  `runPresence: a node that exchanges is not stale for having an old registry (got ${JSON.stringify(psSleepy)})`);
+ok(/^sleepy \dm \(1\)$/.test(core.coverageText(psSleepy)), `coverageText: prints the age of the exchange (got ${core.coverageText(psSleepy)})`);
+fs.writeFileSync(path.join(psRoot, 'mesh', 'silentnode.beat'), `${Math.floor(Date.now() / 1000) - 120} beat\n`);
+const psNoReg = core.runPresence({}).coverage.find(c => c.node === 'silentnode');
+ok(psNoReg.stale === false && /^silentnode \dm \(no registry\)$/.test(core.coverageText(psNoReg)),
+  `runPresence: a node with a beat and no registry is exchanging, not silent (got ${core.coverageText(psNoReg)})`);
+{ // a state ref of the node is the same evidence as its beat
+  const g = (c, env = '') => execSync(`${env} git -C ${psRoot} -c user.name=t -c user.email=t@t ${c}`, { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' }).trim();
+  fs.rmSync(psBeat);
+  g('init -q');
+  const tree = g('write-tree');
+  g(`update-ref refs/hubd-state/sleepy ${g(`commit-tree ${tree} -m state`)}`);
+  const c = core.runPresence({}).coverage.find(x => x.node === 'sleepy');
+  ok(c.stale === false && c.exchangeAgeMin <= 1, `runPresence: a fresh state ref keeps a node fresh (got ${JSON.stringify(c)})`);
+  fs.rmSync(path.join(psRoot, '.git'), { recursive: true, force: true });
+}
+fs.rmSync(path.join(psRoot, 'mesh'), { recursive: true, force: true });
+
 /* One name seen on two nodes: the old sighting keeps its own age. A bare "+nodeB" read as "this
  * role also runs on nodeB", and a step only nodeB can run was routed to a role living elsewhere. */
 const psOld = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 16).replace('T', ' ');

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runClaimCheck, runClaim, runRelease } from '../core/claims-commands.mjs';
 import { parseTs, now, JOURNAL_NODE, HUB } from '../base/env.mjs';
-import { runHeartbeat, runPresence } from '../core/presence-presence.mjs';
+import { coverageText, runHeartbeat, runPresence } from '../core/presence-presence.mjs';
 import { roleRegistry } from '../core/rules-read.mjs';
 import { runRoleOff, runRoleOn } from '../core/rules-commands.mjs';
 import { createRoleKey, loadRoleKey } from '../keys.mjs';
@@ -135,10 +135,7 @@ command('presence', () => {
   if (args.includes('--json')) { console.log(JSON.stringify(data)); done(0); }
   /* Coverage prints even when the agent list is empty, and that is the point: "no presence
    * records" used to be the whole answer on a machine that simply is not where the fleet runs. */
-  const cov = (data.coverage || []).map(c => c.self
-    ? `${c.node} (here, ${c.agents})`
-    : c.snapshot === null ? `${c.node} SILENT`
-    : `${c.node} ${c.snapshotAgeMin}m${c.stale ? ' STALE' : ''} (${c.agents})`);
+  const cov = (data.coverage || []).map(coverageText);
   if (cov.length) console.log('  seen from: ' + cov.join(' · '));
   if (data.note) console.log('  ⚠ ' + data.note);
   if (data.lagNote) console.log('  · ' + data.lagNote);

@@ -17,7 +17,7 @@ import { loadTasks } from './core/tasks-store.mjs';
 import { loadClaims, activeClaims } from './core/claims-store.mjs';
 import { taskEventFiles, journalNodeOf, taskEventNodeOf } from './core/journal-read.mjs';
 import { envChecks, unignoredNodeLocal, gitignoreMissing, trackedNodeLocal, readFreeze } from './core/env-checks.mjs';
-import { runPresence } from './core/presence-presence.mjs';
+import { coverageText, runPresence } from './core/presence-presence.mjs';
 import { runGraph } from './core/graph-resources.mjs';
 import { rulesFilePath } from './core/rules-commands.mjs';
 import { dirProblem, readJson, reportUnreadable } from './base/fs.mjs';
@@ -257,10 +257,7 @@ export function runDoctor() {
    * the alternative is what cost 92 hours, an orchestrator reading a neighbour's absent heartbeat
    * as a dead worker. */
   const pres = runPresence({});
-  const covLine = (pres.coverage || []).map(c => c.self
-    ? c.node + ' (here, ' + c.agents + ')'
-    : c.snapshot === null ? c.node + ' SILENT'
-    : c.node + ' ' + c.snapshotAgeMin + 'm' + (c.stale ? ' STALE' : '') + ' (' + c.agents + ')');
+  const covLine = (pres.coverage || []).map(coverageText);
   if (covLine.length) {
     console.log('  fleet:    ' + covLine.join(' - ') + (pres.blindTo ? '  WARNING' : ''));
     if (pres.blindTo) {
@@ -269,9 +266,8 @@ export function runDoctor() {
       console.log('            invisible here, which is NOT the same as dead. Each node publishes');
       console.log('            presence.<node>.json on heartbeat; a node on hubd < 0.9.13 never will.');
     }
-    /* Not a warning: a node refreshes on heartbeat and on any MCP tool call, so an old snapshot is
-     * what a quiet machine looks like. Stated, not flagged - the rows from it stand on their own
-     * last_seen. */
+    /* Not a warning: a machine that is switched off or asleep stops exchanging too, and the rows
+     * from it stand on their own last_seen. Stated, not flagged. */
     if (pres.laggingBehind) console.log('            ' + pres.lagNote);
   }
 
