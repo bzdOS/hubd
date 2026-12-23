@@ -17,7 +17,7 @@ import {
   now, onBaseChange, parseTs, slugify,
 } from './base/env.mjs';
 import { assertNoLeak, assertProse, requireAuthor } from './base/guard.mjs';
-import { appendHistory, atomicWrite, digestOf, readJson, rotateSegment, shareMode, withLock } from './base/fs.mjs';
+import { appendHistory, appendWhole, atomicWrite, digestOf, readJson, rotateSegment, shareMode, withLock } from './base/fs.mjs';
 import { gitBranch, gitDiffSummary, gitFacts, hubGit, projectMetrics, sh } from './base/git.mjs';
 
 export {
@@ -196,7 +196,7 @@ const ownTaskEventFiles = () => taskEventFiles().filter(f => taskEventNodeOf(pat
  *  Called under the TASK_EVENTS lock, as every writer of the log is. */
 function appendTaskEvent(ev) {
   rotateSegment(TASK_EVENTS, (ym, n) => path.join(HUB, `tasks.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.events.jsonl`));
-  fs.appendFileSync(TASK_EVENTS, JSON.stringify(ev) + '\n');
+  appendWhole(TASK_EVENTS, JSON.stringify(ev) + '\n');
   shareMode(TASK_EVENTS);
 }
 
@@ -612,7 +612,7 @@ export function journalAppendPrivate(entry) {
   // repository (a folder inside some other checkout) gets the line in .gitignore, since that is the
   // one ignore file such a repository reads from the hub.
   if (!ensureLocalIgnores()) ensureGitignored('journal.life.jsonl');
-  withLock(target, () => { fs.appendFileSync(target, JSON.stringify({ ...entry, private: true }) + '\n'); });
+  withLock(target, () => { appendWhole(target, JSON.stringify({ ...entry, private: true }) + '\n'); });
   return target;
 }
 
@@ -625,7 +625,7 @@ export const reflectLocalFile = () => path.join(HUB, 'reflect.local.jsonl');
 export function reflectAppendLocal(entry) {
   const target = reflectLocalFile();
   if (!ensureLocalIgnores()) ensureGitignored('reflect.local.jsonl');
-  withLock(target, () => { fs.appendFileSync(target, JSON.stringify(entry) + '\n'); });
+  withLock(target, () => { appendWhole(target, JSON.stringify(entry) + '\n'); });
   return target;
 }
 /** The journal's entries and this machine's reflections, since `sinceMs`: what reflection readers read. */
@@ -671,7 +671,7 @@ export function journalAppend(entry) {
     // Stamp the writer's version (writerVersions() explains why the log is the only place this
     // can live). An entry that already carries one keeps it: a forwarded or replayed line
     // describes the hubd that ORIGINALLY wrote it, not the one passing it along.
-    fs.appendFileSync(JOURNAL, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n');
+    appendWhole(JOURNAL, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n');
     shareMode(JOURNAL);
   });
 }
@@ -684,7 +684,7 @@ export function journalAppend(entry) {
 export const cardLogFile = () => path.join(HUB, `cards.${JOURNAL_NODE}.jsonl`);
 export function cardLogAppend(entry) {
   const f = cardLogFile();
-  withLock(f, () => { fs.appendFileSync(f, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n'); shareMode(f); });
+  withLock(f, () => { appendWhole(f, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n'); shareMode(f); });
 }
 /** The card log's entries, of one project or all, since `sinceMs`, oldest first. */
 export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = null } = {}) {

@@ -1,6 +1,6 @@
 /**
- * fs.mjs — how hubd writes files: the lock, the atomic replace, the history file and the journal
- * segments.
+ * fs.mjs — how hubd writes files: the lock, the atomic replace, the history file, the journal
+ * segments and every append to a log.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -107,6 +107,34 @@ export function atomicWrite(file, data) {
   }
 }
 
+// appendWhole:start
+//   purpose: the one way a line or a block is added to a log: it lands whole or not at all.
+//   input: file (created when missing), text (a string, or bytes with line:false); line:false when the text continues what is already
+//     there (bytes carried over from another file), so no newline is put before it.
+//   invariant: a write that fails (disk full, size limit) cuts the file back to the length it had,
+//     unless somebody else appended meanwhile; a tail left without a newline by an earlier torn
+//     write is closed first, so the new record is not glued to it and lost with it.
+export function appendWhole(file, text, { line = true } = {}) {
+  const fd = fs.openSync(file, 'a+');
+  try {
+    const before = fs.fstatSync(fd).size;
+    let body = text;
+    if (line && before && text.length && text[0] !== '\n') {
+      const last = Buffer.alloc(1);
+      if (fs.readSync(fd, last, 0, 1, before - 1) === 1 && last[0] !== 10) body = '\n' + text;
+    }
+    const buf = Buffer.from(body);
+    let done = 0;
+    try {
+      while (done < buf.length) done += fs.writeSync(fd, buf, done, buf.length - done);
+    } catch (e) {
+      try { if (fs.fstatSync(fd).size === before + done) fs.ftruncateSync(fd, before); } catch {}
+      throw e;
+    }
+  } finally { fs.closeSync(fd); }
+}
+// appendWhole:end
+
 /* projects/history/<name>.md — superseded digests and rotated card sections. Appended by whichever
  * user happens to write the card, so on a shared hub it needs the same group bit as every other
  * append: the first writer used to leave it rw-r--r--, and the next user's card write then failed
@@ -123,7 +151,7 @@ export function appendHistory(name, text) {
     // in a shared hub the next user appends here too: the folder is group-writable like its parent
     try { if (fs.statSync(HISTORY).mode & 0o020) fs.chmodSync(dir, fs.statSync(dir).mode | 0o2070); } catch {}
   }
-  fs.appendFileSync(f, text);
+  appendWhole(f, text);
   shareMode(f);
   return f;
 }

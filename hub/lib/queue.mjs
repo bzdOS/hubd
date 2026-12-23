@@ -30,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startToken } from './session.mjs';
 import { segmentBytes } from './core.mjs';
+import { appendWhole } from './base/fs.mjs';
 import { HUB, JOURNAL_NODE, now, escRe, liveMeshNodes, shardHold, loadPresence, ownerRoles, parseTs, recordEnvObservation, clearEnvObservation, requireAuthor, shareMode, touchPresenceIfOwner, withLock, readJson, atomicWrite,
   assertProse, envLimit, loadTasks, loadClaims, activeClaims, eligibleOpen, byUrgency, taskTitle, taskClaimArea, runBrief, ownerWaiting, resolveTaskRef,
   roleRegistry, refuseOffRole, journalAppend, journalTail, nodeKey, rulesConfig, presenceAlive, setReportDelivery, setReportReplyAck, setReportOpenBlocks, sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from './core.mjs';
@@ -467,7 +468,7 @@ function readAcks(acksFile) {
 }
 
 function writeAck(acksFile, id, status, extra = null) {
-  fs.appendFileSync(acksFile, JSON.stringify({ id, status, ts: now(), ...(extra || {}) }) + '\n', 'utf8');
+  appendWhole(acksFile, JSON.stringify({ id, status, ts: now(), ...(extra || {}) }) + '\n');
   shareMode(acksFile);
 }
 
@@ -1068,8 +1069,7 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore }
 
   // before the block itself: a reader that sees the block must already see that it waits
   if (until) writeAck(acksPath(qfile), blockId, 'deferred', { until, by: sender });
-  // append is atomic on POSIX for small writes (same guarantee as Python version)
-  fs.appendFileSync(qfile, entry, 'utf8');
+  appendWhole(qfile, entry);
   shareMode(qfile);          // a queue file another user must append to as well
   // A queue reply is the one write that never touches the journal, and it is exactly how an
   // owner answers a button — so presence would miss the human's most characteristic act.
@@ -2308,7 +2308,7 @@ function foldShard(r, role, f, min) {
         if (late <= size) continue;
         const extra = Buffer.alloc(late - size);
         fs.readSync(fd, extra, 0, late - size, size);
-        fs.appendFileSync(full, extra);
+        appendWhole(full, extra, { line: false });
         size = late;
       }
       // This node's cursors follow their watermarks now; another node's do on its next read.

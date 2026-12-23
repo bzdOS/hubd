@@ -7,6 +7,7 @@ import {
   taskTitle, withLock,
 } from './core.mjs';
 import { ledgerFiles, readLedger } from './sessions.mjs';
+import { appendWhole } from './base/fs.mjs';
 
 /* ── What is counted, and how ──
  *
@@ -146,7 +147,7 @@ export async function runPricePull(a = {}) {
   }
   if (rows.length && !a.dry) {
     const f = pricesFile();
-    withLock(f, () => { fs.appendFileSync(f, rows.map(x => JSON.stringify(x)).join('\n') + '\n'); });
+    withLock(f, () => { appendWhole(f, rows.map(x => JSON.stringify(x)).join('\n') + '\n'); });
     shareMode(f);
   }
   return { ok: true, date, listings: list.length, changed: rows.length, dry: !!a.dry, ...(rows.length && !a.dry ? { file: pricesFile() } : {}) };
@@ -161,7 +162,7 @@ export function runPriceMap(a = {}) {
   if (to !== '-' && !P.rates.has(to)) throw new Error(`no listing "${to}" in the price snapshots; hub price pull first, or check the id on openrouter.ai/models`);
   const row = { ts: now(), map: ours, to: to === '-' ? null : to, by };
   const f = pricesFile();
-  withLock(f, () => { fs.appendFileSync(f, JSON.stringify(row) + '\n'); });
+  withLock(f, () => { appendWhole(f, JSON.stringify(row) + '\n'); });
   shareMode(f);
   return { ok: true, ...row };
 }

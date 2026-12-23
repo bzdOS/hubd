@@ -44,6 +44,7 @@ import {
 } from './core.mjs';
 import { queueSend, recentBlocks, resolveQueueRoot } from './queue.mjs';
 import { splitReflect } from './reflect.mjs';
+import { appendWhole } from './base/fs.mjs';
 
 export const SENSE_DEFAULTS = {
   idleMinEmpty: 3,      // consecutive empty polls (about 5 min each) before a worker reads as idle
@@ -106,7 +107,7 @@ function escalate(head, text, nowS) {
   const f = escalationsPath();
   try {
     fs.mkdirSync(path.dirname(f), { recursive: true });
-    fs.appendFileSync(f, `${Math.floor(nowS)}\t${head}\t${String(text).replace(/\s+/g, ' ')}\n`); shareMode(f);
+    appendWhole(f, `${Math.floor(nowS)}\t${head}\t${String(text).replace(/\s+/g, ' ')}\n`); shareMode(f);
     return true;
   } catch (e) {
     process.stderr.write(`sense: escalation NOT written to ${f} (${e.code || e.message}): ${text}\n`);

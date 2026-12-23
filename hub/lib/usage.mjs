@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   canonProject, HUB, JOURNAL_NODE, journalSince, loadTasks, now, parseTs, requireAuthor, shareMode,
 } from './core.mjs';
+import { appendWhole } from './base/fs.mjs';
 
 /* ── Usage: how long, how many tokens, how much ──
  * The hub knows WHO did WHAT. It does not know what that cost, and the PMF question for a solo
@@ -48,7 +49,7 @@ export function runUsageAdd(a = {}) {
   if (rec.seconds === null && rec.tokensIn === null && rec.tokensOut === null && rec.costUsd === null) {
     throw new Error('nothing to record: pass at least one of seconds, tokensIn, tokensOut, costUsd — this log holds what only YOU can see, so an empty entry says nothing');
   }
-  fs.appendFileSync(usageFile(), JSON.stringify(rec) + '\n');
+  appendWhole(usageFile(), JSON.stringify(rec) + '\n');
   shareMode(usageFile());
   return { ok: true, recorded: rec };
 }

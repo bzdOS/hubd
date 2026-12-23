@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { canonProject, HUB, JOURNAL_NODE, nodeKey, shareMode, withLock, rotateSegment } from './core.mjs';
+import { appendWhole } from './base/fs.mjs';
 
 /* ── The ledger ──
  *
@@ -574,7 +575,7 @@ export async function runSessionsIngest(a = {}) {
     const f = ledgerFile();
     withLock(f, () => {
       rotateSegment(f, (ym, n) => path.join(HUB, `ledger.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
-      fs.appendFileSync(f, out.map(r => JSON.stringify(r)).join('\n') + '\n');
+      appendWhole(f, out.map(r => JSON.stringify(r)).join('\n') + '\n');
     });
     shareMode(f);
   }
