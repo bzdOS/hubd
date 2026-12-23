@@ -8,7 +8,7 @@ import { REPO, ok, done, sourceFiles } from './_h.mjs';
 const LIMIT = 800;
 const OVER = {
   'hub/cli.mjs': 2952,
-  'hub/lib/core.mjs': 2462,
+  'hub/lib/core.mjs': 888,
   'hub/lib/doctor.mjs': 921,
   'hub/lib/queue.mjs': 2878,
 };
