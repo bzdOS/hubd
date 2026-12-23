@@ -61,6 +61,52 @@ for (const f of files.filter((f) => f !== 'hub/lib/base/fs.mjs')) {
 wrong.push(...Object.keys(DIRECT).filter((f) => !text.has(f)).map((f) => `${f}: gone`));
 ok(!wrong.length, 'every file is written through base/fs or is on the list' + (wrong.length ? ': ' + wrong.join('; ') : ''));
 
+// A read that fails is not an empty answer. Hub files are read through the readers in base/fs, which
+// say what they could not read; what calls fs itself is listed with the number of calls and why
+// an error there may be handled differently.
+const READS = {
+  'hub/engine.mjs': [2, 'the package version, and the tenants listed for a sweep'],
+  'hub/index.mjs': [1, 'the installed package version'],
+  'hub/lib/base/env.mjs': [1, 'the package version'],
+  'hub/lib/base/git.mjs': [7, 'files of a project repository'],
+  'hub/lib/cardmerge.mjs': [1, 'the files git hands a merge driver'],
+  'hub/lib/cli/cards.mjs': [1, 'resolve says which card it skipped'],
+  'hub/lib/cli/journal.mjs': [2, 'stdin, and a file the caller names'],
+  'hub/lib/cli/ops.mjs': [4, 'stdin, and files the caller names'],
+  'hub/lib/cli/queue.mjs': [1, 'stdin'],
+  'hub/lib/commons.mjs': [1, 'another program\'s config'],
+  'hub/lib/core/cards-read.mjs': [1, 'a project directory'],
+  'hub/lib/core/claims-store.mjs': [2, 'markers in project directories'],
+  'hub/lib/core/env-checks.mjs': [2, 'prompts shipped with the package'],
+  'hub/lib/core/env-sync.mjs': [2, 'the shipped text, and a protocol file about to be rewritten'],
+  'hub/lib/core/journal-read.mjs': [1, 'a derived cache, rebuilt when unreadable'],
+  'hub/lib/core/tasks-store.mjs': [1, 'a derived cache, rebuilt when unreadable'],
+  'hub/lib/core/views-session.mjs': [1, 'files of a project directory'],
+  'hub/lib/demo.mjs': [1, 'the directory a demo is made in, its error reported'],
+  'hub/lib/doctor-logs.mjs': [4, 'doctor reports what is broken and goes on'],
+  'hub/lib/doctor.mjs': [10, 'doctor reports what is broken and goes on'],
+  'hub/lib/nodes.mjs': [1, 'reports the file it cannot read'],
+  'hub/lib/prompts.mjs': [4, 'prompt files of the package'],
+  'hub/lib/queue/files.mjs': [1, 'looking upward for a queue root'],
+  'hub/lib/queue/gc.mjs': [1, 'a marker about to be removed, its error reported'],
+  'hub/lib/reactions.mjs': [1, 'reports the file it cannot parse'],
+  'hub/lib/scaffold.mjs': [2, 'a new team directory'],
+  'hub/lib/selfupdate.mjs': [5, 'the package being installed'],
+  'hub/lib/serve.mjs': [4, 'the board: watches for changes and lives on'],
+  'hub/lib/session.mjs': [1, '/proc'],
+  'hub/lib/sessions.mjs': [3, 'another program\'s transcripts, and rows the caller names'],
+  'hub/lib/setup.mjs': [5, 'configs of clients'],
+  'hub/lib/statemerge.mjs': [1, 'the files git hands a merge driver'],
+  'hub/lib/stats.mjs': [1, 'a file the caller names'],
+};
+const unread = [];
+for (const f of files.filter((f) => f !== 'hub/lib/base/fs.mjs')) {
+  const calls = (text.get(f).match(/\b(?:readFileSync|readdirSync|readJson)\(/g) || []).length;
+  if (calls !== (READS[f]?.[0] ?? 0)) unread.push(`${f}: ${calls} direct read(s), ${READS[f]?.[0] ?? 0} listed`);
+}
+unread.push(...Object.keys(READS).filter((f) => !text.has(f)).map((f) => `${f}: gone`));
+ok(!unread.length, 'every file is read through base/fs or is on the list' + (unread.length ? ': ' + unread.join('; ') : ''));
+
 // The facades core.mjs and queue.mjs are for what imports hubd from outside. Inside, a module names the
 // file that defines what it uses: an import of a facade loads every module behind it.
 const FACADES = ['hub/lib/core.mjs', 'hub/lib/queue.mjs'];

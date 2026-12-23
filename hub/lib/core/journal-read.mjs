@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, READ_ONLY, TASK_EVENTS, VERSION, onBaseChange, parseTs } from '../base/env.mjs';
-import { appendWhole, atomicWrite, readJson, rotateSegment, shareMode } from '../base/fs.mjs';
+import { appendWhole, atomicWrite, readDir, readJson, readText, rotateSegment, shareMode } from '../base/fs.mjs';
 import { projectSlugSet } from './cards-read.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './env-checks.mjs';
 
@@ -31,9 +31,7 @@ onBaseChange(() => { journalLastMemo = null; });
 // TASK_EVENTS is defined per-base in setHubBase() above.
 
 export function taskEventFiles() {
-  try {
-    return fs.readdirSync(HUB).filter(f => /^tasks\..+\.events\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f));
-  } catch { return []; }
+  return readDir(HUB).filter(f => /^tasks\..+\.events\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f));
 }
 
 /* ── Repeated lines in an append-only log ──
@@ -85,8 +83,8 @@ export function* readLogEntries(files, nodeOf, beforeMs = -Infinity) {
     const node = nodeOf(path.basename(f));
     let dup = seen.get(node);
     if (!dup) seen.set(node, dup = new Set());
-    let raw;
-    try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const raw = readText(f);
+    if (raw === null) continue;
     let idx = 0;
     for (const l of raw.split('\n')) {
       const line = l.trim();
@@ -125,12 +123,10 @@ export function appendTaskEvent(ev) {
 
 /* ── Journal ── */
 export function journalFiles() {
-  try {
-    return fs.readdirSync(HUB)
-      .filter(f => /^journal.*\.jsonl$/.test(f))
-      .sort()
-      .map(f => path.join(HUB, f));
-  } catch { return []; }
+  return readDir(HUB)
+    .filter(f => /^journal.*\.jsonl$/.test(f))
+    .sort()
+    .map(f => path.join(HUB, f));
 }
 
 /* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the
@@ -146,7 +142,7 @@ export function* reflectEntries(sinceMs = -Infinity) {
 }
 /** This machine's reflections alone. */
 export function* reflectLocalEntries(sinceMs = -Infinity) {
-  let text = ''; try { text = fs.readFileSync(reflectLocalFile(), 'utf8'); } catch { return; }
+  const text = readText(reflectLocalFile()) ?? '';
   for (const l of text.split('\n')) {
     if (!l) continue;
     let e; try { e = JSON.parse(l); } catch { continue; }
@@ -162,11 +158,11 @@ export function* reflectLocalEntries(sinceMs = -Infinity) {
 export const cardLogFile = () => path.join(HUB, `cards.${JOURNAL_NODE}.jsonl`);
 /** The card log's entries, of one project or all, since `sinceMs`, oldest first. */
 export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = null } = {}) {
-  let files = []; try { files = fs.readdirSync(HUB).filter(f => /^cards\..+\.jsonl$/.test(f)).map(f => path.join(HUB, f)); } catch {}
+  const files = readDir(HUB).filter(f => /^cards\..+\.jsonl$/.test(f)).map(f => path.join(HUB, f));
   const set = project ? projectSlugSet(project) : null;
   const out = [];
   for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const text = readText(f) ?? '';
     for (const l of text.split('\n')) {
       if (!l) continue;
       let e; try { e = JSON.parse(l); } catch { continue; }
@@ -254,7 +250,8 @@ const later = (a, b) => !a || parseTs(a).getTime() < parseTs(b).getTime();
 function lastByProjectOf(f) {
   const last = {}, decision = {};
   let write = null;                              // the file's newest entry of any kind
-  let raw; try { raw = fs.readFileSync(f, 'utf8'); } catch { return { last, decision, write }; }
+  const raw = readText(f);
+  if (raw === null) return { last, decision, write };
   for (const l of raw.split('\n')) {
     const m = LEAD_TS_RE.exec(l);
     if (m && later(write, m[1])) write = m[1];

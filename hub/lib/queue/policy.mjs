@@ -12,6 +12,7 @@ import { journalTail } from '../core/journal-read.mjs';
 import { acksPath, listShards, readCursor, readTail, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_RE, idOf, readAcks } from './blocks.mjs';
+import { readDir, readObject } from '../base/fs.mjs';
 
 /**
  * Append a message block to <root>/queues/<role>.<node>.queue.md (this node's
@@ -53,7 +54,7 @@ export function parseTaskRefs(text) {
  * Its depth is still shown (queuesNearFull), as the deafness it is. */
 export function queueLimits() {
   let q = {};
-  try { q = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8')).queue || {}; } catch {}
+  q = readObject(path.join(HUB, 'limits.json'), {}).queue || {};
   const own = (v, dflt) => (Number.isInteger(v) && v >= 0 ? v : dflt);
   return {
     msgs: envLimit('HUBD_QUEUE_MAX_MSGS', own(q.msgs, 50)),
@@ -74,7 +75,7 @@ export function queueLimits() {
  * No `classes`: every message is taken, as before. */
 export function ownerPolicy() {
   let o = {};
-  try { o = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8')).owner || {}; } catch {}
+  o = readObject(path.join(HUB, 'limits.json'), {}).owner || {};
   const names = (v) => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
   return { classes: names(o.classes), roles: [...new Set([...ownerRoles(), ...names(o.roles)])] };
 }
@@ -123,7 +124,7 @@ export function unreadLoad(role, { root } = {}) {
   const stateDir = path.join(r, '.qstate');
   const fileRe = roleFileRe(role);
   let files;
-  try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return { msgs: 0, bytes: 0 }; }
+  files = readDir(qdir).filter(f => fileRe.test(f));
   const marks = readMarks(qdir, role);
   const subs = new Set();
   if (subscriberRoles(r).includes(role)) {

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as S from './sign.mjs';
+import { readObject } from './base/fs.mjs';
 
 export const keyDir = () => process.env.HUBD_KEY_DIR || path.join(os.homedir(), '.config', 'hubd', 'keys');
 const keyFile = (role) => path.join(keyDir(), `${role}.json`);
@@ -13,10 +14,9 @@ const ROLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
 /** The role's key on this machine, or null. */
 export function loadRoleKey(role) {
   if (!ROLE_RE.test(String(role || ''))) return null;
-  try {
-    const k = JSON.parse(fs.readFileSync(keyFile(role), 'utf8'));
-    return k && k.keyid && k.priv && k.priv.ed && k.pub && k.pub.ed ? k : null;
-  } catch { return null; }
+  // a key that is there and cannot be read is not a missing one: the next step would mint over it
+  const k = readObject(keyFile(role), null);
+  return k && k.keyid && k.priv && k.priv.ed && k.pub && k.pub.ed ? k : null;
 }
 
 function writeKey(role, k) {

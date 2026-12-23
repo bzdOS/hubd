@@ -7,7 +7,7 @@
  * This file is the entry alone: it takes the command word, loads the one family of lib/cli/ that registers
  * it, and runs it. The loading is by family and happens here only; inside a module imports are static.
  */
-import { args, cmd, die, done } from './lib/cli/args.mjs';
+import { args, cmd, die, done, holdOutput } from './lib/cli/args.mjs';
 import { COMMANDS, FAMILY_OF } from './lib/cli/registry.mjs';
 import { setReadOnly } from './lib/base/env.mjs';
 import { requireHubDir } from './lib/base/fs.mjs';
@@ -73,5 +73,6 @@ if (!cmd || cmd === 'help' || cmd === '--help' || args.includes('--help')) {
   if (!h) { await help(cmd); die(`hub ${cmd}: no such subcommand`); }
   // A refusal from the engine is a message to read, not a stack trace.
   const fail = (e) => die(e && e.message ? e.message : String(e));
+  if (reading && !NEEDS_NO_HUB.has(cmd)) holdOutput();
   try { const r = h.run(); if (r && typeof r.then === 'function') r.catch(fail); } catch (e) { fail(e); }
 }

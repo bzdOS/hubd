@@ -7,6 +7,7 @@ import { escRe, parseTs } from '../base/env.mjs';
 import { acksPath, readCursor, readTail, resolveQueueRoot, roleFileRe } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_ID_RE, ID_FULL, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
+import { readDir, readText } from '../base/fs.mjs';
 
 /**
  * Non-consuming peek at how many messages are waiting in a role's queue — for
@@ -25,7 +26,7 @@ export function peekQueueDepth(role, { root } = {}) {
   const stateDir = path.join(r, '.qstate');
   const fileRe = roleFileRe(role);
   let files;
-  try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return { pending: 0, oldestWaiting: null }; }
+  files = readDir(qdir).filter(f => fileRe.test(f));
   const marks = readMarks(qdir, role);
 
   let pending = 0, oldest = null;
@@ -36,7 +37,7 @@ export function peekQueueDepth(role, { root } = {}) {
     if (size <= off) continue;
     // A file this user cannot read is a stall for doctor to name, not a crash inside hub_brief.
     let tail;
-    try { tail = readTail(path.join(qdir, f), off, size); } catch { continue; }
+    try { tail = readTail(path.join(qdir, f), off, size); } catch (e) { if (e.name === 'HubReadError') throw e; continue; }
     // Match the FULL block header (incl. "· from") that queueSend writes — a bare
     // timestamp pattern also matched such a line quoted inside a message body and
     // inflated the count.
@@ -59,9 +60,9 @@ function findBlock(role, id, root) {
   const qdir = path.join(r, 'queues');
   const fileRe = roleFileRe(role);
   let files;
-  try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { files = []; }
+  files = readDir(qdir).filter(f => fileRe.test(f));
   const texts = new Map();
-  for (const f of files) { try { texts.set(f, fs.readFileSync(path.join(qdir, f), 'utf8')); } catch {} }
+  for (const f of files) { const t = readText(path.join(qdir, f)); if (t !== null) texts.set(f, t); }
   const idsIn = (t) => [...t.matchAll(BLOCK_ID_RE)].map(m => idOf(m[1]));
   if (typeof blockId === 'number' && ![...texts.values()].some(t => idsIn(t).includes(blockId))) {
     const hits = [...new Set([...texts.values()].flatMap(t => idsIn(t).filter(x => typeof x === 'string' && idN(x) === blockId)))];
@@ -121,7 +122,7 @@ export function getUnacked(role, { root } = {}) {
   const qdir = path.join(r, 'queues');
   const fileRe = roleFileRe(role);
   let files;
-  try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return { blocks: [], total: 0 }; }
+  files = readDir(qdir).filter(f => fileRe.test(f));
   const blocks = [], deferred = [];
   let acked = 0;
   for (const f of files) {
@@ -161,7 +162,7 @@ export function ackRepliedBlocks(role, task, { root } = {}) {
   const done = [];
   const texts = new Map();
   for (const b of u.blocks.slice(-500)) {
-    if (!texts.has(b.roleFile)) { try { texts.set(b.roleFile, fs.readFileSync(path.join(qdir, b.roleFile), 'utf8')); } catch { texts.set(b.roleFile, ''); } }
+    if (!texts.has(b.roleFile)) texts.set(b.roleFile, readText(path.join(qdir, b.roleFile)) ?? '');
     const head = texts.get(b.roleFile).split('\n').find(l => l.startsWith('## ') && new RegExp(`· id ${escRe(String(b.id))}(\\s|$)`).test(l));
     if (!head) continue;
     const m = /· task #(\S+)/.exec(head);

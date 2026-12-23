@@ -44,7 +44,7 @@ import { journalSinceMs, reflectLocalEntries } from './core/journal-read.mjs';
 import { headConf } from './core/rules-read.mjs';
 import { runPresence } from './core/presence-presence.mjs';
 import { runReport } from './core/report-report.mjs';
-import { atomicWrite, withLock, shareMode, readObject } from './base/fs.mjs';
+import { atomicWrite, readDir, readObject, readText, shareMode, withLock } from './base/fs.mjs';
 import { parseVerdict } from './core/views-read.mjs';
 import { nobodysWork, claimedTaskIds } from './core/views-next.mjs';
 import { reviewSensorInput } from './core/tasks-commands.mjs';
@@ -552,10 +552,11 @@ function publish(head, ev, st, esc) {
 export function senseSnapshots() {
   const out = {};
   let files = [];
-  try { files = fs.readdirSync(HUB).filter(f => /^sense\..+\.json$/.test(f)); } catch { return out; }
+  files = readDir(HUB).filter(f => /^sense\..+\.json$/.test(f));
   for (const f of files) {
+    const text = readText(path.join(HUB, f));
     try {
-      const o = JSON.parse(fs.readFileSync(path.join(HUB, f), 'utf8')) || {};
+      const o = JSON.parse(text) || {};
       for (const [h, v] of Object.entries(o.heads || {})) out[h] = { ...v, node: o.node || f.slice(6, -5), written: o.written || null };
     } catch {}
   }

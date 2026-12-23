@@ -20,10 +20,18 @@ export class HubReadError extends Error {
   }
 }
 
-const absent = (path, e) => {
-  if (e && e.code === 'ENOENT') return null;
-  throw new HubReadError(path, (e && e.code) || String(e));
+/* A reader throws, so that no command takes what it could not read for nothing. doctor is the one
+ * exception: it is asked what is broken, so it takes each such error as a finding and reads on. */
+let finding = null;
+export function reportUnreadable(report) { finding = report; return () => { finding = null; }; }
+const fail = (path, code) => {
+  const e = new HubReadError(path, code);
+  if (!finding) throw e;
+  finding(e);
+  return null;
 };
+
+const absent = (path, e) => (e && e.code === 'ENOENT' ? null : fail(path, (e && e.code) || String(e)));
 
 /** A file's text, or null when there is no such file. */
 export function readText(file) {
@@ -31,8 +39,23 @@ export function readText(file) {
 }
 
 /** A directory's names; [] when there is no such directory. */
-export function readDir(dir) {
-  try { return fs.readdirSync(dir); } catch (e) { return absent(dir, e) ?? []; }
+export function readDir(dir, opts) {
+  try { return fs.readdirSync(dir, opts); } catch (e) { return absent(dir, e) ?? []; }
+}
+
+/** A file's bytes, or null when there is no such file. */
+export function readBytes(file) {
+  try { return fs.readFileSync(file); } catch (e) { return absent(file, e); }
+}
+
+/** A JSON file holding a list; [] when there is no such file. */
+export function readList(file) {
+  const text = readText(file);
+  if (text === null) return [];
+  let value;
+  try { value = JSON.parse(text); } catch { return fail(file, 'broken JSON') ?? []; }
+  if (!Array.isArray(value)) return fail(file, 'not a JSON list') ?? [];
+  return value;
 }
 
 /** A JSON file holding an object, or `fallback` when there is no such file. */
@@ -40,8 +63,8 @@ export function readObject(file, fallback) {
   const text = readText(file);
   if (text === null) return fallback;
   let value;
-  try { value = JSON.parse(text); } catch { throw new HubReadError(file, 'broken JSON'); }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HubReadError(file, 'not a JSON object');
+  try { value = JSON.parse(text); } catch { return fail(file, 'broken JSON') ?? fallback; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(file, 'not a JSON object') ?? fallback;
   return value;
 }
 

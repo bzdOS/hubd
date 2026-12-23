@@ -19,6 +19,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION, escRe } from './base/env.mjs';
 import { leakIn } from './base/guard.mjs';
+import { readDir, readText } from './base/fs.mjs';
 
 export const COMMONS_URL = 'https://mcp.hubd.net';
 export const COMMONS_KEY = 'hubd-commons-public';
@@ -39,8 +40,8 @@ const FILE_EXT = new Set('py sh js mjs ts txt tsv csv md json jsonl yml yaml tom
 
 export const privateWordsFile = (hub = HUB) => path.join(hub, 'private-words');
 
-const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
-const list = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+const read = (f) => readText(f) ?? '';
+const list = (d) => readDir(d);
 const plain = (w) => /^[\p{L}\p{N}]+$/u.test(w);
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
 // the registrable part, near enough: a host's last two labels

@@ -15,7 +15,7 @@ import {
 } from '../secrets.mjs';
 import { templateNames, renderPrompt, lineDiff } from '../prompts.mjs';
 import { runHubGc } from '../gc.mjs';
-import { digestOf, appendWhole, replaceFile } from '../base/fs.mjs';
+import { appendWhole, digestOf, readText, replaceFile } from '../base/fs.mjs';
 import { sh } from '../base/git.mjs';
 import { journalAppend } from '../core/journal-write.mjs';
 import { demoTarget, writeDemo } from '../demo.mjs';
@@ -264,7 +264,7 @@ command('sync', () => {
   const cardFile = path.join(PROJ, slug + '.md');
   let oldDigest = '';
   if (fs.existsSync(cardFile)) {
-    oldDigest = digestOf(fs.readFileSync(cardFile, 'utf8')) || '';
+    oldDigest = digestOf(readText(cardFile) ?? '') || '';
   }
   const flagDigest = getFlag('-m') || getFlag('--digest');
   if (flagDigest && typeof flagDigest === 'string') {   // non-interactive (scriptable) sync

@@ -8,7 +8,7 @@ import { journalEntries } from './core/journal-read.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { requireAuthor } from './base/guard.mjs';
 import { resolveTaskRef } from './core/report-report.mjs';
-import { shareMode, withLock } from './base/fs.mjs';
+import { readDir, readText, shareMode, withLock } from './base/fs.mjs';
 import { taskTitle } from './core/views-read.mjs';
 import { ledgerFiles, readLedger } from './sessions.mjs';
 import { appendWhole } from './base/fs.mjs';
@@ -59,13 +59,12 @@ export const PRICES_RE = /^prices\..+\.jsonl$/;
 export const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
 export function pricesFile() { return path.join(HUB, `prices.${JOURNAL_NODE}.jsonl`); }
 function pricesFiles() {
-  try { return fs.readdirSync(HUB).filter(f => PRICES_RE.test(f)).sort().map(f => path.join(HUB, f)); }
-  catch { return []; }
+  return readDir(HUB).filter(f => PRICES_RE.test(f)).sort().map(f => path.join(HUB, f));
 }
 export function readPrices() {
   const rates = new Map(), maps = new Map();
   for (const f of pricesFiles()) {
-    let raw = ''; try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const raw = readText(f) ?? '';
     for (const l of raw.split('\n')) {
       if (!l.trim()) continue;
       let o; try { o = JSON.parse(l); } catch { continue; }

@@ -8,21 +8,20 @@ import { projectLaws, tagList } from './rules-read.mjs';
 import { journalSince } from './journal-read.mjs';
 import { attemptStanding, loadTasks } from './tasks-store.mjs';
 import { cutTo } from './tasks-review-state.mjs';
+import { readObject } from '../base/fs.mjs';
 
 /* ── Task learning loop (step 1): dossier + retro ── */
 export const LEARNED_MAX = 600, RESULT_REF_MAX = 200, DOSSIER_DEFAULT = 6000;
 export function loopLimits() {
   const def = { dossierChars: DOSSIER_DEFAULT, retroPerTask: 3, retroDays: 90, openCap: 20 };
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8'));
-    const c = (j && j.loop) || {};
-    return {
-      dossierChars: Number.isFinite(c.dossierChars) && c.dossierChars > 0 ? c.dossierChars : def.dossierChars,
-      retroPerTask: Number.isFinite(c.retroPerTask) && c.retroPerTask > 0 ? c.retroPerTask : def.retroPerTask,
-      retroDays: Number.isFinite(c.retroDays) && c.retroDays > 0 ? c.retroDays : def.retroDays,
-      openCap: Number.isFinite(c.openCap) && c.openCap > 0 ? c.openCap : def.openCap,
-    };
-  } catch { return def; }
+  const j = readObject(path.join(HUB, 'limits.json'), {});
+  const c = (j && j.loop) || {};
+  return {
+    dossierChars: Number.isFinite(c.dossierChars) && c.dossierChars > 0 ? c.dossierChars : def.dossierChars,
+    retroPerTask: Number.isFinite(c.retroPerTask) && c.retroPerTask > 0 ? c.retroPerTask : def.retroPerTask,
+    retroDays: Number.isFinite(c.retroDays) && c.retroDays > 0 ? c.retroDays : def.retroDays,
+    openCap: Number.isFinite(c.openCap) && c.openCap > 0 ? c.openCap : def.openCap,
+  };
 }
 export function taskRetros(db, id) { return (db.retros || {})[id] || (db.retros || {})[String(id)] || []; }
 function dossierLine(label, text, max) { const v = cutTo(text, max); return { line: `${label}: ${v}`, bytes: v.length }; }
@@ -141,12 +140,10 @@ export function taskDossier(t, db) {
  * workers hit. Nothing here calls a model or keeps a clock: who goes over the list, and when, is
  * the head's sensor's to decide. */
 export function prepLimits() {
-  try {
-    const c = (JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8')) || {}).prep || {};
-    const num = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : PREP_LIMITS[k]);
-    const tags = Array.isArray(c.skipTags) ? tagList(c.skipTags) : PREP_SKIP_TAGS;
-    return { ...PREP_LIMITS, bigTurns: num('bigTurns'), windowDays: num('windowDays'), skipTags: tags };
-  } catch { return { ...PREP_LIMITS, skipTags: PREP_SKIP_TAGS }; }
+  const c = (readObject(path.join(HUB, 'limits.json'), {}) || {}).prep || {};
+  const num = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : PREP_LIMITS[k]);
+  const tags = Array.isArray(c.skipTags) ? tagList(c.skipTags) : PREP_SKIP_TAGS;
+  return { ...PREP_LIMITS, bigTurns: num('bigTurns'), windowDays: num('windowDays'), skipTags: tags };
 }
 export const tsAgo = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 16).replace('T', ' ');
 /* Tags that keep a task out of a worker's hands (an epic, a task parked by word): nothing to prepare.

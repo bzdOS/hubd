@@ -14,6 +14,7 @@ import { blocksIn } from './blocks.mjs';
 import { cursorStalls } from './drain.mjs';
 import { ownerClassOf, ownerPolicy } from './policy.mjs';
 import { getUnacked, peekQueueDepth } from './ack.mjs';
+import { readBytes, readDir, readText } from '../base/fs.mjs';
 
 /**
  * Every role's queue depth in one call, cross-referenced with presence
@@ -68,20 +69,18 @@ export function transportHealth({ root } = {}) {
   } catch {}
 
   // the Matrix hubd bridge: newest .mxstate offset mtime.
-  try {
-    const mx = path.join(r, '.mxstate');
-    const files = fs.readdirSync(mx).filter(f => f.endsWith('.offset'));
-    out.bridge.queues = files.length;
-    let newest = 0;
-    for (const f of files) {
-      const m = fs.statSync(path.join(mx, f)).mtimeMs;
-      if (m > newest) newest = m;
-    }
-    if (newest) {
-      out.bridge.lastIngest = new Date(newest).toISOString();
-      out.bridge.ageSec = Math.max(0, Math.round((now - newest) / 1000));
-    }
-  } catch {}
+  const mx = path.join(r, '.mxstate');
+  const files = readDir(mx).filter(f => f.endsWith('.offset'));
+  out.bridge.queues = files.length;
+  let newest = 0;
+  for (const f of files) {
+    const m = fs.statSync(path.join(mx, f)).mtimeMs;
+    if (m > newest) newest = m;
+  }
+  if (newest) {
+    out.bridge.lastIngest = new Date(newest).toISOString();
+    out.bridge.ageSec = Math.max(0, Math.round((now - newest) / 1000));
+  }
 
   return out;
 }
@@ -139,7 +138,7 @@ export function everConsumedHere(role, { root } = {}) {
   const r = root ?? resolveQueueRoot();
   const re = roleFileRe(role);
   let files = [];
-  try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => re.test(f)); } catch { return false; }
+  files = readDir(path.join(r, 'queues')).filter(f => re.test(f));
   return files.some(f => queueCursorSeen(r, f));
 }
 
@@ -192,7 +191,7 @@ export function queueInventory({ root, days = 30 } = {}) {
   return shards.map(({ file: f, role, node }) => {
     const full = path.join(qdir, f);
     let text = '', bytes = 0, mtimeMs = nowMs;
-    try { text = fs.readFileSync(full, 'utf8'); } catch {}
+    text = readText(full) ?? '';
     try { const st = fs.statSync(full); bytes = st.size; mtimeMs = st.mtimeMs; } catch {}
     const heads = text.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || [];
     const stamps = heads.map(h => h.slice(3, 19));
@@ -239,7 +238,7 @@ export function outOfBandTrims({ root } = {}) {
   const out = [];
   const check = (subscriber, dir) => {
     let names = [];
-    try { names = fs.readdirSync(dir).filter(x => x.endsWith('.queue.md.offset')); } catch { return; }
+    names = readDir(dir).filter(x => x.endsWith('.queue.md.offset'));
     for (const n of names) {
       const file = n.replace(/\.offset$/, '');
       let size = null;
@@ -309,8 +308,7 @@ export function queueLedger({ root, role } = {}) {
     if (!marksByRole.has(rl)) marksByRole.set(rl, readMarks(qdir, rl));
     const marks = marksByRole.get(rl);
     const full = path.join(qdir, f);
-    let buf = Buffer.alloc(0);
-    try { buf = fs.readFileSync(full); } catch {}
+    const buf = readBytes(full) ?? Buffer.alloc(0);
     const offFile = path.join(stateDir, `${f}.offset`);
     const cursor = fs.existsSync(offFile) ? Math.min(Math.max(0, readCursor(offFile).off), buf.length) : null;
     const pos = readPosition(full, buf.length, cursor, marksFor(marks, f), buf);
@@ -396,7 +394,8 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
   for (const { file: f, role: rl, node } of listShards(qdir).sort((a, b) => (a.file < b.file ? -1 : 1))) {
     if (!want.has(rl)) continue;
     const full = path.join(qdir, f);
-    let buf; try { buf = fs.readFileSync(full); } catch { continue; }
+    const buf = readBytes(full);
+    if (buf === null) continue;
     const text = buf.toString('utf8');
     let readChars = null;
     if (!fanout.has(rl) || as) {
@@ -438,9 +437,9 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
  *    does not repeat the order, and hiding the order would lose it. Mutates `out`. */
 function markStale(out) {
   let tasks = null;
-  try { tasks = new Map(loadTasks().tasks.map(t => [String(t.id), t])); } catch {}
+  tasks = new Map(loadTasks().tasks.map(t => [String(t.id), t]));
   let owners = new Set();
-  try { owners = new Set(ownerPolicy().roles); } catch {}
+  owners = new Set(ownerPolicy().roles);
   const latest = new Map();
   for (const b of out) {
     const refs = b.task ? [String(b.task)] : [];

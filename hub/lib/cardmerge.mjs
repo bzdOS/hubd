@@ -32,7 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { appendWhole, replaceFile } from './base/fs.mjs';
+import { appendWhole, readText, replaceFile } from './base/fs.mjs';
 import { execGit } from './base/git.mjs';
 
 export const CARD_DRIVER = 'hubd-card';
@@ -223,7 +223,7 @@ export function driverStatus(hub, { name, attrs }) {
   let command = '';
   try { command = git(hub, 'config', '--get', `merge.${name}.driver`).trim(); } catch {}
   let cur = '';
-  try { cur = fs.readFileSync(attrFile(hub), 'utf8'); } catch {}
+  cur = readText(attrFile(hub)) ?? '';
   const have = new Set(cur.split('\n').map(l => l.trim()));
   const q = "'((?:[^']|'\\\\'')*)'";                     // one shq() word
   const m = new RegExp(`^${q} ${q} %O %A %B `).exec(command);
@@ -242,7 +242,7 @@ export function installDriver(hub, { name, label, command, attrs }) {
   git(hub, 'config', `merge.${name}.driver`, command);
   const af = attrFile(hub);
   let cur = '';
-  try { cur = fs.readFileSync(af, 'utf8'); } catch {}
+  cur = readText(af) ?? '';
   const have = new Set(cur.split('\n').map(l => l.trim()));
   const added = attrs.filter(a => !have.has(a));
   if (added.length) {
@@ -259,7 +259,7 @@ export function removeDriver(hub, { name, attrs }) {
   try { git(hub, 'config', '--remove-section', `merge.${name}`); had = true; } catch {}
   const af = attrFile(hub);
   let cur = '';
-  try { cur = fs.readFileSync(af, 'utf8'); } catch {}
+  cur = readText(af) ?? '';
   const kept = cur.split('\n').filter(l => !attrs.includes(l.trim()));
   if (kept.length !== cur.split('\n').length) { replaceFile(af, kept.join('\n')); had = true; }
   return { had, attrFile: af };

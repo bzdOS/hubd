@@ -9,7 +9,7 @@ import { unreadLoad, unreadWhere } from '../queue/policy.mjs';
 import { sinceToMs } from '../core/journal-read.mjs';
 import { CONFLICT_RE } from '../core/cards-read.mjs';
 import { resolveQueueConflicts } from '../conflicts.mjs';
-import { replaceFile } from '../base/fs.mjs';
+import { readDir, readText, replaceFile } from '../base/fs.mjs';
 import { runQueueGc, runQueueRepair, runQueueDedupe } from '../queue/gc.mjs';
 import { queueForward } from '../queue/views.mjs';
 import { queueAck, queueDefer } from '../queue/ack.mjs';
@@ -248,10 +248,11 @@ command('queue', () => {
     const qdir = path.join(resolveQueueRoot(), 'queues');
     const named = args.slice(2).filter(a => !a.startsWith('-'));
     const files = (named.length ? named.map(n => (n.includes('/') ? path.resolve(n) : path.join(qdir, n)))
-      : (() => { try { return fs.readdirSync(qdir).filter(f => f.endsWith('.queue.md')).map(f => path.join(qdir, f)); } catch { return []; } })());
+      : readDir(qdir).filter(f => f.endsWith('.queue.md')).map(f => path.join(qdir, f)));
     let touched = 0, left = 0;
     for (const f of files) {
-      let text; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      const text = readText(f);
+      if (text === null) continue;
       if (!CONFLICT_RE.test(text)) continue;
       const r = resolveQueueConflicts(text);
       if (r.malformed) {

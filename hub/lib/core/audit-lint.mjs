@@ -12,6 +12,7 @@ import { loadPresence, presenceAlive, presenceSnapshots } from './presence-prese
 import { loadTasks } from './tasks-store.mjs';
 import { adjacencyContext, reviewRulers, reviewState, taskAdjacency } from './tasks-review-state.mjs';
 import { cardLimits } from './cards-edit.mjs';
+import { readList, readObject } from '../base/fs.mjs';
 
 /**
  * Every rule that CAN be checked, checked. Read-only, never throws, never files anything.
@@ -28,8 +29,7 @@ export function validPatterns(p) {
 }
 /** Whether the hub-wide private patterns (sense.json -> private) hold at least one that compiles. */
 export function privatePatternsDeclared() {
-  try { return validPatterns((JSON.parse(fs.readFileSync(path.join(HUB, 'sense.json'), 'utf8')) || {}).private).length > 0; }
-  catch { return false; }
+  return validPatterns(readObject(path.join(HUB, 'sense.json'), {}).private).length > 0;
 }
 
 /* Two readers of one work queue, seen two ways.
@@ -46,7 +46,7 @@ export function queueReaderConflicts() {
   for (const role of ((envObservations()['cursor-conflict'] || {}).values || [])) out.push({ role: String(role), how: 'cursor', nodes: [JOURNAL_NODE] });
   const skip = new Set(ownerRoles());
   for (const dir of new Set([HUB, process.env.HUBD_TEAM_DIR].filter(Boolean))) {
-    try { for (const r of JSON.parse(fs.readFileSync(path.join(dir, 'subscriber-roles.json'), 'utf8'))) skip.add(r); } catch {}
+    for (const r of readList(path.join(dir, 'subscriber-roles.json'))) skip.add(r);
   }
   const roster = roleRegistry();
   const nowMs = Date.now();

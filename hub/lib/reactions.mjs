@@ -42,7 +42,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUB, JOURNAL_NODE, now, slugify } from './base/env.mjs';
-import { atomicWrite, withLock, readObject } from './base/fs.mjs';
+import { atomicWrite, readDir, readObject, withLock } from './base/fs.mjs';
 import { journalAppend } from './core/journal-write.mjs';
 import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
 import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
@@ -141,7 +141,7 @@ export function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.n
 export function readLease(id) { return readObject(leaseFile(id), null); }
 export function releaseLeases(pid = process.pid) {
   let files = [];
-  try { files = fs.readdirSync(reactionsDir()).filter(f => f.endsWith('.lease')); } catch { return; }
+  files = readDir(reactionsDir()).filter(f => f.endsWith('.lease'));
   for (const f of files) {
     const p = path.join(reactionsDir(), f);
     try { const cur = readObject(p, null); if (cur && cur.pid === pid) fs.unlinkSync(p); } catch {}

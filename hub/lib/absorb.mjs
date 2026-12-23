@@ -5,7 +5,7 @@ import { PROJ, RESOURCES, HUB, escRe, now, VERSION } from './base/env.mjs';
 import { journalAppend } from './core/journal-write.mjs';
 import { rebuildTaskCache } from './core/tasks-store.mjs';
 import { requireAuthor } from './base/guard.mjs';
-import { shareMode } from './base/fs.mjs';
+import { readDir, readText, shareMode } from './base/fs.mjs';
 
 /* ── Absorb: fold a hub base that was written in isolation into this one ──
  *
@@ -54,28 +54,27 @@ export function runAbsorb(a = {}) {
   const refusals = [];
   if (fs.existsSync(path.join(from, '.git'))) refusals.push('source is a git repository - a mesh node syncs, it is not absorbed');
   const liveWaiters = [];
-  try {
-    for (const f of fs.readdirSync(path.join(from, '.qstate')).filter(f => f.endsWith('.waiter'))) {
-      let pid = 0;
-      try { pid = JSON.parse(fs.readFileSync(path.join(from, '.qstate', f), 'utf8')).pid | 0; } catch {}
-      if (!pid) continue;
-      let alive = false;
-      try { process.kill(pid, 0); alive = true; } catch (e) { alive = e && e.code === 'EPERM'; }
-      if (alive) liveWaiters.push({ role: f.replace(/\.waiter$/, ''), pid });
-    }
-  } catch {}
+  for (const f of readDir(path.join(from, '.qstate')).filter(f => f.endsWith('.waiter'))) {
+    let pid = 0;
+    const marker = readText(path.join(from, '.qstate', f));
+    try { pid = JSON.parse(marker).pid | 0; } catch {}
+    if (!pid) continue;
+    let alive = false;
+    try { process.kill(pid, 0); alive = true; } catch (e) { alive = e && e.code === 'EPERM'; }
+    if (alive) liveWaiters.push({ role: f.replace(/\.waiter$/, ''), pid });
+  }
   if (liveWaiters.length) refusals.push('live waiter(s) in the source: ' + liveWaiters.map(w => w.role + ' pid ' + w.pid).join(', ') + ' - stop them first, or the copy is stale the moment it lands');
   const taken = [];
   for (const f of [`tasks.${label}.events.jsonl`, `journal.${label}.jsonl`, `cards.${label}.jsonl`, `usage.${label}.jsonl`, path.join('absorbed', label)]) {
     if (fs.existsSync(path.join(HUB, f))) taken.push(f);
   }
-  try { for (const f of fs.readdirSync(HUB)) if (new RegExp('^(journal|tasks)\\.' + escRe(label) + '-\\d{4}-\\d{2}').test(f)) taken.push(f); } catch {}
+  for (const f of readDir(HUB)) if (new RegExp('^(journal|tasks)\\.' + escRe(label) + '-\\d{4}-\\d{2}').test(f)) taken.push(f);
   if (taken.length) refusals.push('label already used here: ' + taken.join(', ') + ' - pick another, an absorb happens once');
   const hardRefusals = refusals.filter(r => !a.force || r.startsWith('label already used'));
   if (hardRefusals.length) throw new Error('refused: ' + hardRefusals.join('; '));
 
-  const ls = (dir, re) => { try { return fs.readdirSync(dir).filter(f => re.test(f)).sort(); } catch { return []; } };
-  const readLines = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(l => l.trim()); } catch { return []; } };
+  const ls = (dir, re) => readDir(dir).filter(f => re.test(f)).sort();
+  const readLines = (file) => (readText(file) ?? '').split('\n').filter(l => l.trim());
   const eventFiles = ls(from, /^tasks\..+\.events\.jsonl$/);
   const journalFilesSrc = ls(from, /^journal.*\.jsonl$/);
   const usageFilesSrc = ls(from, /^usage\..+\.jsonl$/);
@@ -142,8 +141,8 @@ export function runAbsorb(a = {}) {
   for (const f of ls(path.join(from, 'queues'), /\.queue\.md$/)) {
     const file = path.join(from, 'queues', f);
     let size = 0; try { size = fs.statSync(file).size; } catch {}
-    let offset = 0; try { offset = parseInt(fs.readFileSync(path.join(from, '.qstate', f + '.offset'), 'utf8').trim(), 10) || 0; } catch {}
-    const text = (() => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } })();
+    let offset = 0; offset = parseInt((readText(path.join(from, '.qstate', f + '.offset')) ?? '').trim(), 10) || 0;
+    const text = readText(file) ?? '';
     const blocks = (text.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || []).length;
     const unreadText = Buffer.from(text, 'utf8').subarray(Math.min(offset, size)).toString('utf8');   // cursors are BYTE offsets
     const unreadBlocks = (unreadText.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || []).length;
@@ -154,10 +153,10 @@ export function runAbsorb(a = {}) {
   const cards = [], resources = [];
   for (const f of ls(path.join(from, 'projects'), /\.md$/)) {
     const slug = f.replace(/\.md$/, '');
-    cards.push({ slug, file: f, exists: fs.existsSync(path.join(PROJ, f)), text: fs.readFileSync(path.join(from, 'projects', f), 'utf8') });
+    cards.push({ slug, file: f, exists: fs.existsSync(path.join(PROJ, f)), text: readText(path.join(from, 'projects', f)) ?? '' });
   }
   for (const f of ls(path.join(from, 'resources'), /\.md$/)) {
-    resources.push({ slug: f.replace(/\.md$/, ''), file: f, exists: fs.existsSync(path.join(RESOURCES, f)), text: fs.readFileSync(path.join(from, 'resources', f), 'utf8') });
+    resources.push({ slug: f.replace(/\.md$/, ''), file: f, exists: fs.existsSync(path.join(RESOURCES, f)), text: readText(path.join(from, 'resources', f)) ?? '' });
   }
   const skipped = ['presence/', '.qstate/', 'claims.json', 'tasks.json', 'HUBD.md', '.checkins.json', '.env-state.json'].filter(f => fs.existsSync(path.join(from, f)));
 

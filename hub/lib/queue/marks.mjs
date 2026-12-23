@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { now } from '../base/env.mjs';
-import { withLock, atomicWrite, readObject, readDir } from '../base/fs.mjs';
+import { atomicWrite, readDir, readObject, readText, withLock } from '../base/fs.mjs';
 import { nodeName, readCursor, readTail } from './files.mjs';
 
 export const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from .*$/gm;
@@ -106,7 +106,8 @@ function markOffset(full, size, entry, buf = null) {
     let win = ''; try { win = buf ? buf.subarray(from, off).toString('utf8') : readTail(full, from, off); } catch {}
     if (lastHeaderIn(win) === mark) return off;
   }
-  let text; try { text = buf ? buf.toString('utf8') : fs.readFileSync(full, 'utf8'); } catch { return null; }
+  const text = buf ? buf.toString('utf8') : readText(full);
+  if (text === null) return null;
   const end = blockEndAt(text, mark);
   return end === -1 ? null : Buffer.byteLength(text.slice(0, end), 'utf8');
 }

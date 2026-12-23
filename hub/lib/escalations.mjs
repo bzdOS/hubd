@@ -25,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HISTORY, parseTs, slugify } from './base/env.mjs';
-import { historyFiles } from './base/fs.mjs';
+import { historyFiles, readText } from './base/fs.mjs';
 import { readCard, sectionBody, sectionHeadings, liveHeading, hasHeading } from './core/cards-read.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { recentBlocks } from './queue/views.mjs';
@@ -54,7 +54,7 @@ function entriesOf(body) {
 function overflowBodies(slug, headings) {
   let text;
   // all of it: the month segments the history was moved aside into, then the live file (task 397)
-  text = historyFiles(slug).map(f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } }).join('');
+  text = historyFiles(slug).map(f => readText(f) ?? '').join('');
   if (!text) return [];
   const names = headings.map(h => h.toLowerCase());
   const out = [];

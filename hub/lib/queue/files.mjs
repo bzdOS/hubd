@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, escRe } from '../base/env.mjs';
-import { replaceFile, readDir, readText } from '../base/fs.mjs';
+import { readDir, readList, readText, replaceFile, HubReadError } from '../base/fs.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -135,8 +135,9 @@ export function archiveQueueFile(root, file) {
  *  before. A short read gives what was there, or null with `exact`, for a caller that moves a
  *  cursor to `size`. */
 export function readTail(file, off, size, { exact = false } = {}) {
-  const fd = fs.openSync(file, 'r');
+  let fd;
   try {
+    fd = fs.openSync(file, 'r');
     const want = Math.max(0, size - off);
     const buf = Buffer.allocUnsafe(want);
     let got = 0;
@@ -147,7 +148,10 @@ export function readTail(file, off, size, { exact = false } = {}) {
     }
     if (exact && got < want) return null;
     return buf.subarray(0, got).toString('utf8');
-  } finally { fs.closeSync(fd); }
+  } catch (e) {
+    if (e.code === 'ENOENT') throw e;
+    throw new HubReadError(file, e.code || String(e));
+  } finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 /* The subscriber namespaces under a .qstate dir: exactly the directory names a subscriber can have.
@@ -155,10 +159,8 @@ export function readTail(file, off, size, { exact = false } = {}) {
  * why they are named with a leading underscore — every reader skips them by construction. */
 export const NS_ARCHIVE = '_archive';
 export function subscriberDirs(stateDir) {
-  try {
-    return fs.readdirSync(stateDir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && SUBSCRIBER_RE.test(d.name)).map(d => d.name);
-  } catch { return []; }
+  return readDir(stateDir, { withFileTypes: true })
+    .filter(d => d.isDirectory() && SUBSCRIBER_RE.test(d.name)).map(d => d.name);
 }
 
 export function pidAlive(pid) {
@@ -180,10 +182,7 @@ export function pidAlive(pid) {
  * <queue-root>/subscriber-roles.json: ["architect", "cto"]
  */
 export function subscriberRoles(root) {
-  try {
-    const arr = JSON.parse(fs.readFileSync(path.join(root, 'subscriber-roles.json'), 'utf8'));
-    return Array.isArray(arr) ? arr.filter(r => typeof r === 'string' && r) : [];
-  } catch { return []; }
+  return readList(path.join(root, 'subscriber-roles.json')).filter(r => typeof r === 'string' && r);
 }
 
 /* ONE node identity for the whole hub. This used to read the hostname directly while the journal
@@ -237,7 +236,7 @@ export function resolveQueueFile(qdir, role, node) {
   const exact = path.join(qdir, want);
   if (fs.existsSync(exact)) return exact;
   let names = [];
-  try { names = fs.readdirSync(qdir); } catch {}
+  names = readDir(qdir);
   const found = pickExistingVariant(names, want);
   return found ? path.join(qdir, found) : exact;
 }

@@ -25,7 +25,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { replaceFile } from './base/fs.mjs';
+import { readBytes, readDir, replaceFile } from './base/fs.mjs';
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -101,7 +101,7 @@ export function getSecret(name, { teamRoot } = {}) {
   assertNotReplicated(teamRoot);
   const f = fileFor(name);
   if (!fs.existsSync(f)) throw new Error(`no secret named ${name}`);
-  return fs.readFileSync(f);
+  return readBytes(f);
 }
 
 export function secretPath(name, { teamRoot } = {}) {
@@ -115,8 +115,7 @@ export function secretPath(name, { teamRoot } = {}) {
 export function listSecrets({ teamRoot } = {}) {
   assertNotReplicated(teamRoot);
   const r = ensureRoot();
-  let names = [];
-  try { names = fs.readdirSync(r); } catch { return []; }
+  const names = readDir(r);
   return names.filter(n => NAME_RE.test(n)).sort().map(n => {
     const st = fs.statSync(path.join(r, n));
     return {
@@ -144,7 +143,7 @@ export function auditModes({ teamRoot } = {}) {
   let st;
   try { st = fs.statSync(r); } catch { return bad; }
   if ((st.mode & 0o777) !== 0o700) bad.push({ path: r, mode: '0' + (st.mode & 0o777).toString(8), want: '0700' });
-  for (const n of (() => { try { return fs.readdirSync(r); } catch { return []; } })()) {
+  for (const n of readDir(r)) {
     const f = path.join(r, n);
     const s = fs.statSync(f);
     if ((s.mode & 0o777) !== 0o600) bad.push({ path: f, mode: '0' + (s.mode & 0o777).toString(8), want: '0600' });
@@ -230,7 +229,7 @@ export function restoreSecret(name, { teamRoot }) {
   assertNotReplicated(teamRoot);
   const f = path.join(backupDir(teamRoot), `${name}.gpg`);
   if (!fs.existsSync(f)) throw new Error(`no encrypted backup for ${name} at ${f}`);
-  const plain = gpg(['--decrypt'], fs.readFileSync(f), passphraseFile({ teamRoot }));
+  const plain = gpg(['--decrypt'], readBytes(f), passphraseFile({ teamRoot }));
   return setSecret(name, plain, { teamRoot });
 }
 
@@ -239,13 +238,13 @@ export function verifyBackups({ teamRoot }) {
   assertNotReplicated(teamRoot);
   const dir = backupDir(teamRoot);
   let files = [];
-  try { files = fs.readdirSync(dir).filter(f => f.endsWith('.gpg')); } catch { return []; }
+  files = readDir(dir).filter(f => f.endsWith('.gpg'));
   const pass = passphraseFile({ teamRoot });
   return files.sort().map(f => {
     const name = f.slice(0, -4);
     let status;
     try {
-      const plain = gpg(['--decrypt'], fs.readFileSync(path.join(dir, f)), pass);
+      const plain = gpg(['--decrypt'], readBytes(path.join(dir, f)), pass);
       let live = null;
       try { live = getSecret(name, { teamRoot }); } catch { /* absent locally */ }
       status = live === null ? 'decrypts, no local copy to compare'

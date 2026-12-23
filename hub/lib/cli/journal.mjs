@@ -101,7 +101,7 @@ command('watch', () => {
   // pass after the command in flight, and the process ends once the pass has saved the cursor.
   let inPass = false, stopping = false;
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { if (!inPass) process.exit(0); stopping = true; });
-  let failing = null;
+  let failing = null, unread = null;
   const pass = async (first) => {
     const a = { name, project, since: first ? since : null, includePrivate, memo };
     let r;
@@ -109,8 +109,13 @@ command('watch', () => {
     try { r = exec != null ? await watchExec({ ...a, cmd: exec, stop: () => stopping }) : watchPass({ ...a, emit }); }
     catch (e) {
       if (e.code === 'EPIPE') process.exit(0);
-      // a second watch on this cursor holds it: --follow tries again on the next tick
-      if (follow && !first && /hub busy/.test(e.message)) { inPass = false; return false; }
+      // --follow lives through what may pass: a second watch holding the cursor, a file it
+      // cannot read just now. The next tick tries again; the reason is printed once.
+      if (follow && !first && (/hub busy/.test(e.message) || e.name === 'HubReadError')) {
+        if (e.name === 'HubReadError' && e.message !== unread) console.error('Error: ' + (unread = e.message));
+        inPass = false;
+        return false;
+      }
       die(e.message);
     }
     inPass = false;

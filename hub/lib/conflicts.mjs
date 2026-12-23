@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PROJ, RESOURCES } from './base/env.mjs';
 import { CONFLICT_RE } from './core/cards-read.mjs';
+import { readDir, readText } from './base/fs.mjs';
 
 /* Files left holding git conflict markers.
  *
@@ -35,11 +36,9 @@ export function conflictedFiles({ queueRoot } = {}) {
   const out = [];
   const scan = (dir, kind, ext) => {
     let names = [];
-    try { names = fs.readdirSync(dir).filter(f => f.endsWith(ext)); } catch { return; }
+    names = readDir(dir).filter(f => f.endsWith(ext));
     for (const f of names) {
-      try {
-        if (CONFLICT_RE.test(fs.readFileSync(path.join(dir, f), 'utf8'))) out.push({ file: path.join(dir, f), kind });
-      } catch {}
+      if (CONFLICT_RE.test(readText(path.join(dir, f)) ?? '')) out.push({ file: path.join(dir, f), kind });
     }
   };
   scan(PROJ, 'card', '.md');

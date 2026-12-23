@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAIMS, PROJ, parseTs, slugify } from '../base/env.mjs';
-import { atomicWrite, withLock, HubReadError, readObject } from '../base/fs.mjs';
+import { HubReadError, atomicWrite, readDir, readObject, readText, withLock } from '../base/fs.mjs';
 import { cardPath } from './cards-read.mjs';
 
 /* ── Claims ── */
@@ -83,12 +83,13 @@ function findHubdMarker(startDir) {
 // compared as written and resolved; a remote resolve leaves the server's disk alone.
 function findProjectByPath(root, { local = true } = {}) {
   let files;
-  try { files = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')); } catch { return null; }
+  files = readDir(PROJ).filter(f => f.endsWith('.md'));
   const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
   const within = (r, p) => r === p || r.startsWith(p + path.sep);
   const roots = local ? [...new Set([root, real(root)])] : [root];
   for (const f of files) {
-    let text; try { text = fs.readFileSync(path.join(PROJ, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(PROJ, f));
+    if (text === null) continue;
     const m = text.match(/^- path: (.+)$/m);
     if (!m) continue;
     const p = m[1].trim();

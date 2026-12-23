@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { canonProject } from './core/cards-read.mjs';
 import { HUB, JOURNAL_NODE } from './base/env.mjs';
 import { nodeKey } from './core/presence-presence.mjs';
-import { shareMode, withLock, rotateSegment } from './base/fs.mjs';
+import { readDir, readText, rotateSegment, shareMode, withLock } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
 
 /* ── The ledger ──
@@ -41,16 +41,14 @@ export const LEDGER_RE = /^ledger\..+\.jsonl$/;
 export const READER = 4;
 export function ledgerFile() { return path.join(HUB, `ledger.${JOURNAL_NODE}.jsonl`); }
 export function ledgerFiles() {
-  try { return fs.readdirSync(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f)); }
-  catch { return []; }
+  return readDir(HUB).filter(f => LEDGER_RE.test(f)).sort().map(f => path.join(HUB, f));
 }
 
 /** Every session in the ledger, its newest version only, oldest first. */
 export function readLedger() {
   const best = new Map();
   for (const f of ledgerFiles()) {
-    let raw = '';
-    try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const raw = readText(f) ?? '';
     for (const l of raw.split('\n')) {
       if (!l.trim()) continue;
       let r; try { r = JSON.parse(l); } catch { continue; }

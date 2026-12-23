@@ -164,7 +164,7 @@ command('card', () => args[1] === 'show', () => {
   const r = runCardShow({ project: pos[0], section: section ?? undefined });
   if (section == null) {
     if (json) { console.log(JSON.stringify({ project: r.project, file: r.file, preamble: r.preamble, sections: r.sections })); done(0); }
-    process.stdout.write(r.text.endsWith('\n') ? r.text : r.text + '\n');
+    console.log(r.text.replace(/\n$/, ''));
     done(0);
   }
   if (r.repeated > 1) console.error(`note: ${r.project} holds ${r.repeated} sections "## ${r.heading}"; this is the first — hub cards merge-sections folds them`);
@@ -268,7 +268,7 @@ command(['resource', 'res'], () => {
     const slug = args[2];
     if (!slug || slug.startsWith('-')) die('Usage: hub resource get <slug>');
     const data = runResourceGet({ slug });
-    process.stdout.write(data.card.endsWith('\n') ? data.card : data.card + '\n');
+    console.log(data.card.replace(/\n$/, ''));
     if (data.out.length) { console.log('→ out:'); for (const e of data.out) console.log(`   ${e.rel} → ${e.to}`); }
     if (data.in.length) { console.log('← in:'); for (const e of data.in) console.log(`   ${e.from} —${e.rel}→`); }
   } else {

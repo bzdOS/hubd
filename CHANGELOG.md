@@ -19,6 +19,11 @@ a version here never migrates or deletes data.
   `hub dir unreadable: <path>: <code> (chosen via ...)`; a command that writes still makes a hub that
   does not exist yet. Over MCP it is a tool error. `doctor` reports it and goes on; `help`, `version`,
   `setup` and `demo` need no hub. An HTTP server no longer remakes a single hub that went away.
+- **A view does not answer with part of the hub.** A card, a queue, a journal, a memory note or a
+  settings file that could not be read was skipped, and the list came out shorter with nothing said.
+  Every read of a hub file now says what it could not read. A command that only reads prints its
+  whole answer or none of it, over MCP it is a tool error, `log`-style followers print the reason
+  once and try again, and `doctor` names each such file and finishes its report.
 - **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
   A task added on one node and closed on another within that minute could stay open: the close sorted
   before the add and was dropped without a word, and a node with a slow clock lost its changes the

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { RESOURCES, now, slugify } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { appendHistory, atomicWrite, digestOf } from '../base/fs.mjs';
+import { appendHistory, atomicWrite, digestOf, readDir, readText } from '../base/fs.mjs';
 import {
   buildGraph, canonProject, cardFrontmatter, cardPath, cardPreservedSections, extractLinks, frontToText, parseFront, readCard, readResource,
   resourcePath,
@@ -148,14 +148,12 @@ export function runResourceSet(a) {
 
 export function runResourceList(a = {}) {
   const out = [];
-  try {
-    for (const f of fs.readdirSync(RESOURCES)) {
-      if (!f.endsWith('.md')) continue;
-      const attrs = {}; for (const p of parseFront(fs.readFileSync(path.join(RESOURCES, f), 'utf8'))) attrs[p.key] = p.value;
-      if (a.type && attrs.type !== a.type) continue;
-      out.push({ slug: f.replace(/\.md$/, ''), type: attrs.type || 'resource', status: attrs.status || null, address: attrs.address || null });
-    }
-  } catch {}
+  for (const f of readDir(RESOURCES)) {
+    if (!f.endsWith('.md')) continue;
+    const attrs = {}; for (const p of parseFront(readText(path.join(RESOURCES, f)) ?? '')) attrs[p.key] = p.value;
+    if (a.type && attrs.type !== a.type) continue;
+    out.push({ slug: f.replace(/\.md$/, ''), type: attrs.type || 'resource', status: attrs.status || null, address: attrs.address || null });
+  }
   out.sort((x, y) => (x.slug < y.slug ? -1 : 1));
   return { count: out.length, resources: out };
 }

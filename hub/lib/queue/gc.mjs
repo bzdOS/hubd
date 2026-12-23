@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { now } from '../base/env.mjs';
 import { liveMeshNodes, shardHold } from '../core/presence-presence.mjs';
-import { shareMode, withLock } from '../base/fs.mjs';
+import { readDir, readText, shareMode, withLock } from '../base/fs.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import { NS_ARCHIVE, archiveQueueFile, assertRole, listShards, pidAlive, readCursor, resolveQueueRoot, subscriberDirs, writeCursor } from './files.mjs';
 import { BLOCK_HEAD, blockEndAt, readMarks } from './marks.mjs';
@@ -29,7 +29,7 @@ export function subscriberNamespaces({ root, days = 7 } = {}) {
     for (const name of subscriberDirs(dir)) {
       const full = path.join(dir, name);
       let newest = 0;
-      try { for (const f of fs.readdirSync(full)) { try { newest = Math.max(newest, fs.statSync(path.join(full, f)).mtimeMs); } catch {} } } catch {}
+      for (const f of readDir(full)) { try { newest = Math.max(newest, fs.statSync(path.join(full, f)).mtimeMs); } catch {} }
       if (!newest) { try { newest = fs.statSync(full).mtimeMs; } catch {} }
       const ageDays = Math.floor((nowMs - newest) / 86400000);
       out.push({ name, tap, dir: full, lastActive: newest ? new Date(newest).toISOString().slice(0, 16).replace('T', ' ') : null,
@@ -126,10 +126,11 @@ export function runQueueRepair({ root, apply = false } = {}) {
     ...subscriberDirs(taps).map(name => ({ dir: path.join(taps, name), name, tap: true }))];
   const waiters = [], unreadable = [], namespaces = [];
   for (const sp of spaces) {
-    let names = []; try { names = fs.readdirSync(sp.dir); } catch {}
+    const names = readDir(sp.dir);
     for (const n of names.filter(n => n === 'waiter' || n.endsWith('.waiter'))) {
       const file = path.join(sp.dir, n);
-      let raw = ''; try { raw = fs.readFileSync(file, 'utf8'); } catch { continue; }
+      const raw = readText(file);
+      if (raw === null) continue;
       const w = markerPid(raw);
       if (!w) { unreadable.push({ marker: rel(file) }); continue; }
       if (w.pid !== process.pid && !pidAlive(w.pid)) waiters.push({ marker: rel(file), pid: w.pid, since: w.since, file });
@@ -294,7 +295,8 @@ export function runQueueDedupe(role, { root, min = FLOOD_MIN, apply = false } = 
   const live = liveMeshNodes({ root: r, days: 30 });
   const files = [];
   for (const s of listShards(qdir).filter(x => x.role === role)) {
-    let text; try { text = fs.readFileSync(path.join(qdir, s.file), 'utf8'); } catch { continue; }
+    const text = readText(path.join(qdir, s.file));
+    if (text === null) continue;
     const cursors = localCursors(stateDir, s.file);
     const plan = foldPlan(text, watermarks(cursors, marks, s.file), min);
     const row = { file: s.file, node: s.node, blocks: plan.blocks.length, unique: plan.groups, floods: plan.floods.length,

@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { segmentBytes, shareMode, withLock, HubReadError, readDir, readText } from '../base/fs.mjs';
+import { HubReadError, readDir, readText, segmentBytes, shareMode, withLock } from '../base/fs.mjs';
 import { now, escRe, parseTs } from '../base/env.mjs';
 import { loadPresence, nodeKey, presenceAlive } from '../core/presence-presence.mjs';
 import { ownerRoles, roleRegistry, refuseOffRole, rulesConfig } from '../core/rules-read.mjs';
@@ -169,7 +169,7 @@ export function queueLastRead(role, { root } = {}) {
   const seen = (ms) => { if (Number.isFinite(ms) && (last == null || ms > last)) last = ms; };
   try { for (const w of whereRead(role, { root: r })) if (w.at) seen(parseTs(w.at).getTime()); } catch {}
   let names = [];
-  try { names = fs.readdirSync(qdir); } catch {}
+  names = readDir(qdir);
   const esc = escRe(role);
   for (const f of names.filter(n => new RegExp(`^${esc}(\\.[^.]+)?\\.acks$`).test(n))) {
     try {
@@ -206,7 +206,7 @@ export function queueReaderGone(role, { root, nowMs = Date.now() } = {}) {
   if (last == null) {
     if (onRecord) return null;   // a role on record that never read: its first session is to come
     let files = [];
-    try { files = fs.readdirSync(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f)); } catch {}
+    files = readDir(path.join(r, 'queues')).filter(f => roleFileRe(name).test(f));
     if (files.some(f => fileEverRead(r, f))) return null;   // read, from before any time was kept
     return { never: true };
   }
@@ -248,12 +248,12 @@ function replaceTargets(role, replaces, sender, root) {
   const given = (Array.isArray(replaces) ? replaces : [replaces]).map(x => String(x ?? '').trim().replace(/^#/, '')).filter(Boolean);
   const qdir = path.join(root, 'queues');
   const fileRe = roleFileRe(role);
-  let files = []; try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch {}
+  const files = readDir(qdir).filter(f => fileRe.test(f));
   const held = [];                 // every block of the role's queue: { file, block }
   const ackedIn = new Map();       // file -> ids with an "acked" line
   const ackedAny = new Set();
   for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch {}
+    const text = readText(path.join(qdir, f)) ?? '';
     for (const block of blocksIn(text)) if (block.id != null) held.push({ file: f, block });
     const acked = new Set(readAcks(acksPath(path.join(qdir, f))).filter(a => a.status === 'acked').map(a => idOf(a.id)));
     ackedIn.set(f, acked);
@@ -295,10 +295,10 @@ function openOrdersAbout(role, sender, tasks, root, skip) {
   if (!want.size) return [];
   const qdir = path.join(root, 'queues');
   const fileRe = roleFileRe(role);
-  let files = []; try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+  const files = readDir(qdir).filter(f => fileRe.test(f));
   const out = [];
   for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(qdir, f)) ?? '';
     const mine = blocksIn(text).filter(b => b.id != null && b.from === sender && b.task && !skip.has(b.id)
       && parseTaskRefs('· task #' + b.task).some(t => want.has(t)));
     if (!mine.length) continue;
@@ -432,7 +432,7 @@ setReportDelivery((to, text, { from, task } = {}) => {
     const root = resolveQueueRoot();
     const qdir = path.join(root, 'queues');
     let hasQueue = false;
-    try { hasQueue = fs.readdirSync(qdir).some(f => f === `${role}.queue.md` || (f.startsWith(role + '.') && f.endsWith('.queue.md'))); } catch {}
+    hasQueue = readDir(qdir).some(f => f === `${role}.queue.md` || (f.startsWith(role + '.') && f.endsWith('.queue.md')));
     if (!reg.has(role) && !hasQueue) return { ok: false, why: 'no role card and no queue by that name' };
     // a long report about a task is sent as its head and a pointer to the journal, the rule above
     const body = task != null && task !== '' && text.length > TASK_MSG_MAX ? text.slice(0, TASK_MSG_MAX - 60) + '… (the whole report is in the journal)' : text;

@@ -49,8 +49,7 @@ export function harvestPrompt() {
 }
 
 function openTaskCount(slug) {
-  try { return loadTasks().tasks.filter(t => t.project === slug && t.status === 'open').length; }
-  catch { return 0; }
+  return loadTasks().tasks.filter(t => t.project === slug && t.status === 'open').length;
 }
 
 export function runSync(a) {

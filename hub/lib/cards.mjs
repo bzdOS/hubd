@@ -2,7 +2,7 @@
  * card holds twice, merge two cards for one project. Each is a dry run unless asked to apply. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { replaceFile, readObject } from './base/fs.mjs';
+import { readDir, readObject, readText, replaceFile } from './base/fs.mjs';
 import { PROJ, HUB, now, slugify } from './base/env.mjs';
 import { appendHistory, atomicWrite } from './base/fs.mjs';
 import { cardLimits, editSection, keptWhole, rotateCardOverflow } from './core/cards-edit.mjs';
@@ -20,11 +20,11 @@ export function runCardsCompact(a = {}) {
   const lim = cardLimits();
   const cards = [];
   let files = [];
-  try { files = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')); } catch {}
+  files = readDir(PROJ).filter(f => f.endsWith('.md'));
   for (const f of files.sort()) {
     const slug = f.replace(/\.md$/, '');
-    let text = '';
-    try { text = fs.readFileSync(path.join(PROJ, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(PROJ, f));
+    if (text === null) continue;
     const before = Buffer.byteLength(text, 'utf8');
     if (CONFLICT_RE.test(text)) { cards.push({ slug, before, skipped: 'conflict markers — resolve it first (hub card resolve)' }); continue; }
     // Dry run must not write history, so the plan is measured on a copy and only re-run for real
@@ -149,10 +149,11 @@ export function runCardsMergeSections(a = {}) {
   const by = a.apply ? requireAuthor(a.by, 'by') : (a.by || null);
   const cards = [];
   let files = [];
-  try { files = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')).sort(); } catch {}
+  files = readDir(PROJ).filter(f => f.endsWith('.md')).sort();
   for (const f of files) {
     const slug = f.replace(/\.md$/, '');
-    let text; try { text = fs.readFileSync(path.join(PROJ, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(PROJ, f));
+    if (text === null) continue;
     const issues = cardSectionIssues(text);
     if (!issues.length) continue;
     if (CONFLICT_RE.test(text)) { cards.push({ slug, issues, skipped: 'conflict markers — resolve it first (hub card resolve)' }); continue; }

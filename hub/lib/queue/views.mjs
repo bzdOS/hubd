@@ -13,6 +13,7 @@ import { SHARD_RE, listShards, readCursor, readTail, resolveQueueRoot } from './
 import { ID_FULL, blocksIn, idOf } from './blocks.mjs';
 import { queueSendChecked } from './send.mjs';
 import { queueSummaryForBrief, transportHealth } from './inspect.mjs';
+import { readDir, readText } from '../base/fs.mjs';
 
 /**
  * Roll up the owner-role rows from queueSummaryForBrief into the single line
@@ -181,10 +182,10 @@ export function queueForward(id, toRole, { from, root, newReader = false, note, 
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues');
   let files = [];
-  try { files = fs.readdirSync(qdir).filter(f => f.endsWith('.queue.md')); } catch {}
+  files = readDir(qdir).filter(f => f.endsWith('.queue.md'));
   const hits = [];
   for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(qdir, f)) ?? '';
     for (const b of blocksIn(text)) if (b.id === blockId) hits.push({ file: f, role: SHARD_RE.exec(f)[1], ...b });
   }
   if (!hits.length) throw new Error(`no block ${blockId} in any queue of this hub; hub queue list <role> shows the ids`);
@@ -223,12 +224,10 @@ export function runNoise({ since = '24h', root } = {}) {
   let reflections = 0; for (const _ of reflectLocalEntries(sinceMs)) reflections++;
   const qdir = path.join(root ?? resolveQueueRoot(), 'queues');
   let messages = 0;
-  try {
-    for (const f of fs.readdirSync(qdir).filter(f => f.endsWith('.queue.md'))) {
-      let t = ''; try { t = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
-      for (const m of t.matchAll(/^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · from /gm)) if (parseTs(m[1]).getTime() >= sinceMs) messages++;
-    }
-  } catch {}
+  for (const f of readDir(qdir).filter(f => f.endsWith('.queue.md'))) {
+    const t = readText(path.join(qdir, f)) ?? '';
+    for (const m of t.matchAll(/^## (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · from /gm)) if (parseTs(m[1]).getTime() >= sinceMs) messages++;
+  }
   const perDay = (n) => Math.round(n / days);
   return {
     since: new Date(sinceMs).toISOString().slice(0, 16).replace('T', ' '), days: Math.round(days * 100) / 100,

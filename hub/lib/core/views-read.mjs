@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { deliveries, DELIVERY, MAIL_LIMIT } from '../mail.mjs';
 import { PROJ, now, parseTs, slugify } from '../base/env.mjs';
-import { digestOf } from '../base/fs.mjs';
+import { digestOf, readDir, readText } from '../base/fs.mjs';
 import { RESERVED_CARDS, canonProject, namespaceHint, projectSlugSet, readCard } from './cards-read.mjs';
 import { goalClosure, ownerRoles, projectGoal } from './rules-read.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';
@@ -18,9 +18,9 @@ export function runStatus(a = {}) {
   const staleDays = a.staleDays ?? 7;
   const lastJournal = lastJournalByProject();
   const db = loadTasks();
-  let files = []; try { files = fs.readdirSync(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, ''))); } catch {}
+  const files = readDir(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')));
   const projects = files.map(f => {
-    const c = fs.readFileSync(path.join(PROJ, f), 'utf8');
+    const c = readText(path.join(PROJ, f)) ?? '';
     const digest = (digestOf(c) || '').slice(0, 300);
     // hub_card_set cards write `- set:`, not `- synced:` — they used to show '?' here
     // (and never count as stale in runBrief). Either timestamp is a last touch.
@@ -63,9 +63,9 @@ export function runSearch(a) {
   const q = String(a.query || '').toLowerCase();
   if (!q) throw new Error('empty query');
   const hits = [];
-  let cards = []; try { cards = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')); } catch {}
+  const cards = readDir(PROJ).filter(f => f.endsWith('.md'));
   for (const f of cards) {
-    const c = fs.readFileSync(path.join(PROJ, f), 'utf8');
+    const c = readText(path.join(PROJ, f)) ?? '';
     c.split('\n').forEach((line, i) => {
       if (line.toLowerCase().includes(q)) hits.push({ where: f + ':' + (i + 1), line: line.trim().slice(0, 200) });
     });

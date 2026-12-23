@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, PROJ, RESOURCES, escRe, now, parseTs, slugify } from '../base/env.mjs';
-import { readObject } from '../base/fs.mjs';
+import { readDir, readObject, readText } from '../base/fs.mjs';
 
 export function markerFiles(dir) {
   const candidates = ['README.md', 'tasks.md', 'TODO.md', 'PLAN.md'];
@@ -54,7 +54,7 @@ export function projectSlugSet(name) {
 export function cardPath(name) { return path.join(PROJ, slugify(name) + '.md'); }
 export function readCard(name) {
   const p = cardPath(name);
-  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+  return readText(p);
 }
 
 export const CONFLICT_RE = /^<<<<<<< |^=======$|^>>>>>>> /m;
@@ -143,13 +143,12 @@ export function modeClass(mode) {
 // and listed in a status table it does not belong in. Recall asks for them on purpose.
 export function projectCards({ includeReserved = false } = {}) {
   const out = [];
-  try {
-    for (const f of fs.readdirSync(PROJ).filter(f => f.endsWith('.md'))) {
-      const slug = f.replace(/\.md$/, '');
-      if (!includeReserved && RESERVED_CARDS.has(slug)) continue;
-      try { out.push({ slug, text: fs.readFileSync(path.join(PROJ, f), 'utf8') }); } catch {}
-    }
-  } catch {}
+  for (const f of readDir(PROJ).filter(f => f.endsWith('.md'))) {
+    const slug = f.replace(/\.md$/, '');
+    if (!includeReserved && RESERVED_CARDS.has(slug)) continue;
+    const text = readText(path.join(PROJ, f));
+    if (text !== null) out.push({ slug, text });
+  }
   return out;
 }
 
@@ -268,21 +267,19 @@ export function sectionsConfig() {
   // section that merely looks similar may hold something else.
   const cfg = SECTIONS_DEFAULT.map(s => ({ ...s, defaultHeading: s.heading, aliases: [] }));
   for (const fname of ['sections.json', 'report-sections.json']) {   // report-sections.json = deprecated alias
-    try {
-      const f = path.join(HUB, fname);
-      if (!fs.existsSync(f)) continue;
-      const o = JSON.parse(fs.readFileSync(f, 'utf8'));
-      for (const s of cfg) {
-        const ov = o[s.key];
-        if (typeof ov === 'string') s.heading = ov;
-        else if (ov && typeof ov === 'object') {
-          if (ov.heading) s.heading = ov.heading;
-          if (ov.hint) s.hint = ov.hint;
-          if (Array.isArray(ov.aliases)) s.aliases = ov.aliases.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
-        }
+    const f = path.join(HUB, fname);
+    const o = readObject(f, null);
+    if (!o) continue;
+    for (const s of cfg) {
+      const ov = o[s.key];
+      if (typeof ov === 'string') s.heading = ov;
+      else if (ov && typeof ov === 'object') {
+        if (ov.heading) s.heading = ov.heading;
+        if (ov.hint) s.hint = ov.hint;
+        if (Array.isArray(ov.aliases)) s.aliases = ov.aliases.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
       }
-      return cfg;   // first file found wins (sections.json preferred)
-    } catch {}
+    }
+    return cfg;   // first file found wins (sections.json preferred)
   }
   return cfg;
 }
@@ -314,10 +311,9 @@ export function liveHeading(text, key) {
 }
 
 export function cardScaffold() {
-  try {
-    const override = path.join(HUB, 'card-template.md');   // deprecated freeform escape hatch
-    if (fs.existsSync(override)) { const t = fs.readFileSync(override, 'utf8').trim(); if (t) return t + '\n'; }
-  } catch {}
+  const override = path.join(HUB, 'card-template.md');   // deprecated freeform escape hatch
+  const t = (readText(override) ?? '').trim();
+  if (t) return t + '\n';
   return sectionsConfig().filter(s => s.scaffold !== false).map(s => `## ${s.heading}\n\n<${s.hint}>\n`).join('\n');
 }
 
@@ -364,7 +360,7 @@ export function patchDigest(oldDigest, { replace = [], appendLine } = {}) {
 export function resourcePath(name) { return path.join(RESOURCES, slugify(name) + '.md'); }
 export function readResource(name) {
   const p = resourcePath(name);
-  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+  return readText(p);
 }
 export function extractLinks(value) {
   const re = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g; const out = []; let m;
@@ -387,7 +383,7 @@ export function frontToText(pairs) {
 function listCards() {
   const out = [];
   for (const [dir, kind] of [[PROJ, 'project'], [RESOURCES, 'resource']]) {
-    try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.md')) out.push({ slug: f.replace(/\.md$/, ''), kind, file: path.join(dir, f) }); } catch {}
+    for (const f of readDir(dir)) if (f.endsWith('.md')) out.push({ slug: f.replace(/\.md$/, ''), kind, file: path.join(dir, f) });
   }
   return out;
 }
@@ -397,7 +393,7 @@ function listCards() {
 export function buildGraph() {
   const nodes = {}; const edges = [];
   for (const c of listCards()) {
-    let text = ''; try { text = fs.readFileSync(c.file, 'utf8'); } catch {}
+    const text = readText(c.file) ?? '';
     const front = parseFront(text); const attrs = {};
     for (const p of front) attrs[p.key] = p.value;
     nodes[c.slug] = { slug: c.slug, kind: c.kind, type: attrs.type || c.kind, status: attrs.status || null, address: attrs.address || null };
@@ -415,11 +411,9 @@ export function namespaceHint(name) {
     if (fs.existsSync(resourcePath(slug)))
       hints.push(`"${slug}" IS a resource, not a project card — use hub_resource_get({slug:"${slug}"}) or hub_graph`);
   } catch {}
-  try {
-    const near = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')).map(f => f.replace(/\.md$/, ''))
-      .filter(s => s !== slug && (s.startsWith(slug) || slug.startsWith(s)));
-    if (near.length) hints.push('did you mean: ' + near.join(', '));
-  } catch {}
+  const near = readDir(PROJ).filter(f => f.endsWith('.md')).map(f => f.replace(/\.md$/, ''))
+    .filter(s => s !== slug && (s.startsWith(slug) || slug.startsWith(s)));
+  if (near.length) hints.push('did you mean: ' + near.join(', '));
   hints.push('Otherwise hub_search("<keyword>") finds where it is discussed, and hub_sync in its folder creates the card');
   return hints.join('. ');
 }

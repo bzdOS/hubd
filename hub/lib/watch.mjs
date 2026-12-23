@@ -26,7 +26,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { HUB, parseTs } from './base/env.mjs';
-import { acquireLock, atomicWrite, releaseLock, withLock, readObject } from './base/fs.mjs';
+import { acquireLock, atomicWrite, readObject, readText, releaseLock, withLock } from './base/fs.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './core/env-checks.mjs';
 import { journalFileEndMs, journalFiles, journalNodeOf, sinceToMs } from './core/journal-read.mjs';
 import { projectSlugSet } from './core/cards-read.mjs';
@@ -69,8 +69,8 @@ function open({ key, file, project, since, includePrivate, nowMs, memo }) {
   // A month archive that ended before the window holds nothing the window needs (journalFileEndMs).
   for (const f of journalFiles().filter(x => journalFileEndMs(path.basename(x)) > floor)) {
     const family = journalNodeOf(path.basename(f));
-    let raw;
-    try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const raw = readText(f);
+    if (raw === null) continue;
     for (const l of raw.split('\n')) {
       const line = l.trim();
       if (!line) continue;

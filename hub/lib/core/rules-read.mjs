@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ruleId } from '../reflect.mjs';
 import { HUB, RESOURCES, slugify, escRe } from '../base/env.mjs';
-import { readObject } from '../base/fs.mjs';
+import { readDir, readList, readObject, readText } from '../base/fs.mjs';
 import { MOVED_MARK, canonProject, extractLinks, parseFront, projectSlugSet, readCard, sectionBody, sectionHeadings } from './cards-read.mjs';
 
 /* ── Rules: which of them are checks, and which are only wishes ──
@@ -50,10 +50,7 @@ export function lawFor(id, fallback) {
 // file-config pattern); default empty so an instance that hasn't configured it just
 // gets no button rollup, not a guess at who "the owner" is.
 export function ownerRoles() {
-  try {
-    const arr = JSON.parse(fs.readFileSync(path.join(HUB, 'owner-roles.json'), 'utf8'));
-    return Array.isArray(arr) ? arr.filter(r => typeof r === 'string' && r) : [];
-  } catch { return []; }
+  return readList(path.join(HUB, 'owner-roles.json')).filter(r => typeof r === 'string' && r);
 }
 
 /* ── Roles: who works under whom ──
@@ -76,9 +73,9 @@ export function ownerRoles() {
 export function roleRegistry() {
   const roles = new Map();
   let files = [];
-  try { files = fs.readdirSync(RESOURCES).filter(f => f.endsWith('.md')); } catch { return roles; }
+  files = readDir(RESOURCES).filter(f => f.endsWith('.md'));
   for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(path.join(RESOURCES, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(RESOURCES, f)) ?? '';
     const attrs = {}; for (const p of parseFront(text)) attrs[p.key] = p.value;
     if (attrs.type !== 'role') continue;
     const name = f.replace(/\.md$/, '');

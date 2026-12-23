@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, parseTs } from './base/env.mjs';
+import { readDir } from './base/fs.mjs';
 
 export const SNAPSHOT_STALE_MIN = 5;
 export const DISK_FULL_PCT = 90;
@@ -36,8 +37,7 @@ const by = (...keys) => (x, y) => {
 /** Every node's snapshot, by node: { node, ts, ageMin, stale, unreadable, sessions, disks, relays }.
  *  `unreadable` is null, or why the file was not read; then the rest is empty and `stale` null. */
 export function nodeSnapshots({ root = HUB, nowMs = Date.now() } = {}) {
-  let files = [];
-  try { files = fs.readdirSync(root).filter(f => FILE_RE.test(f)); } catch { return []; }
+  const files = readDir(root).filter(f => FILE_RE.test(f));
   const out = [];
   for (const f of files) {
     const node = FILE_RE.exec(f)[1];

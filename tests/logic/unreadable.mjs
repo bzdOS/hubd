@@ -206,6 +206,31 @@ const readers = [['status'], ['task', 'list'], ['queue', 'status'], ['log'], ['b
   ok(answers.length === 2 && answers.every((a) => a.result.isError && a.result.content[0].text.includes('hub dir unreadable')), 'each tool call is refused with the reason');
 }
 
+// A command that reads fails whole: nothing on stdout that a pipe would take for the whole answer.
+{
+  const h = hub();
+  h.run('task', 'add', 'a task', '-p', 'p1');
+  h.run('queue', 'send', 'r1', 'one');
+  h.run('report', '-p', 'p1', '-m', 'FACT: first', '--digest', 'd');
+  const whole = (r, name) => refused(r, name) && r.stdout === '';
+  const card = h.at('projects', 'p1.md');
+  block(card);
+  for (const a of [['status'], ['brief'], ['card', 'show', 'p1']]) {
+    const r = h.run(...a);
+    ok(whole(r, 'p1.md'), `${a.join(' ')} fails whole on a card it cannot read`);
+  }
+  const d = h.run('doctor');
+  ok(/WARNING hub file unreadable: \S*p1\.md/.test(d.out) && /doctor: \d+ warning/.test(d.out), 'doctor names it and finishes its report');
+  fs.rmdirSync(card);
+  block(path.join(h.dir, 'queues', 'r1.n1.queue.md'));
+  ok(whole(h.run('queue', 'status'), 'queue.md'), 'queue status fails whole on a queue file it cannot read');
+  block(h.at('journal.n0.jsonl'));
+  ok(whole(h.run('log'), 'journal.n0.jsonl'), 'log fails whole on a journal file it cannot read');
+  ok(h.run('queue', '--help').code === 0, 'help needs none of it');
+  const s = h.run('cards');
+  ok(s.code === 1 && /cards compact/.test(s.stdout), 'a missing subcommand still lists them on stdout');
+}
+
 // rights (EACCES). Root reads anything, so the child loads the modules and then gives root up.
 {
   const dir = mktmp();

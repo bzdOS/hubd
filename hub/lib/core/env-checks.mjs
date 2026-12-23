@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HUB, HUB_VIA, PRESENCE, PROJ, READ_ONLY, RESOURCES, VERSION, escRe } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { appendWhole, atomicWrite, readJson, readObject } from '../base/fs.mjs';
+import { appendWhole, atomicWrite, readJson, readObject, readText } from '../base/fs.mjs';
 import { hubGit } from '../base/git.mjs';
 
 // Materialise the agent-facing protocol (prompts/protocol.md, shipped with the code) into
@@ -322,12 +322,11 @@ export const HUB_GITIGNORE = ['.qstate/', 'HUBD.md', 'presence/', '.env-state.js
 export const freezeFile = () => path.join(HUB, '.mesh-freeze');
 /** The marker's record: null when this node is not frozen, {} when the marker cannot be read. */
 export function readFreeze() {
-  if (!fs.existsSync(freezeFile())) return null;
-  return readJson(freezeFile(), {});
+  return readObject(freezeFile(), null);
 }
 export function ensureGitignored(entry) {
   const gi = path.join(HUB, '.gitignore');
-  let g = ''; try { g = fs.readFileSync(gi, 'utf8'); } catch {}
+  const g = readText(gi) ?? '';
   if (new RegExp('^' + escRe(entry) + '$', 'm').test(g)) return false;
   try { appendWhole(gi, entry + '\n'); return true; } catch { return false; }
 }
@@ -336,7 +335,7 @@ export function ensureGitignored(entry) {
 function localExcludeFile() {
   try { return fs.statSync(path.join(HUB, '.git')).isDirectory() ? path.join(HUB, '.git', 'info', 'exclude') : null; } catch { return null; }
 }
-const fileLines = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').map(l => l.trim()); } catch { return []; } };
+const fileLines = (file) => (readText(file) ?? '').split('\n').map(l => l.trim());
 /** Add the node-local lines .git/info/exclude lacks. Returns the lines added ([] when none were
  *  missing), or null when the hub is not its own repository and there is nothing to add them to. */
 export function ensureLocalIgnores() {

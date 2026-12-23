@@ -9,7 +9,7 @@ import { signTaskEvent } from '../keys.mjs';
 import { checkHold, holdsSummary, applyResults, HOLD_LIMITS } from '../holds.mjs';
 import { HUB, JOURNAL_NODE, PROJ, TASK_EVENTS, now, parseTs, slugify } from '../base/env.mjs';
 import { assertProse, requireAuthor } from '../base/guard.mjs';
-import { appendHistory, atomicWrite, withLock } from '../base/fs.mjs';
+import { appendHistory, atomicWrite, readText, withLock } from '../base/fs.mjs';
 import { canonProject, cardPath, liveHeading, projectSlugSet, readCard, sectionBody } from './cards-read.mjs';
 import { goalClosure, goalsOf, lawRuler, projectGoal, projectLaws, roleOffState, roleRegistry } from './rules-read.mjs';
 import { appendTaskEvent, reflectEntries, sinceToMs } from './journal-read.mjs';
@@ -270,8 +270,7 @@ export function rulesFilePath(teamRoot) {
 
 export function runRules(a = {}) {
   const file = rulesFilePath(a.teamRoot) || path.join(HUB, 'AGENTS.md');
-  let text = '';
-  try { text = fs.readFileSync(file, 'utf8'); } catch {}
+  const text = readText(file) ?? '';
   if (!a.append) {
     return { file, exists: !!text, text: text || null,
       ...(text ? {} : { hint: 'no AGENTS.md in this hub — run hub init, or write the team rules there. hubd mechanics live in the generated HUBD.md; AGENTS.md is for the rules YOU set.' }) };

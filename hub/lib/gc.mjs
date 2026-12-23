@@ -41,7 +41,7 @@ import {
   loadPresence, presenceSnapshots, liveMeshNodes, shardHold, presenceAlive, nodeKey, newestStampMs, QUEUE_BLOCK_RE,
 } from './core/presence-presence.mjs';
 import { requireAuthor } from './base/guard.mjs';
-import { readText } from './base/fs.mjs';
+import { readDir, readText } from './base/fs.mjs';
 import { staleEnvSessions, envObservations, clearEnvObservation } from './core/env-checks.mjs';
 import { journalAppend } from './core/journal-write.mjs';
 import { resolveQueueRoot, subscriberRoles, pidAlive, listShards, archiveQueueFile } from './queue/files.mjs';
@@ -55,8 +55,7 @@ export function localLitter({ root } = {}) {
   const r = root ?? resolveQueueRoot();
   const nowMs = Date.now();
   const out = { locks: [], backups: [], tmp: [], readers: [], sessions: 0 };
-  let names = [];
-  try { names = fs.readdirSync(HUB); } catch {}
+  const names = readDir(HUB);
   for (const f of names) {
     let age; try { age = nowMs - fs.statSync(path.join(HUB, f)).mtimeMs; } catch { continue; }
     if (f.endsWith('.lock')) { if (age > 60000) out.locks.push(f); }                 // live ones are stolen after 30s
@@ -117,7 +116,7 @@ export function hubGcPlan({ root, days = 14 } = {}) {
 
   const waiters = [];
   const scanWaiters = (dir, prefix) => {
-    let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    const ents = readDir(dir, { withFileTypes: true });
     for (const e of ents) {
       if (e.isFile() && e.name.endsWith('.waiter')) {
         const pid = waiterPid(path.join(dir, e.name));

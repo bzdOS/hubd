@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { HUB, PROJ, VERSION, now, parseTs, slugify } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { atomicWrite, digestOf, readObject } from '../base/fs.mjs';
+import { atomicWrite, digestOf, readDir, readObject, readText, HubReadError } from '../base/fs.mjs';
 import { gitBranch, sh } from '../base/git.mjs';
 import { RESERVED_CARDS, cardHandoffs, projectSlugSet, readCard } from './cards-read.mjs';
 import { projectLaws } from './rules-read.mjs';
@@ -50,15 +50,13 @@ export const MEMORY_INDEX = 'INDEX.md';
 const MEMORY_NOTE_MAX = 65536;       // bytes of one note that recall reads; the rest is not indexed
 function memoryDirs(only = null) {
   let names = [];
-  try { names = fs.readdirSync(path.join(HUB, 'memory'), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.')); } catch { return []; }
+  names = readDir(path.join(HUB, 'memory'), { withFileTypes: true }).filter(d => d.isDirectory() && !d.name.startsWith('.'));
   return names.map(d => d.name).sort().filter(n => !only || only.has(slugify(n)))
     .map(n => ({ project: n, dir: path.join(HUB, 'memory', n) }));
 }
 function memoryFiles(dir) {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true })
-      .filter(f => f.isFile() && f.name.endsWith('.md') && f.name !== MEMORY_INDEX).map(f => f.name).sort();
-  } catch { return []; }
+  return readDir(dir, { withFileTypes: true })
+    .filter(f => f.isFile() && f.name.endsWith('.md') && f.name !== MEMORY_INDEX).map(f => f.name).sort();
 }
 /** A note split into its frontmatter `description` and its body. A file with no frontmatter is all body. */
 export function parseMemoryNote(text) {
@@ -80,7 +78,7 @@ export function memoryNotes(only = null) {
       let raw; try {
         const fd = fs.openSync(file, 'r');
         try { const buf = Buffer.alloc(MEMORY_NOTE_MAX); raw = buf.subarray(0, fs.readSync(fd, buf, 0, MEMORY_NOTE_MAX, 0)).toString('utf8'); } finally { fs.closeSync(fd); }
-      } catch { continue; }
+      } catch (e) { if (e.code === 'ENOENT') continue; throw new HubReadError(file, e.code || String(e)); }
       out.push({ project, file, ...parseMemoryNote(raw) });
     }
   }
@@ -212,19 +210,17 @@ export function runBrief(a = {}) {
   // the project kept WORKING and its card did not follow, which is the one that misleads.
   const staleDigests = [];
   const lastJournal = lastJournalByProject();
-  try {
-    for (const f of fs.readdirSync(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')))) {
-      const c = fs.readFileSync(path.join(PROJ, f), 'utf8');
-      const synced = cardStamp(c).at;   // card-set cards go stale too
-      if (synced) {
-        const project = f.replace('.md', '');
-        const daysAgo = daysSince(synced, nowMs);
-        if (daysAgo >= staleDays) staleCards.push({ project, synced, daysAgo });
-        const lag = digestLag(synced, lastJournal[project], staleDays);
-        if (lag) staleDigests.push({ project, synced, ...lag });
-      }
+  for (const f of readDir(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')))) {
+    const c = readText(path.join(PROJ, f)) ?? '';
+    const synced = cardStamp(c).at;   // card-set cards go stale too
+    if (synced) {
+      const project = f.replace('.md', '');
+      const daysAgo = daysSince(synced, nowMs);
+      if (daysAgo >= staleDays) staleCards.push({ project, synced, daysAgo });
+      const lag = digestLag(synced, lastJournal[project], staleDays);
+      if (lag) staleDigests.push({ project, synced, ...lag });
     }
-  } catch {}
+  }
   staleDigests.sort((x, y) => y.daysBehind - x.daysBehind);
 
   const claimsDb = loadClaims();

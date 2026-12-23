@@ -20,7 +20,7 @@ import { envChecks, unignoredNodeLocal, gitignoreMissing, trackedNodeLocal, read
 import { runPresence } from './core/presence-presence.mjs';
 import { runGraph } from './core/graph-resources.mjs';
 import { rulesFilePath } from './core/rules-commands.mjs';
-import { dirProblem, readJson } from './base/fs.mjs';
+import { dirProblem, readJson, reportUnreadable } from './base/fs.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { conflictedFiles } from './conflicts.mjs';
 import { signatureCensus, loadRoleKey } from './keys.mjs';
@@ -145,6 +145,8 @@ export function caseCollisions() {
 /** Print the report; returns the number of warnings (0 = healthy). */
 export function runDoctor() {
   let warnings = 0;
+  const told = new Set();
+  const stop = reportUnreadable((e) => { if (!told.has(e.path)) { told.add(e.path); warnings++; console.log('WARNING ' + e.message); } });
 
   // hub base
   const projFiles = (() => { try { return fs.readdirSync(PROJ).filter(f => f.endsWith('.md')); } catch { return []; } })();
@@ -152,7 +154,7 @@ export function runDoctor() {
   // Through loadTasks(), never the raw cache file: doctor is where a human checks the hub against
   // their own expectations, and reading tasks.json directly meant reporting whatever the last
   // writer left there — on one hub, 977 open tasks from a fold that 0.9.2 had already fixed.
-  const allTasks = (() => { try { return loadTasks().tasks || []; } catch { return []; } })();
+  const allTasks = (() => { try { return loadTasks().tasks || []; } catch (e) { warnings++; console.log('WARNING ' + e.message); return []; } })();
   const openTasks = allTasks.filter(t => t.status === 'open').length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const overdueTasks = allTasks.filter(t => t.status === 'open' && t.deadline && t.deadline < todayStr).length;
@@ -774,5 +776,6 @@ export function runDoctor() {
 
   console.log('');
   console.log(warnings ? 'doctor: ' + warnings + ' warning(s)' : 'doctor: ok');
+  stop();
   return warnings;
 }

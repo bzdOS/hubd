@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, now, slugify } from '../base/env.mjs';
-import { appendHistory } from '../base/fs.mjs';
+import { appendHistory, readObject } from '../base/fs.mjs';
 import { CONFLICT_RE, HANDOFF_HEADING, MOVED_MARK, cardHandoffs, cardScaffold, headingRe, isPlaceholder, sectionHeadings } from './cards-read.mjs';
 import { roleRegistry } from './rules-read.mjs';
 
@@ -65,12 +65,10 @@ export function cardLimits() {
   // (one was 107 KB with every section but its laws under 8 KB), and every session of every role
   // reads it whole (task 410). 24 KB is the owner's measure of a card a session can afford.
   const def = { digestBytes: 8192, sectionBytes: 8192, cardBytes: 24576 };
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(HUB, 'limits.json'), 'utf8'));
-    const c = (j && j.card) || {};
-    const pick = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : def[k]);
-    return { digestBytes: pick('digestBytes'), sectionBytes: pick('sectionBytes'), cardBytes: pick('cardBytes') };
-  } catch { return def; }
+  const j = readObject(path.join(HUB, 'limits.json'), {});
+  const c = (j && j.card) || {};
+  const pick = (k) => (Number.isFinite(c[k]) && c[k] > 0 ? c[k] : def[k]);
+  return { digestBytes: pick('digestBytes'), sectionBytes: pick('sectionBytes'), cardBytes: pick('cardBytes') };
 }
 
 /* Sections that are NOT rotated. Digest has its own cap and its own history trail; Facts (auto) is

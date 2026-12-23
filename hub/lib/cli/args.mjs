@@ -36,7 +36,13 @@ export function writeAllSync(fd, text, strict = false) {
   }
 }
 
-console.log = (...a) => writeAllSync(1, a.join(' ') + '\n');
+/* A command that only reads fails whole. Its stdout is held until it ends, and dropped when it
+ * dies: half a list followed by "file unreadable" reads as the whole list to a pipe. */
+let held = null;
+export function holdOutput() { held = []; process.on('exit', releaseOutput); }
+function releaseOutput() { const out = held; held = null; if (out && out.length) writeAllSync(1, out.join('')); }
+
+console.log = (...a) => { const line = a.join(' ') + '\n'; if (held) held.push(line); else writeAllSync(1, line); };
 
 console.error = (...a) => writeAllSync(2, a.join(' ') + '\n');
 
@@ -70,7 +76,7 @@ export function checkFlags() {
   }
 }
 
-export function die(msg) { console.error('Error: ' + msg); done(1); }
+export function die(msg) { held = null; console.error('Error: ' + msg); done(1); }
 
 // Known flags for the current command — populated by getFlag/getFlags when they match,
 // plus globally-declared flags that any command may use. Truly unknown flags (typos like

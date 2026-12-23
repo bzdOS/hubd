@@ -47,7 +47,7 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
 /** Ids of the tasks an agent has started: a live claim on task:<id>. */
 export function claimedTaskIds() {
   const out = new Set();
-  try { for (const c of activeClaims(loadClaims().claims)) if (String(c.area || '').startsWith('task:')) out.add(String(c.area).slice(5)); } catch {}
+  for (const c of activeClaims(loadClaims().claims)) if (String(c.area || '').startsWith('task:')) out.add(String(c.area).slice(5));
   return out;
 }
 /* Work nobody holds. Two signals, both read from the task graph alone:

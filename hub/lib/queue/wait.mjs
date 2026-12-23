@@ -6,7 +6,7 @@ import path from 'node:path';
 import { startToken } from '../session.mjs';
 import { parseTs } from '../base/env.mjs';
 import { recordEnvObservation, clearEnvObservation } from '../core/env-checks.mjs';
-import { shareMode } from '../base/fs.mjs';
+import { readDir, readText, shareMode } from '../base/fs.mjs';
 import { loadTasks } from '../core/tasks-store.mjs';
 import { loadClaims, activeClaims, taskClaimArea } from '../core/claims-store.mjs';
 import { eligibleOpen, byUrgency } from '../core/views-next.mjs';
@@ -111,14 +111,14 @@ export function redeliverable(role, { root, node = nodeName(), gone = holderGone
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues');
   const fileRe = roleFileRe(role);
-  let files = []; try { files = fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+  const files = readDir(qdir).filter(f => fileRe.test(f));
   const open = new Map(loadTasks().tasks.map(t => [String(t.id), t.status]));
   const out = [];
   for (const f of files) {
     const due = [...blockStates(readAcks(acksPath(path.join(qdir, f))))].filter(([, e]) => !e.acked && !heldNow(e) &&
       (e.until || (e.n < REDELIVER_MAX && e.last && e.last.holder && e.last.node === node && gone(e.last.holder))));
     if (!due.length) continue;
-    let text = ''; try { text = fs.readFileSync(path.join(qdir, f), 'utf8'); } catch { continue; }
+    const text = readText(path.join(qdir, f)) ?? '';
     const blocks = blocksIn(text);
     for (const [id, e] of due) {
       const b = blocks.find(x => x.id === id);
@@ -184,7 +184,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
   // would silently drop whatever landed while it was down.
   if (fromNow) {
     fs.mkdirSync(stateDir, { recursive: true });
-    for (const f of (() => { try { return fs.readdirSync(qdir).filter(x => fileRe.test(x)); } catch { return []; } })()) {
+    for (const f of readDir(qdir).filter(x => fileRe.test(x))) {
       const off = path.join(stateDir, `${f}.offset`);
       if (!fs.existsSync(off)) {
         let size = 0; try { size = fs.statSync(path.join(qdir, f)).size; } catch {}
@@ -195,7 +195,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
   const waiterFile = path.join(stateDir, `${role}.waiter`);
 
   const sourceFiles = () => {
-    try { return fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+    return readDir(qdir).filter(f => fileRe.test(f));
   };
 
   function writeWaiter() {
@@ -207,15 +207,17 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
   // clean exit, so every killed session (a fleet respawn, a client restart) left one behind. Six sat
   // on two nodes on 2026-09-14, and each new waiter reported a conflict that did not exist. Clear it
   // here — the only place that already knows whether the pid is alive.
+  const left = readText(waiterFile);
   try {
-    const w = JSON.parse(fs.readFileSync(waiterFile, 'utf8'));
+    const w = JSON.parse(left);
     if (w.pid !== process.pid && !pidAlive(w.pid)) { try { fs.unlinkSync(waiterFile); } catch {} }
   } catch { /* no marker or unreadable — fine */ }
 
   // Single-consumer guard: warn if a fresh, live competing waiter exists.
   let competitor = null;
+  const other = readText(waiterFile);
   try {
-    const w = JSON.parse(fs.readFileSync(waiterFile, 'utf8'));
+    const w = JSON.parse(other);
     if (w.pid !== process.pid && (Date.now() - new Date(w.since).getTime()) < 10000 && pidAlive(w.pid)) competitor = w;
   } catch { /* no marker or unreadable — fine */ }
   // A subscriber id that outlives the process (HUBD_AGENT, HUBD_SESSION, --as) can be held by two
@@ -330,7 +332,7 @@ export async function queueWaitAll({ timeout = 540, root, subscriber } = {}) {
   const waiterFile = path.join(stateDir, 'waiter');
 
   const sourceFiles = () => {
-    try { return fs.readdirSync(qdir).filter(f => fileRe.test(f)); } catch { return []; }
+    return readDir(qdir).filter(f => fileRe.test(f));
   };
 
   function parseFile(f) {
@@ -343,8 +345,9 @@ export async function queueWaitAll({ timeout = 540, root, subscriber } = {}) {
     shareMode(waiterFile);
   }
 
+  const last = readText(waiterFile);
   try {
-    const w = JSON.parse(fs.readFileSync(waiterFile, 'utf8'));
+    const w = JSON.parse(last);
     if (w.pid !== process.pid && !pidAlive(w.pid)) { try { fs.unlinkSync(waiterFile); } catch {} }
     else if (w.pid !== process.pid && (Date.now() - new Date(w.since).getTime()) < 10000 && pidAlive(w.pid)) {
       process.stderr.write(`warning: another all-queues waiter (pid ${w.pid}) is active\n`);

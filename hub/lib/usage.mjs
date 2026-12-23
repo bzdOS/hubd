@@ -6,7 +6,7 @@ import { HUB, JOURNAL_NODE, now, parseTs } from './base/env.mjs';
 import { journalSince } from './core/journal-read.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { requireAuthor } from './base/guard.mjs';
-import { shareMode } from './base/fs.mjs';
+import { readDir, readText, shareMode } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
 
 /* ── Usage: how long, how many tokens, how much ──
@@ -27,8 +27,7 @@ import { appendWhole } from './base/fs.mjs';
  * "what did the fleet cost" is a fleet-wide question. */
 export function usageFile() { return path.join(HUB, `usage.${JOURNAL_NODE}.jsonl`); }
 export function usageFiles() {
-  try { return fs.readdirSync(HUB).filter(f => /^usage\..+\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f)); }
-  catch { return []; }
+  return readDir(HUB).filter(f => /^usage\..+\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f));
 }
 
 // An ABSENT value must stay absent: Number(null) is 0, and a 0 that means "not reported" is the
@@ -64,27 +63,25 @@ export function runUsage(a = {}) {
 
   const supplied = { calls: 0, seconds: 0, tokensIn: 0, tokensOut: 0, costUsd: 0, byProject: {}, byAgent: {}, models: {} };
   for (const f of usageFiles()) {
-    try {
-      for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
-        if (!l.trim()) continue;
-        let e; try { e = JSON.parse(l); } catch { continue; }
-        if (!e.ts || parseTs(e.ts).getTime() < cutoff) continue;
-        if (proj && e.project !== proj) continue;
-        if (a.agent && e.agent !== a.agent) continue;
-        supplied.calls++;
-        for (const k of ['seconds', 'tokensIn', 'tokensOut', 'costUsd']) supplied[k] += Number(e[k]) || 0;
-        const pk = e.project || 'unassigned', ak = e.agent || 'unknown';
-        supplied.byProject[pk] = supplied.byProject[pk] || { seconds: 0, tokens: 0, costUsd: 0 };
-        supplied.byProject[pk].seconds += Number(e.seconds) || 0;
-        supplied.byProject[pk].tokens += (Number(e.tokensIn) || 0) + (Number(e.tokensOut) || 0);
-        supplied.byProject[pk].costUsd += Number(e.costUsd) || 0;
-        supplied.byAgent[ak] = supplied.byAgent[ak] || { seconds: 0, tokens: 0, costUsd: 0 };
-        supplied.byAgent[ak].seconds += Number(e.seconds) || 0;
-        supplied.byAgent[ak].tokens += (Number(e.tokensIn) || 0) + (Number(e.tokensOut) || 0);
-        supplied.byAgent[ak].costUsd += Number(e.costUsd) || 0;
-        if (e.model) supplied.models[e.model] = (supplied.models[e.model] || 0) + 1;
-      }
-    } catch {}
+    for (const l of (readText(f) ?? '').split('\n')) {
+      if (!l.trim()) continue;
+      let e; try { e = JSON.parse(l); } catch { continue; }
+      if (!e.ts || parseTs(e.ts).getTime() < cutoff) continue;
+      if (proj && e.project !== proj) continue;
+      if (a.agent && e.agent !== a.agent) continue;
+      supplied.calls++;
+      for (const k of ['seconds', 'tokensIn', 'tokensOut', 'costUsd']) supplied[k] += Number(e[k]) || 0;
+      const pk = e.project || 'unassigned', ak = e.agent || 'unknown';
+      supplied.byProject[pk] = supplied.byProject[pk] || { seconds: 0, tokens: 0, costUsd: 0 };
+      supplied.byProject[pk].seconds += Number(e.seconds) || 0;
+      supplied.byProject[pk].tokens += (Number(e.tokensIn) || 0) + (Number(e.tokensOut) || 0);
+      supplied.byProject[pk].costUsd += Number(e.costUsd) || 0;
+      supplied.byAgent[ak] = supplied.byAgent[ak] || { seconds: 0, tokens: 0, costUsd: 0 };
+      supplied.byAgent[ak].seconds += Number(e.seconds) || 0;
+      supplied.byAgent[ak].tokens += (Number(e.tokensIn) || 0) + (Number(e.tokensOut) || 0);
+      supplied.byAgent[ak].costUsd += Number(e.costUsd) || 0;
+      if (e.model) supplied.models[e.model] = (supplied.models[e.model] || 0) + 1;
+    }
   }
   supplied.costUsd = Math.round(supplied.costUsd * 100) / 100;
 

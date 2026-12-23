@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, PRESENCE, READ_ONLY, VERSION, now, parseTs, slugify } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { atomicWrite, readObject, readDir } from '../base/fs.mjs';
+import { atomicWrite, readDir, readObject, readText } from '../base/fs.mjs';
 import { sh } from '../base/git.mjs';
 import { roleOffState, roleRegistry } from './rules-read.mjs';
 import { resolveContext, underRoot } from './claims-store.mjs';
@@ -102,12 +102,13 @@ export function refreshPresenceSnapshot() {
 export function presenceSnapshots() {
   const out = [];
   let files = [];
-  try { files = fs.readdirSync(HUB).filter(f => /^presence\..+\.json$/.test(f)); } catch { return out; }
+  files = readDir(HUB).filter(f => /^presence\..+\.json$/.test(f));
   for (const f of files) {
     const node = f.slice('presence.'.length, -'.json'.length);
     if (node === JOURNAL_NODE) continue;
+    const text = readText(path.join(HUB, f));
     try {
-      const o = JSON.parse(fs.readFileSync(path.join(HUB, f), 'utf8')) || {};
+      const o = JSON.parse(text) || {};
       out.push({ node, written: o.written || null, v: o.v || null, agents: Array.isArray(o.agents) ? o.agents : [] });
     } catch { out.push({ node, written: null, v: null, agents: [], unreadable: true }); }
   }
@@ -166,7 +167,7 @@ export function liveMeshNodes({ root = HUB, days = 30 } = {}) {
   const since = Date.now() - days * 86400000;
   for (const sn of presenceSnapshots()) { const ms = sn.written ? parseTs(sn.written).getTime() : NaN; if (ms >= since) live.add(nodeKey(sn.node)); }
   for (const n of sh(`git log --since="${Math.max(1, Math.floor(days))} days ago" --format=%cn`, repo).split('\n')) if (n.trim()) live.add(nodeKey(n.trim()));
-  const ls = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  const ls = (d) => readDir(d);
   const recent = (f, re) => (newestStampMs(f, re) ?? -Infinity) >= since;
   for (const f of ls(HUB)) {
     const node = /^journal\..+\.jsonl$/.test(f) ? journalNodeOf(f) : /^tasks\..+\.events\.jsonl$/.test(f) ? taskEventNodeOf(f) : '';
