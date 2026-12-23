@@ -61,6 +61,26 @@ ok "$(is test -f "$M/fir/.git/refs/heads/held.lock")" "leftovers: a lock younger
 run fir HUBD_SYNC_LOCK_AGE=0
 ok "$(is test ! -e "$M/fir/.git/refs/heads/held.lock")" "leftovers: an old lock nobody holds is moved aside"
 
+# the same in the mirror every node goes through: a push cut off there
+note() { printf '{"ts":"2026-09-01 12:00","kind":"note","text":"%s"}\n' "$1" >> "$M/fir/journal.fir.jsonl"; }
+sent() { git -C "$M/mirror" show main:journal.fir.jsonl 2>/dev/null | grep -q "\"$1\""; }
+: > "$M/mirror/refs/heads/main.lock"; touch -t 202001010000 "$M/mirror/refs/heads/main.lock"
+note one; run fir; rc=$?
+ok "$(is test $rc -eq 0)" "mirror: an abandoned lock in it does not stop a push (got $rc)"
+ok "$(is sent one)" "mirror: the commit is in the branch"
+ok "$(is test -f "$(echo "$M"/mirror/hubd-quarantine/*)/refs/heads/main.lock")" "mirror: the lock is kept in its quarantine"
+
+# a receive-pack at work in the mirror keeps the lock
+: > "$M/mirror/refs/heads/main.lock"
+mkfifo "$TMP/fifo2"; git receive-pack "$M/mirror" < "$TMP/fifo2" >/dev/null 2>&1 & HOLD=$!
+exec 8>"$TMP/fifo2"; sleep 1
+note two; run fir HUBD_SYNC_LOCK_AGE=0 HUBD_SYNC_PUSH_TRIES=1
+ok "$(is test -f "$M/mirror/refs/heads/main.lock")" "mirror: a lock is left alone while receive-pack works there"
+exec 8>&-; wait "$HOLD"; HOLD=""
+run fir HUBD_SYNC_LOCK_AGE=0; rc=$?
+ok "$(is test ! -e "$M/mirror/refs/heads/main.lock")" "mirror: and moved aside once nothing works there"
+ok "$(is sent two)" "mirror: then the push goes through (exit $rc)"
+
 # ── node state on refs/state ──────────────────────────────────────────────────
 mkmesh s; M="$TMP/s"
 for n in fir pine maple; do snap $n t1; run $n; done

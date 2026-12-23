@@ -102,6 +102,8 @@
 #     a younger one is taken only when it is older than HUBD_SYNC_LOCK_AGE seconds (600) AND no git
 #     process works in this hub. An ORIG_HEAD that names nothing goes with them. All of it moves to
 #     .git/hubd-quarantine/<time>/, nothing is deleted.
+#     The same is done in the mirror when origin is a bare repository in a local folder this run can
+#     write (into hubd-quarantine/ there): a lock left in it stops every node.
 #   * NODE STATE OUT OF THE BRANCH, WHEN THE HUB SAYS SO (exit 10 when it cannot be sent). Files a
 #     node rewrites about itself (a snapshot, a beat) made most of the commits and merges of a busy
 #     hub, and nobody wants their history. A hub may carry a file `state-refs` naming the families
@@ -320,9 +322,9 @@ boot_time() {
   echo "${b:-0}"
 }
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo "$NOW_S"; }
-# git_busy -> a git process may be working in this hub. Where its folder cannot be read, it counts.
+# git_busy <dir> -> a git process may be working in it. Where its folder cannot be read, it counts.
 git_busy() {
-  top="$(pwd -P)"
+  top="$(cd "$1" && pwd -P)" || return 0
   pids="$(pgrep '^git' 2>/dev/null)" || pids="$(ps -A -o pid= -o comm= 2>/dev/null | awk '$2 ~ /(^|\/)git/ {print $1}')"
   for p in $pids; do
     cwd="$(readlink "/proc/$p/cwd" 2>/dev/null)"
@@ -332,23 +334,34 @@ git_busy() {
   done
   return 1
 }
+# clear_leftovers <folder a git works in> <its git dir, from there> -> the hub, or a mirror
 clear_leftovers() {
-  boot="$(boot_time)"; q=".git/hubd-quarantine/$(date -u +%Y%m%d-%H%M%S)"; moved=""
-  for f in $(find .git -type f -name '*.lock' ! -path '.git/hubd-*' 2>/dev/null) .git/ORIG_HEAD; do
-    [ -f "$f" ] || continue
-    if [ "$f" = .git/ORIG_HEAD ]; then
-      git rev-parse -q --verify 'ORIG_HEAD^{object}' >/dev/null 2>&1 && continue
-      [ "$(mtime "$f")" -lt "$boot" ] || ! git_busy || continue
-    elif [ "$(mtime "$f")" -ge "$boot" ]; then
-      [ $(( NOW_S - $(mtime "$f") )) -ge "${HUBD_SYNC_LOCK_AGE:-600}" ] && ! git_busy || continue
-    fi
-    mkdir -p "$q/${f%/*}" && mv "$f" "$q/$f" && moved="$moved $f"
-  done
+  q="$2/hubd-quarantine/$(date -u +%Y%m%d-%H%M%S)"
+  moved="$(cd "$1" 2>/dev/null || exit 0
+    boot="$(boot_time)"
+    for f in $(find "$2" -type f -name '*.lock' ! -path "$2/hubd-*" 2>/dev/null) "$2/ORIG_HEAD"; do
+      [ -f "$f" ] || continue
+      if [ "$f" = "$2/ORIG_HEAD" ]; then
+        git rev-parse -q --verify 'ORIG_HEAD^{object}' >/dev/null 2>&1 && continue
+        [ "$(mtime "$f")" -lt "$boot" ] || ! git_busy . || continue
+      elif [ "$(mtime "$f")" -ge "$boot" ]; then
+        [ $(( NOW_S - $(mtime "$f") )) -ge "${HUBD_SYNC_LOCK_AGE:-600}" ] && ! git_busy . || continue
+      fi
+      mkdir -p "$q/${f%/*}" && mv "$f" "$q/$f" && printf ' %s' "${f#./}"
+    done)"
   [ -n "$moved" ] || return 0
-  echo "mesh-sync: moved aside what a killed git left:$moved -> $DIR/$q" >&2
-  journal_alarm note "mesh-sync: on $NODE, moved aside what a killed git left:$moved (kept in $q)"
+  w="$(cd "$1" && pwd)"
+  echo "mesh-sync: moved aside what a killed git left in $w:$moved -> $w/${q#./}" >&2
+  journal_alarm note "mesh-sync: on $NODE, moved aside what a killed git left in $w:$moved (kept in $w/${q#./})"
 }
-clear_leftovers
+clear_leftovers . .git
+# A mirror in a folder on this machine that this run can write is every node's way through: a push
+# cut off there stops them all, and no other node can reach the file. A bare one only: a folder with
+# a working tree is somebody's hub, whose own sync looks after it.
+MIRROR="$(git remote get-url --push origin 2>/dev/null)"; MIRROR="${MIRROR#file://}"
+if [ -n "$MIRROR" ] && [ -f "$MIRROR/HEAD" ] && [ -d "$MIRROR/objects" ] && [ -w "$MIRROR" ]; then
+  clear_leftovers "$MIRROR" .
+fi
 
 # THE COLD REPOSITORY, FIRST. Its own run of this script, with its own lock and every guard below;
 # what it brings is what the deletion guard of the main hub reads.

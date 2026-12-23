@@ -12,6 +12,7 @@ a version here never migrates or deletes data.
   published its ref: an older `mesh-sync.sh` would lose the others' files.
 - **A sync no longer stays broken on what a killed git left.** Abandoned `*.lock` files and an empty
   or unreadable `ORIG_HEAD` are moved to `.git/hubd-quarantine/`; a lock a running git may hold stays.
+  The same holds for locks in a bare mirror in a local folder, where one stops every node.
 - **A queue block acked before it was handed out is closed.** `queue ack` answered "acked", the
   block stayed pending and the next `wait` handed it out. What lies past a reader's cursor now
   counts and is handed out only if it is not acked, wherever the ack was made: `wait`, `list`,
