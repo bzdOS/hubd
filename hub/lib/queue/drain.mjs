@@ -6,7 +6,7 @@ import path from 'node:path';
 import { withLock, HubReadError, readText } from '../base/fs.mjs';
 import { acksPath, nodeName, readCursor, readTail, writeCursor } from './files.mjs';
 import { BLOCK_HEAD, blockEndAt, lastHeaderIn, recordRead } from './marks.mjs';
-import { BLOCK_ID_RE, blockStates, blocksIn, headerBefore, idOf, notAfter, offsetAfterShrink, readAcks, withoutHeld, writeAck } from './blocks.mjs';
+import { BLOCK_ID_RE, ackedBlocks, blockStates, blocksIn, headerBefore, idOf, notAfter, offsetAfterShrink, readAcks, withoutHeld, writeAck } from './blocks.mjs';
 
 /* A cursor this consumer cannot WRITE is the one failure that used to look exactly like an empty
  * queue. Measured 2026-09-14 across four live roles: 12 KB, 27 KB, 43 KB of orders sat undelivered
@@ -144,10 +144,12 @@ export function drainFile(qdir, stateDir, f, reader = null) {
       const last = lastHeaderIn(chunk) || mark;
       // Read before the cursor moves: a block passed over an unreadable ack log would be lost.
       const held = reader ? blockStates(readAcks(acksPath(full))) : null;
+      const closed = reader ? ackedBlocks(path.dirname(qdir), reader.role) : null;
       writeCursor(offFile, to, last);
       if (reader) {
         if (last) read = { off: to, mark: last };
-        chunk = withoutHeld(chunk, held);   // the cursor passes it; redeliver hands it out in time
+        // the cursor passes both: a held block is handed out by redeliver in time, an acked one never
+        chunk = withoutHeld(chunk, held, id => closed(f, id));
         // One "delivered" per block: handing a block out again — a cursor reset, a second
         // subscriber of a broadcast — does not deliver it again.
         try {

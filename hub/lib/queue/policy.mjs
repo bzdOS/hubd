@@ -11,7 +11,7 @@ import { journalAppend } from '../core/journal-write.mjs';
 import { journalTail } from '../core/journal-read.mjs';
 import { acksPath, listShards, readCursor, readTail, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
-import { BLOCK_RE, idOf, readAcks } from './blocks.mjs';
+import { BLOCK_RE, idOf, readAcks, ackedBlocks } from './blocks.mjs';
 import { readDir, readObject } from '../base/fs.mjs';
 
 /**
@@ -113,9 +113,9 @@ export function forOwner(role, body, { from, cls, task }) {
 
 /* What waits unread in `role`'s queue, as { msgs, bytes }: the blocks past the furthest read
  * position — this node's cursor and every node's read mark; for a broadcast role, the reader
- * furthest ahead in each file — and past the last block the ack log says was handed out. A reader
+ * furthest ahead in each file — and past the last block the ack log says was handed out, less the acked ones. A reader
  * on a hubd from before read marks leaves no mark, but its acks travel with the mesh, and a reader
- * hands a file out in order: a block it acknowledged was reached past every block above it,
+ * hands a file out in order: a block it was handed was reached past every block above it,
  * including those written before blocks had ids, which no ack can name. Every doubt is counted as
  * read: the cap refuses on this number, and a refusal must not be wrong. */
 export function unreadLoad(role, { root } = {}) {
@@ -132,6 +132,7 @@ export function unreadLoad(role, { root } = {}) {
     for (const m of marks) for (const s of Object.keys(m.subs)) subs.add(s);
   }
   const cursor = (p) => (fs.existsSync(p) ? readCursor(p).off : null);
+  const closed = ackedBlocks(r, role);
   let msgs = 0, bytes = 0;
   const where = [];
   for (const f of files) {
@@ -141,13 +142,14 @@ export function unreadLoad(role, { root } = {}) {
     for (const s of subs) off = Math.max(off, readPosition(full, size, cursor(path.join(stateDir, s, `${f}.offset`)), marksFor(marks, f, s)).off);
     if (off >= size) continue;
     let tail; try { tail = readTail(full, off, size); } catch { continue; }
-    const handed = new Set(readAcks(acksPath(full)).filter(a => a.status !== 'deferred').map(a => idOf(a.id)));
+    const handed = new Set(readAcks(acksPath(full)).filter(a => a.status === 'delivered').map(a => idOf(a.id)));
     const heads = [...tail.matchAll(BLOCK_RE)];
     let last = -1;
     heads.forEach((m, i) => { if (m[3] && handed.has(idOf(m[3]))) last = i; });
-    const w = { file: f, msgs: 0, bytes: 0, since: heads[last + 1]?.[1] ?? null };
+    const w = { file: f, msgs: 0, bytes: 0, since: null };
     heads.forEach((m, i) => {
-      if (i <= last) return;
+      if (i <= last || (m[3] && closed(f, idOf(m[3])))) return;
+      w.since ??= m[1];
       const b = Buffer.byteLength(tail.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : tail.length), 'utf8');
       msgs++; bytes += b; w.msgs++; w.bytes += b;
     });

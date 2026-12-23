@@ -1,4 +1,5 @@
 /* absorb.mjs — `hub absorb`: fold a hub base written in isolation into this one, as a new node. */
+import { ackedAt, ackedBlocks } from './queue/blocks.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PROJ, RESOURCES, HUB, escRe, now, VERSION } from './base/env.mjs';
@@ -145,7 +146,8 @@ export function runAbsorb(a = {}) {
     const text = readText(file) ?? '';
     const blocks = (text.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || []).length;
     const unreadText = Buffer.from(text, 'utf8').subarray(Math.min(offset, size)).toString('utf8');   // cursors are BYTE offsets
-    const unreadBlocks = (unreadText.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || []).length;
+    const unreadBlocks = (unreadText.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || []).length
+      - ackedAt(unreadText, f, ackedBlocks(from, f.split('.')[0])).size;   // acked: waits for nobody
     queues.push({ file: f, bytes: size, delivered: Math.min(offset, size), blocks, unreadBytes: Math.max(0, size - offset), unreadBlocks, cursor: offset > 0, text });
   }
 

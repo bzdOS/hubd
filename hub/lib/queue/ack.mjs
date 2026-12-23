@@ -6,7 +6,7 @@ import path from 'node:path';
 import { escRe, parseTs } from '../base/env.mjs';
 import { acksPath, readCursor, readTail, resolveQueueRoot, roleFileRe } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
-import { BLOCK_ID_RE, ID_FULL, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
+import { BLOCK_ID_RE, ID_FULL, ackedAt, ackedBlocks, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
 import { readDir, readText } from '../base/fs.mjs';
 
 /**
@@ -28,6 +28,7 @@ export function peekQueueDepth(role, { root } = {}) {
   let files;
   files = readDir(qdir).filter(f => fileRe.test(f));
   const marks = readMarks(qdir, role);
+  const closed = ackedBlocks(r, role);
 
   let pending = 0, oldest = null;
   for (const f of files) {
@@ -41,10 +42,11 @@ export function peekQueueDepth(role, { root } = {}) {
     // Match the FULL block header (incl. "· from") that queueSend writes — a bare
     // timestamp pattern also matched such a line quoted inside a message body and
     // inflated the count.
-    const heads = tail.match(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm) || [];
+    const done = ackedAt(tail, f, closed);
+    const heads = [...tail.matchAll(/^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from /gm)].filter(m => !done.has(m.index));
     pending += heads.length;
     for (const h of heads) {
-      const ts = h.slice(3, 19);
+      const ts = h[0].slice(3, 19);
       if (!oldest || ts < oldest) oldest = ts;
     }
   }
@@ -74,7 +76,9 @@ function findBlock(role, id, root) {
 }
 
 /** Confirm that a delivered block was processed by the consumer.
- *  Writes "acked" to the blocks ack file, or "delivered" if not yet recorded.
+ *  Writes "acked" to the blocks ack file. A block no reader was handed is closed all the same: it
+ *  stops counting as waiting and is not handed out (see ackedBlocks). No "delivered" line is made up
+ *  for it, which would say a reader got past every block above it (unreadLoad).
  *  Idempotent: acking an already-acked block is a no-op.
  *
  *  `id` is the header's: `pine-12`, or a bare number for a block from before 0.9.54. A bare number
@@ -90,7 +94,6 @@ export function queueAck(role, id, { root } = {}) {
     const af = acksPath(path.join(qdir, f));
     const acks = readAcks(af);
     if (acks.some(a => idOf(a.id) === blockId && a.status === 'acked')) continue;
-    if (!acks.some(a => idOf(a.id) === blockId)) writeAck(af, blockId, 'delivered');
     writeAck(af, blockId, 'acked');
     return { ok: true, id: blockId, status: 'acked' };
   }

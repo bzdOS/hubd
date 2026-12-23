@@ -13,7 +13,7 @@ import { eligibleOpen, byUrgency } from '../core/views-next.mjs';
 import { taskTitle } from '../core/views-read.mjs';
 import { acksPath, assertRole, assertSubscriber, nodeName, pidAlive, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberRoles } from './files.mjs';
 import { publishPositions } from './marks.mjs';
-import { blockStates, blocksIn, heldNow, readAcks, writeAck } from './blocks.mjs';
+import { ackedBlocks, blockStates, blocksIn, heldNow, readAcks, writeAck } from './blocks.mjs';
 import { QueueStalled, cursorStalls, drainFile, markNotWritten } from './drain.mjs';
 import { parseTaskRefs } from './policy.mjs';
 import { recentBlocks } from './views.mjs';
@@ -114,8 +114,9 @@ export function redeliverable(role, { root, node = nodeName(), gone = holderGone
   const files = readDir(qdir).filter(f => fileRe.test(f));
   const open = new Map(loadTasks().tasks.map(t => [String(t.id), t.status]));
   const out = [];
+  const closed = ackedBlocks(r, role);
   for (const f of files) {
-    const due = [...blockStates(readAcks(acksPath(path.join(qdir, f))))].filter(([, e]) => !e.acked && !heldNow(e) &&
+    const due = [...blockStates(readAcks(acksPath(path.join(qdir, f))))].filter(([id, e]) => !e.acked && !closed(f, id) && !heldNow(e) &&
       (e.until || (e.n < REDELIVER_MAX && e.last && e.last.holder && e.last.node === node && gone(e.last.holder))));
     if (!due.length) continue;
     const text = readText(path.join(qdir, f)) ?? '';

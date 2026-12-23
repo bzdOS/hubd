@@ -5,6 +5,12 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A queue block acked before it was handed out is closed.** `queue ack` answered "acked", the
+  block stayed pending and the next `wait` handed it out. What lies past a reader's cursor now
+  counts and is handed out only if it is not acked, wherever the ack was made: `wait`, `list`,
+  `status`, the brief and audit counts, the sender's unread limit, `doctor` and the owner's items.
+  A broadcast role is the exception: one reader's ack says nothing about another, so each still
+  reads the block.
 - **A file that cannot be read is no longer written over as an empty one.** A broken `claims.json`
   read as no claims, and the next claim erased every other one. The same held for the project alias
   map, a reader's marks and cursor, and the files a block number is counted from. Only a file that is

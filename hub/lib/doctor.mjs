@@ -29,7 +29,8 @@ import { configuredAgents } from './setup.mjs';
 import { cardSectionIssues } from './cards.mjs';
 import { CARD_ATTRS, CARD_DRIVER, driverStatus } from './cardmerge.mjs';
 import { STATE_ATTRS, STATE_DRIVER } from './statemerge.mjs';
-import { resolveQueueRoot, resolveQueueRootInfo, subscriberRoles, listShards, readCursor, pidAlive } from './queue/files.mjs';
+import { resolveQueueRoot, resolveQueueRootInfo, subscriberRoles, listShards, readCursor, readTail, pidAlive } from './queue/files.mjs';
+import { ackedBlocks, blocksIn } from './queue/blocks.mjs';
 import { subscriberNamespaces } from './queue/gc.mjs';
 import { queueInventory, strandedQueues, outOfBandTrims } from './queue/inspect.mjs';
 import { queuesNearFull, queueLimits } from './queue/policy.mjs';
@@ -443,7 +444,13 @@ export function runDoctor() {
         const sz = (() => { try { return fs.statSync(path.join(qdir, qf)).size; } catch { return 0; } })();
         let off = 0;
         try { ({ off } = readCursor(path.join(qstateDir, qf + '.offset'))); } catch (e) { warnings++; console.log('WARNING ' + e.message); }
-        const pending = Math.max(0, sz - off);
+        // an acked block past the cursor waits for nobody: its bytes are not pending
+        let done = 0;
+        if (sz > off) {
+          const tail = readTail(path.join(qdir, qf), off, sz), blocks = blocksIn(tail), closed = ackedBlocks(teamRoot, role);
+          blocks.forEach((b, i) => { if (closed(qf, b.id)) done += Buffer.byteLength(tail.slice(b.at, blocks[i + 1]?.at ?? tail.length), 'utf8'); });
+        }
+        const pending = Math.max(0, sz - off - done);
         const beyondSize = off > sz;   // counted once, by the out-of-band trims below
         let line = '  ' + qf + ':  size ' + sz + 'B, offset ' + off + ', pending ' + pending + 'B';
         if (fanoutRoles.has(role)) line += '  (broadcast role — subscribers keep their own cursors under .qstate/<subscriber>/)';

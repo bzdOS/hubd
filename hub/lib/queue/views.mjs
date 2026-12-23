@@ -10,7 +10,8 @@ import { runBrief } from '../core/views-session.mjs';
 import { ownerWaiting } from '../core/views-next.mjs';
 import { sinceToMs, journalEntries, cardLogEntries, reflectLocalEntries } from '../core/journal-read.mjs';
 import { SHARD_RE, listShards, readCursor, readTail, resolveQueueRoot } from './files.mjs';
-import { ID_FULL, blocksIn, idOf } from './blocks.mjs';
+import { ID_FULL, ackedAt, ackedBlocks, blocksIn, idOf } from './blocks.mjs';
+import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { queueSendChecked } from './send.mjs';
 import { queueSummaryForBrief, transportHealth } from './inspect.mjs';
 import { readDir, readText } from '../base/fs.mjs';
@@ -70,17 +71,20 @@ export function ownerQueueItems({ root, roles, limit = 20, subjectChars = 100 } 
   const out = [];
   for (const { file: f, role } of listShards(qdir)) {
     if (!want.has(role)) continue;
-    const { off } = readCursor(path.join(stateDir, `${f}.offset`));
+    const full = path.join(qdir, f), offFile = path.join(stateDir, `${f}.offset`);
     let text;
     try {
-      const size = fs.statSync(path.join(qdir, f)).size;
+      const size = fs.statSync(full).size;
+      const { off } = readPosition(full, size, fs.existsSync(offFile) ? readCursor(offFile).off : null, marksFor(readMarks(qdir, role), f));
       if (size <= off) continue;
-      text = readTail(path.join(qdir, f), off, size);
+      text = readTail(full, off, size);
     } catch { continue; }
+    const done = ackedAt(text, f, ackedBlocks(r, role));
 
     // The full header, block id included: without the id every block written since ids exist
     // matched nothing here, and the owner's list went empty while the count said there was work.
     for (const h of blocksIn(text)) {
+      if (done.has(h.at)) continue;
       const subject = h.body.split('\n').map(l => l.trim()).find(Boolean) || '';
       const ms = parseTs(h.ts).getTime();
       out.push({

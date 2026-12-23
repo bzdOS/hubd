@@ -2,10 +2,11 @@
  * blocks.mjs — the blocks of a queue file, their ids, acks and times.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { now } from '../base/env.mjs';
-import { shareMode, readText } from '../base/fs.mjs';
+import { shareMode, readDir, readText } from '../base/fs.mjs';
 import { appendWhole } from '../base/fs.mjs';
-import { readTail, subscriberRoles } from './files.mjs';
+import { acksPath, readTail, roleFileRe, subscriberRoles } from './files.mjs';
 import { blockEndAt, lastHeaderIn } from './marks.mjs';
 
 /* A block's id, the `· id` of its header. Since 0.9.54 it is `<node>-<N>`, the node that wrote it
@@ -91,12 +92,35 @@ export const heldNow = (e, nowMs = Date.now()) => !!e && !e.acked && !!e.until &
 export function refuseHeldBroadcast(role, root) {
   if (subscriberRoles(root).includes(role)) throw Object.assign(new Error(`${role} is a broadcast role: its messages cannot be put off to a time`), { code: 'bad-time' });
 }
-/** The blocks of `text` that are put off to a later time, cut out of it. */
-export function withoutHeld(text, states) {
+/* A block can be acked before any reader is handed it: a sender or a supervisor closes it by id, on
+ * this node or another, and the line comes with the mesh. A cursor knows nothing of that, so every
+ * view that counts or hands out what lies past a cursor asks here too: an acked block is neither
+ * waiting nor handed out. Not for a broadcast role, where one ack log serves all its readers and one
+ * reader's ack says nothing about another. A `<node>-<N>` id names one block of the role, whichever
+ * file the ack stands in; a bare number is its file's own.
+ *
+ * Returns closed(file, id). */
+export function ackedBlocks(root, role) {
+  if (subscriberRoles(root).includes(role)) return () => false;
+  const qdir = path.join(root, 'queues');
+  const re = roleFileRe(role);
+  const perFile = new Map(), named = new Set();
+  for (const f of readDir(qdir).filter(x => re.test(x))) {
+    const ids = new Set(readAcks(acksPath(path.join(qdir, f))).filter(a => a.status === 'acked').map(a => idOf(a.id)));
+    perFile.set(f, ids);
+    for (const id of ids) if (typeof id === 'string') named.add(id);
+  }
+  return (file, id) => id != null && (typeof id === 'number' ? !!perFile.get(file)?.has(id) : named.has(id));
+}
+/** Where in `text`, a part of queue file `file`, the acked blocks start. */
+export const ackedAt = (text, file, closed) => new Set(blocksIn(text).filter(b => closed(file, b.id)).map(b => b.at));
+
+/** The blocks of `text` that are put off to a later time, or `closed` already, cut out of it. */
+export function withoutHeld(text, states, closed = () => false) {
   const heads = [...text.matchAll(BLOCK_RE)];
   let out = heads.length ? text.slice(0, heads[0].index) : text;
   heads.forEach((m, i) => {
-    if (m[3] && heldNow(states.get(idOf(m[3])))) return;
+    if (m[3] && (heldNow(states.get(idOf(m[3]))) || closed(idOf(m[3])))) return;
     out += text.slice(m.index, i + 1 < heads.length ? heads[i + 1].index : text.length);
   });
   return out;

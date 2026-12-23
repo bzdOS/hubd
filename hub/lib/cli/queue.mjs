@@ -183,7 +183,7 @@ command('queue', () => {
       const tag = (r.isButton ? ' 🔘' : '') + (r.fanout ? ' (broadcast)' : '');
       console.log(`${r.role}${tag}: ${r.total} message(s) — ` + (r.fanout
         ? 'delivered PER READER; a broadcast role has no shared position'
-        : `${r.delivered} delivered, ${r.pending} pending`));
+        : `${r.delivered} delivered, ${r.pending} pending${r.ackedUnread ? `, ${r.ackedUnread} acked before delivery` : ''}`));
       // read is handled (task 387): what waits is `pending`; acks, where a runner sends them, are counted apart
       if (!r.fanout && r.delivered) console.log(`  read: ${r.delivered} (a block read counts as handled; one whose reader's session ended mid-turn goes to the next reader)${r.acked ? `; acked: ${r.acked}` : ''}`);
       // Read positions are mesh-wide: this node's cursor or any node's read mark, whichever is further.
@@ -192,7 +192,7 @@ command('queue', () => {
           (f.readBy && f.cursor !== null && f.cursor < f.readTo ? ` (this node's cursor: ${f.cursor}B)` : '');
       for (const f of r.files) {
         console.log(`    ${f.node || '(legacy, no node)'}: ${f.total} total` +
-          (r.fanout ? '' : `, ${f.delivered} delivered, ${f.pending} pending` + readAt(f)));
+          (r.fanout ? '' : `, ${f.delivered} delivered, ${f.pending} pending${f.ackedUnread ? `, ${f.ackedUnread} acked before delivery` : ''}` + readAt(f)));
       }
       // A broadcast role has no shared position, but a send to it is still refused on one count:
       // what lies past every reader. Said here, so the refusal and this view tell one story.
@@ -222,7 +222,7 @@ command('queue', () => {
     if (args.includes('--json')) { console.log(JSON.stringify({ roles, blocks })); done(0); }
     for (const b of blocks) {
       const where = `${b.role}${b.node ? '.' + b.node : ''}${b.files.length > 1 ? ` +${b.files.length - 1} copy` : ''}`;
-      const state = b.supersededBy ? `replaced by ${b.supersededBy}` : b.closed ? 'task closed' : b.pending === true ? 'pending' : b.pending === false ? 'read' : 'per reader';
+      const state = b.supersededBy ? `replaced by ${b.supersededBy}` : b.closed ? 'task closed' : b.acked ? 'acked' : b.pending === true ? 'pending' : b.pending === false ? 'read' : 'per reader';
       console.log(`## ${b.ts} · from ${b.from}${b.id != null ? ' · id ' + b.id : ''}${b.task ? ' · task #' + b.task : ''}   [${where}, ${state}]\n${b.text}\n`);
     }
     const pend = blocks.filter(b => b.pending === true && !b.supersededBy && !b.closed).length;

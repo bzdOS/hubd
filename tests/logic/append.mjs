@@ -64,7 +64,7 @@ const list = cli(['queue', 'list', 'coord'], { env });
 ok(list.code === 0 && list.out.includes('first order') && list.out.includes('second order'),
   `the blocks around a torn one are read (${list.out.trim()})`);
 const parsed = read(acks).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l).status; } catch { return 'torn'; } });
-ok(parsed.join() === 'torn,delivered,acked', `an ack written after a torn line is its own line (${parsed})`);
+ok(parsed.join() === 'torn,acked', `an ack written after a torn line is its own line (${parsed})`);
 
 // The queue cursor, rewritten under a size limit it does not fit (the sender's name makes its
 // watermark longer than one block): the old cursor must survive, or the queue is read all over.

@@ -10,7 +10,7 @@ import { parseTs } from '../base/env.mjs';
 import { loadTasks } from '../core/tasks-store.mjs';
 import { SHARD_RE, assertRole, assertSubscriber, listShards, readCursor, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
-import { blocksIn } from './blocks.mjs';
+import { ackedAt, ackedBlocks, blocksIn } from './blocks.mjs';
 import { cursorStalls } from './drain.mjs';
 import { ownerClassOf, ownerPolicy } from './policy.mjs';
 import { getUnacked, peekQueueDepth } from './ack.mjs';
@@ -207,7 +207,8 @@ export function queueInventory({ root, days = 30 } = {}) {
     // healthy — so it is measured where the numbers are read, not only where a wait would trip
     // over it (task maple-98).
     const stalled = cursorStalls(path.join(r, '.qstate'), [f]).map(s => s.code)[0] || null;
-    return { file: f, role, node, bytes, messages: heads.length, newest, ageDays, read, lastSeen, isOwner,
+    const acked = ackedAt(text, f, ackedBlocks(r, role)).size;
+    return { file: f, role, node, bytes, messages: heads.length, newest, ageDays, read, lastSeen, isOwner, ...(acked ? { acked } : {}),
       ...(stalled ? { stalled } : {}),
       ghost: !read && !lastSeen && !isOwner && ageDays >= days };
   });
@@ -269,6 +270,7 @@ export function outOfBandTrims({ root } = {}) {
  * than let a reader assume the stronger claim. */
 export function strandedQueues({ root, days = 30 } = {}) {
   return queueInventory({ root, days })
+    .map(x => ({ ...x, messages: x.messages - (x.acked || 0) }))   // an acked message waits for nobody
     .filter(x => x.messages > 0 && !x.read && !x.lastSeen && !x.isOwner && !x.ghost)
     .sort((a, b) => b.messages - a.messages || (a.file < b.file ? -1 : 1));
 }
@@ -301,6 +303,7 @@ export function queueLedger({ root, role } = {}) {
   const countHeads = (s) => (s.match(HEAD) || []).length;
   const localSubs = subscriberDirs(stateDir);
   const marksByRole = new Map();
+  const closedByRole = new Map();
 
   const byRole = new Map();
   for (const { file: f, role: rl, node } of shards) {
@@ -314,6 +317,9 @@ export function queueLedger({ root, role } = {}) {
     const pos = readPosition(full, buf.length, cursor, marksFor(marks, f), buf);
     const total = countHeads(buf.toString('utf8'));
     const delivered = countHeads(buf.subarray(0, pos.off).toString('utf8'));
+    if (!closedByRole.has(rl)) closedByRole.set(rl, ackedBlocks(r, rl));
+    // past the position and acked already: neither delivered nor pending
+    const acked = ackedAt(buf.subarray(pos.off).toString('utf8'), f, closedByRole.get(rl)).size;
     // Per-subscriber cursors (broadcast roles): each reader has its own position, so there is
     // no single "delivered" for the role — report the readers instead of averaging them into a
     // number that is true for nobody. A reader is one with a cursor here or a mark from anywhere.
@@ -331,8 +337,9 @@ export function queueLedger({ root, role } = {}) {
     }
     if (!byRole.has(rl)) byRole.set(rl, { role: rl, fanout: fanoutRoles.has(rl), isButton: owners.has(rl), total: 0, delivered: 0, pending: 0, files: [], readers: [] });
     const agg = byRole.get(rl);
-    agg.total += total; agg.delivered += delivered; agg.pending += total - delivered;
-    agg.files.push({ file: f, node, total, delivered, pending: total - delivered, bytes: buf.length,
+    agg.total += total; agg.delivered += delivered; agg.pending += total - delivered - acked;
+    if (acked) agg.ackedUnread = (agg.ackedUnread || 0) + acked;
+    agg.files.push({ file: f, node, total, delivered, pending: total - delivered - acked, bytes: buf.length, ...(acked ? { ackedUnread: acked } : {}),
       cursor, readTo: pos.seen ? pos.off : null, readBy: pos.by, readAt: pos.at });
     for (const rd of readers) {
       const found = agg.readers.find(x => x.subscriber === rd.subscriber);
@@ -389,7 +396,7 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
   const qdir = path.join(r, 'queues');
   const stateDir = as ? path.join(r, '.qstate', as) : path.join(r, '.qstate');
   const fanout = new Set(subscriberRoles(r));
-  const marksByRole = new Map();
+  const marksByRole = new Map(), closedByRole = new Map();
   const out = [], byText = new Map(), owner = ownerPolicy();
   for (const { file: f, role: rl, node } of listShards(qdir).sort((a, b) => (a.file < b.file ? -1 : 1))) {
     if (!want.has(rl)) continue;
@@ -405,15 +412,18 @@ export function queueList(roles, { root, sinceMs = 0, pendingOnly = false, as = 
       const pos = readPosition(full, buf.length, cursor, marksFor(marksByRole.get(rl), f, fanout.has(rl) ? as : null), buf);
       readChars = buf.subarray(0, pos.off).toString('utf8').length;
     }
+    if (!closedByRole.has(rl)) closedByRole.set(rl, ackedBlocks(r, rl));
     for (const b of blocksIn(text)) {
       if (sinceMs && !(parseTs(b.ts).getTime() >= sinceMs)) continue;
-      const pending = readChars == null ? null : b.at >= readChars;
+      const acked = readChars != null && b.at >= readChars && closedByRole.get(rl)(f, b.id);
+      const pending = readChars == null ? null : b.at >= readChars && !acked;
       const nl = text.indexOf('\n', b.at);
       const whole = `${rl}\n${text.slice(b.at, nl === -1 ? undefined : nl)}\n${b.body.trim()}`;
       const seen = byText.get(whole);
       // a copy still past its file's position is still handed out: the block is pending if any copy is
       if (seen) { seen.files.push(f); if (pending === true || seen.pending === null) seen.pending = pending; continue; }
       const x = { role: rl, node, files: [f], ts: b.ts, from: b.from, id: b.id, task: b.task, pending, text: b.body.trim() };
+      if (acked) x.acked = true;   // acked before any reader came to it
       const cls = owner.roles.includes(rl) ? ownerClassOf(b.body, owner.classes) : null;
       if (cls) x.ownerClass = cls;
       byText.set(whole, x);
