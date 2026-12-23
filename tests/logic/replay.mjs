@@ -68,6 +68,7 @@ const steady = (s) => [[VERSION, '<version>'], [hub, '<hub>'], [fs.realpathSync(
   .replace(/\b1[6-9]\d{11}(\.\d+)?\b/g, '<ms>')
   .replace(/("(?:pid|ppid)": ?)\d+/g, '$1<pid>')
   .replace(/\b\d+(\.\d+)? ?(ms|sec|seconds|min) ago\b/g, '<ago>')
+  .replace(/\b(\d+h )?\d+m left\b/g, '<left>')
   .replace(/("(?:ageMs|ageSec|ageMin|age_ms|sinceMs)": ?)\d+(\.\d+)?/g, '$1<age>');
 const got = steady(out.join('\n'));
 const file = path.join(REPO, 'tests/golden/replay.txt');

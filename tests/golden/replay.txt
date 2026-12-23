@@ -387,7 +387,7 @@ JOURNAL (48h):
  <time> [orchard/alder] task: + task #cedar-2: water the saplings
  <time> [orchard/alder] task: + task #cedar-1: prune the old trees
 LOCKS:
- [orchard] north row — alder, 3h 59m left
+ [orchard] north row — alder, <left>
 RULES BROKEN (2 finding(s) in 2 kind(s); lint 0, audit 2):
   [high] goal-names-no-work: orchard: its goal #cedar-2 is open and waits on no open task, so nothing is handed out toward it
      rule: A goal says what the project works toward: an open goal waits on open work, and a reached one is replaced.  ← engine default; declare yours in rules.json → laws
