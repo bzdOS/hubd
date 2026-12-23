@@ -239,7 +239,7 @@ function foldShard(r, role, f, min) {
       for (let got = 0; got < st.size;) { const n = fs.readSync(fd, buf, got, st.size - got, got); if (!n) break; got += n; }
       const text = buf.toString('utf8');
       const cursors = localCursors(stateDir, f);
-      const plan = foldPlan(text, watermarks(cursors, readMarks(qdir, role), f), min);
+      const plan = foldPlan(text, watermarks(cursors, readMarks(qdir, role, { strict: true }), f), min);
       if (!plan.drop.size) return { dropped: 0 };
       const out = foldText(text, plan);
       const adir = path.join(qdir, 'archive');
@@ -290,7 +290,7 @@ export function runQueueDedupe(role, { root, min = FLOOD_MIN, apply = false } = 
   if (!Number.isInteger(min) || min < 2) throw new Error('--min must be a whole number, 2 or more');
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues'), stateDir = path.join(r, '.qstate');
-  const marks = readMarks(qdir, role);
+  const marks = readMarks(qdir, role, { strict: true });
   const live = liveMeshNodes({ root: r, days: 30 });
   const files = [];
   for (const s of listShards(qdir).filter(x => x.role === role)) {

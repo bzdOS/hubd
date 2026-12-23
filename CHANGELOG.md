@@ -9,7 +9,10 @@ a version here never migrates or deletes data.
   read as no claims, and the next claim erased every other one. The same held for the project alias
   map, a reader's marks and cursor, and the files a block number is counted from. Only a file that is
   not there is empty now; a command that would write after any other failed read refuses, names the
-  file and leaves it as it was.
+  file and leaves it as it was. So do a watch cursor, the stamp of a sweep, the state of a sensor
+  and of a reaction, the check-in and presence records, `rules.json`, `sense.json`, `tasks.json`
+  with no event log beside it, this node's task log segments, and, for `hub gc`, the waiter markers
+  it removes by and the read marks it drops blocks by.
 - **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
   A task added on one node and closed on another within that minute could stay open: the close sorted
   before the add and was dropped without a word, and a node with a slow clock lost its changes the

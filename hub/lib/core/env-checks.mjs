@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HUB, HUB_VIA, PRESENCE, PROJ, READ_ONLY, RESOURCES, VERSION, escRe } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { appendWhole, atomicWrite, readJson } from '../base/fs.mjs';
+import { appendWhole, atomicWrite, readJson, readObject } from '../base/fs.mjs';
 import { hubGit } from '../base/git.mjs';
 
 // Materialise the agent-facing protocol (prompts/protocol.md, shipped with the code) into
@@ -49,7 +49,7 @@ import { hubGit } from '../base/git.mjs';
  * machines have three different environments, so one shared file would be wrong for
  * all of them at once. Same class as tasks.json and HUBD.md. */
 const envStateFile = () => path.join(HUB, '.env-state.json');
-function readEnvState() { return readJson(envStateFile(), {}); }
+function readEnvState() { return readObject(envStateFile(), {}); }
 function writeEnvState(obj) { if (READ_ONLY) return; try { atomicWrite(envStateFile(), JSON.stringify(obj, null, 1)); } catch {} }
 /** The recorded environment observations, {kind: {values, at}} — read-only (hub gc prunes the stale ones). */
 export function envObservations() { return readEnvState().observations || {}; }

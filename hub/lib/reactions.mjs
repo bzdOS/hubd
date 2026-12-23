@@ -42,7 +42,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HUB, JOURNAL_NODE, now, slugify } from './base/env.mjs';
-import { readJson, atomicWrite, withLock } from './base/fs.mjs';
+import { atomicWrite, withLock, readObject } from './base/fs.mjs';
 import { journalAppend } from './core/journal-write.mjs';
 import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
 import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
@@ -129,7 +129,7 @@ export function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.n
   ensureDir();
   const f = leaseFile(id);
   return withLock(f, () => {
-    const cur = readJson(f, null);
+    const cur = readObject(f, null);
     const mine = cur && cur.pid === pid;
     const free = !cur || mine || !(Date.parse(cur.until) > nowMs) || !pidAlive(cur.pid);
     if (!free) return false;
@@ -138,13 +138,13 @@ export function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.n
     return true;
   });
 }
-export function readLease(id) { return readJson(leaseFile(id), null); }
+export function readLease(id) { return readObject(leaseFile(id), null); }
 export function releaseLeases(pid = process.pid) {
   let files = [];
   try { files = fs.readdirSync(reactionsDir()).filter(f => f.endsWith('.lease')); } catch { return; }
   for (const f of files) {
     const p = path.join(reactionsDir(), f);
-    try { const cur = readJson(p, null); if (cur && cur.pid === pid) fs.unlinkSync(p); } catch {}
+    try { const cur = readObject(p, null); if (cur && cur.pid === pid) fs.unlinkSync(p); } catch {}
   }
 }
 
@@ -184,13 +184,17 @@ export async function reactionsTick({ nowMs = Date.now(), leaseTtlMs = 90000, ho
     if (stop()) break;
     if (r.problem) { rows.push({ id: r.id, outcome: 'invalid', detail: r.problem }); continue; }
     if (r.node && slugify(r.node) !== slugify(JOURNAL_NODE)) { rows.push({ id: r.id, outcome: 'elsewhere', detail: `runs on ${r.node}` }); continue; }
-    if (!takeLease(r.id, { ttlMs: leaseTtlMs, nowMs, holder })) {
-      const l = readLease(r.id);
-      rows.push({ id: r.id, outcome: 'held', detail: l ? `by pid ${l.pid} until ${l.until}` : 'by another process' });
-      continue;
-    }
+    // a lease or state that cannot be read stops this rule only: run anyway, it would run twice
     const sf = stateFile(r.id);
-    const st = readJson(sf, {});
+    let st;
+    try {
+      if (!takeLease(r.id, { ttlMs: leaseTtlMs, nowMs, holder })) {
+        const l = readLease(r.id);
+        rows.push({ id: r.id, outcome: 'held', detail: l ? `by pid ${l.pid} until ${l.until}` : 'by another process' });
+        continue;
+      }
+      st = readObject(sf, {});
+    } catch (e) { rows.push({ id: r.id, outcome: 'failed', detail: e.message }); continue; }
     const ruleEnv = { ...env, HUBD_AGENT: `reaction-${r.id}`, HUBD_REACTION: r.id };
     if (r.kindOf === 'journal') {
       const fired = [];
@@ -256,7 +260,7 @@ export function reactionsStatus() {
     file, exists, problems,
     rules: rules.map(r => {
       const l = r.problem ? null : readLease(r.id);
-      const s = r.problem ? {} : readJson(stateFile(r.id), {});
+      const s = r.problem ? {} : readObject(stateFile(r.id), {});
       return { id: r.id, by: r.by || null, trigger: r.on ? { on: r.on } : { every: r.every }, run: r.run, problem: r.problem || null,
         lease: l ? { pid: l.pid, until: l.until, alive: Date.parse(l.until) > Date.now() && pidAlive(l.pid) } : null,
         last: s.last || s.at || null, outcome: s.outcome || null, failing: s.lastFail || null };

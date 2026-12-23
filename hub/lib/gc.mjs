@@ -41,7 +41,7 @@ import {
   loadPresence, presenceSnapshots, liveMeshNodes, shardHold, presenceAlive, nodeKey, newestStampMs, QUEUE_BLOCK_RE,
 } from './core/presence-presence.mjs';
 import { requireAuthor } from './base/guard.mjs';
-import { readJson } from './base/fs.mjs';
+import { readText } from './base/fs.mjs';
 import { staleEnvSessions, envObservations, clearEnvObservation } from './core/env-checks.mjs';
 import { journalAppend } from './core/journal-write.mjs';
 import { resolveQueueRoot, subscriberRoles, pidAlive, listShards, archiveQueueFile } from './queue/files.mjs';
@@ -92,7 +92,9 @@ export function hubGcPlan({ root, days = 14 } = {}) {
   const everyone = [...loadPresence(), ...presenceSnapshots().flatMap(sn => sn.agents)];
   const aliveOf = (name) => everyone.some(p => p && (p.agent === name || p.role === name) && presenceAlive(p, nowMs));
   const live = liveMeshNodes({ root: r, days: Math.max(days, 30) });
-  const waiterAlive = (role) => { const w = readJson(path.join(st, `${role}.waiter`)); return !!(w && pidAlive(w.pid)); };
+  // a marker that cannot be read is not a dead one: the pass removes what it judges dead, so it stops here
+  const waiterPid = (file) => { const text = readText(file); try { return JSON.parse(text).pid || null; } catch { return null; } };
+  const waiterAlive = (role) => { const pid = waiterPid(path.join(st, `${role}.waiter`)); return !!(pid && pidAlive(pid)); };
 
   const queues = [], skipped = [];
   if (roles.size) {
@@ -118,7 +120,7 @@ export function hubGcPlan({ root, days = 14 } = {}) {
     let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
       if (e.isFile() && e.name.endsWith('.waiter')) {
-        const pid = (readJson(path.join(dir, e.name)) || {}).pid || null;
+        const pid = waiterPid(path.join(dir, e.name));
         if (!pid || !pidAlive(pid)) waiters.push({ file: prefix + e.name, pid });
       } else if (e.isDirectory() && !e.name.startsWith('_') && !prefix) scanWaiters(path.join(dir, e.name), e.name + '/');
     }

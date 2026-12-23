@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { HUB, PROJ, VERSION, now, parseTs, slugify } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { atomicWrite, digestOf, readJson } from '../base/fs.mjs';
+import { atomicWrite, digestOf, readObject } from '../base/fs.mjs';
 import { gitBranch, sh } from '../base/git.mjs';
 import { RESERVED_CARDS, cardHandoffs, projectSlugSet, readCard } from './cards-read.mjs';
 import { projectLaws } from './rules-read.mjs';
@@ -301,7 +301,7 @@ export function runOnboarding(a = {}) {
 }
 
 const checkinsFile = () => path.join(HUB, '.checkins.json');
-function readCheckins() { return readJson(checkinsFile(), {}); }
+function readCheckins() { return readObject(checkinsFile(), {}); }
 function writeCheckins(obj) { try { atomicWrite(checkinsFile(), JSON.stringify(obj, null, 1)); } catch {} }
 
 // Personalized "what did I miss" — delta since THIS agent's own last

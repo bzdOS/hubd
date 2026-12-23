@@ -1,7 +1,7 @@
 /**\n * tasks-store.mjs — the tasks as the fold of the event logs: reading, ordering, the cache, the attempts read from them.\n */
 import fs from 'node:fs';
 import { HUB, JOURNAL_NODE, READ_ONLY, TASKS, TASK_ID_PREFIX, VERSION, escRe, now, onBaseChange, parseTs } from '../base/env.mjs';
-import { atomicWrite, readJson } from '../base/fs.mjs';
+import { atomicWrite, readObject, readText } from '../base/fs.mjs';
 import { journalFiles, journalNodeOf, ownTaskEventFiles, readLogEntries, taskEventFiles, taskEventNodeOf } from './journal-read.mjs';
 
 let tasksMemo = null;         // { stamp, db }: loadTasks in this process; a new hub starts it over
@@ -371,7 +371,7 @@ export function loadTasks() {
     return db;
   }
   tasksMemo = null;
-  return readJson(TASKS, { seq: 0, tasks: [] });
+  return readObject(TASKS, { seq: 0, tasks: [] });   // with no event log this file is the only copy
 }
 function loadTasksFromDisk() {
   let cacheMtime = 0;
@@ -404,8 +404,9 @@ export function nextLocalSeq() {
     return new RegExp('^' + esc + '-(\\d+)$');
   });
   // every segment of this node's log: the live one alone forgets the ids moved aside with the rest
-  for (const f of ownTaskEventFiles()) try {
-    for (const l of fs.readFileSync(f, 'utf8').split('\n')) {
+  // a segment that cannot be read is not an empty one: its ids would be given out a second time
+  for (const f of ownTaskEventFiles()) {
+    for (const l of (readText(f) || '').split('\n')) {
       if (!l.includes('"ev":"add"')) continue;
       try {
         const e = JSON.parse(l);
@@ -417,7 +418,7 @@ export function nextLocalSeq() {
         }
       } catch {}
     }
-  } catch {}
+  }
   return maxN + 1;
 }
 

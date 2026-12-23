@@ -26,7 +26,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { HUB, parseTs } from './base/env.mjs';
-import { acquireLock, atomicWrite, readJson, releaseLock, withLock } from './base/fs.mjs';
+import { acquireLock, atomicWrite, releaseLock, withLock, readObject } from './base/fs.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './core/env-checks.mjs';
 import { journalFileEndMs, journalFiles, journalNodeOf, sinceToMs } from './core/journal-read.mjs';
 import { projectSlugSet } from './core/cards-read.mjs';
@@ -46,7 +46,7 @@ const bucketOf = (ms) => new Date(ms).toISOString().slice(0, 13);
 /* What a pass starts from, read under the cursor's lock: the cursor's marks inside the window and
  * the entries new to it, oldest first. */
 function open({ key, file, project, since, includePrivate, nowMs, memo }) {
-  const cur = readJson(file, null);
+  const cur = readObject(file, null);   // unreadable is not new: a fresh cursor would drop what it had not shown
   if (cur && since != null) {
     throw new Error(`watch: the cursor "${key}" exists (placed ${cur.from}); --since only places a new one. ` +
       `Delete ${path.relative(HUB, file)} to start it again, or read the past with hub log.`);

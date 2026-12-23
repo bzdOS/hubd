@@ -29,7 +29,7 @@ import { isReviewHeld } from './core/tasks-review-state.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { runTaskUpdate } from './core/tasks-update.mjs';
-import { readJson, atomicWrite } from './base/fs.mjs';
+import { atomicWrite, readObject } from './base/fs.mjs';
 import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
 
 export const SWEEP_MIN_S = 600;
@@ -39,7 +39,7 @@ const stampFile = () => path.join(HUB, '.sweep', `${JOURNAL_NODE}.json`);
 /** One sweep. Returns what it looked at: closed, failed (kept open), skipped (and why), or that it
  *  is too soon. `dry` runs nothing and lists what it would run. */
 export function runSweep({ force = false, dry = false, nowMs = Date.now(), timeoutS = ACCEPT_TIMEOUT_S, by = `sweep@${JOURNAL_NODE}` } = {}) {
-  const last = readJson(stampFile(), null);
+  const last = readObject(stampFile(), null);
   if (!force && !dry && last && last.at && nowMs - Date.parse(last.at) < SWEEP_MIN_S * 1000) {
     return { tooSoon: true, last: last.at, next: new Date(Date.parse(last.at) + SWEEP_MIN_S * 1000).toISOString() };
   }

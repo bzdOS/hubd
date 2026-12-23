@@ -44,7 +44,7 @@ import { journalSinceMs, reflectLocalEntries } from './core/journal-read.mjs';
 import { headConf } from './core/rules-read.mjs';
 import { runPresence } from './core/presence-presence.mjs';
 import { runReport } from './core/report-report.mjs';
-import { atomicWrite, withLock, shareMode, readJson } from './base/fs.mjs';
+import { atomicWrite, withLock, shareMode, readObject } from './base/fs.mjs';
 import { parseVerdict } from './core/views-read.mjs';
 import { nobodysWork, claimedTaskIds } from './core/views-next.mjs';
 import { reviewSensorInput } from './core/tasks-commands.mjs';
@@ -81,7 +81,7 @@ export const OPEN_STATUSES = new Set(['open', 'doing', 'in_progress', 'active'])
 const BUILD_RE = /(^|\/)(build|out|obj|target|node_modules)\/|\.(o|a|so|dylib|dSYM|pyc)$/;
 
 export function senseConfig() {
-  const o = readJson(path.join(HUB, 'sense.json'), {});
+  const o = readObject(path.join(HUB, 'sense.json'), {});   // unreadable is not "no private patterns"
   const c = { ...SENSE_DEFAULTS };
   for (const k of Object.keys(SENSE_DEFAULTS)) if (o[k] != null) c[k] = o[k];
   c.quietRe = regexList(c.quietJournal);
@@ -106,7 +106,7 @@ export function senseDir() {
   return d;
 }
 const statePath = (head) => path.join(senseDir(), `head.${slugify(head)}.json`);
-export function loadSenseState(head) { return readJson(statePath(head), {}); }
+export function loadSenseState(head) { return readObject(statePath(head), {}); }
 function saveSenseState(head, st) { atomicWrite(statePath(head), st); }
 export function escalationsPath() { return process.env.HUBD_SENSE_ESCALATIONS || path.join(senseDir(), 'escalations.log'); }
 /* An escalation that cannot be written is said so on stderr and in the pass's text, not dropped:
@@ -533,7 +533,7 @@ function publish(head, ev, st, esc) {
   const f = path.join(HUB, `sense.${JOURNAL_NODE}.json`);
   try {
     withLock(f, () => {
-      const o = readJson(f, {});
+      const o = readObject(f, {});
       const heads = o.heads || {};
       const prevHead = heads[head] || {};
       const cur = {
@@ -545,7 +545,7 @@ function publish(head, ev, st, esc) {
       heads[head] = cur;
       atomicWrite(f, { node: JOURNAL_NODE, written: now(), heads });
     });
-  } catch {}
+  } catch (e) { process.stderr.write(`sense: state not published: ${e.message}\n`); }
 }
 
 /** Every node's published sensor state, merged by head (the board reads this). */

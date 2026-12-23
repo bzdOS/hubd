@@ -46,7 +46,7 @@
  */
 import path from 'node:path';
 import { HUB, parseTs, escRe } from './base/env.mjs';
-import { readJson, digestOf } from './base/fs.mjs';
+import { digestOf, readObject } from './base/fs.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { readCard, sectionBody, liveHeading, hasHeading, isPlaceholder } from './core/cards-read.mjs';
 import { journalSinceMs } from './core/journal-read.mjs';
@@ -66,7 +66,7 @@ const DEFAULT_WORDS = { accept: ['ACCEPT', 'ACCEPTED'], reject: ['REJECT', 'REJE
 
 /** Every verdict word and what it says, 'accept' or 'reject': the defaults, then <hub>/verdicts.json. */
 export function verdictWords() {
-  const o = readJson(path.join(HUB, 'verdicts.json'), {}) || {};
+  const o = readObject(path.join(HUB, 'verdicts.json'), {});
   const words = new Map();
   for (const v of ['accept', 'reject']) {
     for (const w of [...DEFAULT_WORDS[v], ...(Array.isArray(o[v]) ? o[v] : [])]) {

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, PRESENCE, READ_ONLY, VERSION, now, parseTs, slugify } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { atomicWrite, readJson } from '../base/fs.mjs';
+import { atomicWrite, readObject, readDir } from '../base/fs.mjs';
 import { sh } from '../base/git.mjs';
 import { roleOffState, roleRegistry } from './rules-read.mjs';
 import { resolveContext, underRoot } from './claims-store.mjs';
@@ -30,12 +30,10 @@ import { journalNodeOf, lastWriteByNode, taskEventNodeOf } from './journal-read.
  * DIRECTORY — `presence.<node>.json` sits beside it and does travel.
  */
 export function presencePath(agent) { return path.join(PRESENCE, slugify(agent) + '.json'); }
-export function readPresenceRecord(agent) { return readJson(presencePath(agent)); }
+export function readPresenceRecord(agent) { return readObject(presencePath(agent), null); }
 export function loadPresence() {
-  let files;
-  try { files = fs.readdirSync(PRESENCE).filter(f => f.endsWith('.json')); } catch { return []; }
   const out = [];
-  for (const f of files) { const r = readJson(path.join(PRESENCE, f)); if (r) out.push(r); }
+  for (const f of readDir(PRESENCE).filter(x => x.endsWith('.json'))) { const r = readObject(path.join(PRESENCE, f), null); if (r) out.push(r); }
   return out;
 }
 export function presenceAlive(rec, nowMs = Date.now()) {

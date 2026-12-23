@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ruleId } from '../reflect.mjs';
 import { HUB, RESOURCES, slugify, escRe } from '../base/env.mjs';
-import { readJson } from '../base/fs.mjs';
+import { readObject } from '../base/fs.mjs';
 import { MOVED_MARK, canonProject, extractLinks, parseFront, projectSlugSet, readCard, sectionBody, sectionHeadings } from './cards-read.mjs';
 
 /* ── Rules: which of them are checks, and which are only wishes ──
@@ -24,7 +24,7 @@ import { MOVED_MARK, canonProject, extractLinks, parseFront, projectSlugSet, rea
  * authority a person reliably accepts is their own past self, with a date on it. Without a
  * local law the finding still fires; it just cites the engine's own wording and says so. */
 export function rulesConfig() {
-  const o = readJson(path.join(HUB, 'rules.json'), {});
+  const o = readObject(path.join(HUB, 'rules.json'), {});
   const strict = (o.strict && typeof o.strict === 'object') ? o.strict : {};
   const laws = (o.laws && typeof o.laws === 'object') ? o.laws : {};
   // Which projects are money bets. DECLARED, never inferred: most cards in a real hub say

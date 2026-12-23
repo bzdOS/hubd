@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { now } from '../base/env.mjs';
-import { withLock, readJson, atomicWrite, readObject } from '../base/fs.mjs';
+import { withLock, atomicWrite, readObject, readDir } from '../base/fs.mjs';
 import { nodeName, readCursor, readTail } from './files.mjs';
 
 export const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from .*$/gm;
@@ -59,16 +59,18 @@ export function publishPositions(qdir, stateDir, files, reader) {
   }
 }
 
-/** Every node's read marks for `role`, as [{ node, files, subs }]. */
-export function readMarks(qdir, role) {
-  let names = [];
-  try { names = fs.readdirSync(path.join(qdir, READ_DIR)); } catch { return []; }
+/** Every node's read marks for `role`, as [{ node, files, subs }]. A mark that cannot be read counts
+ *  as nothing read, which only shows the queue deeper. `strict` is for a caller that removes blocks
+ *  by the marks: there a missing one would let an anchored block go. */
+export function readMarks(qdir, role, { strict = false } = {}) {
+  const names = readDir(path.join(qdir, READ_DIR));
   const out = [];
   for (const n of names) {
     const m = /^([^.]+)\.([^.]+)\.json$/.exec(n);   // neither a role nor a node holds a dot
     if (!m || m[1] !== role) continue;
-    const j = readJson(path.join(qdir, READ_DIR, n), null);
-    if (j && typeof j === 'object') out.push({ node: m[2], files: j.files || {}, subs: j.subs || {} });
+    let j = null;
+    try { j = readObject(path.join(qdir, READ_DIR, n), null); } catch (e) { if (strict) throw e; }
+    if (j) out.push({ node: m[2], files: j.files || {}, subs: j.subs || {} });
   }
   return out;
 }

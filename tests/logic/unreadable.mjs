@@ -2,7 +2,8 @@
 // reads before it writes: each must refuse, name the file and leave it as it was.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ok, done, mktmp, cli } from './_h.mjs';
+import { spawnSync } from 'node:child_process';
+import { ok, done, mktmp, cli, REPO } from './_h.mjs';
 
 const hub = () => {
   const dir = mktmp();
@@ -64,6 +65,9 @@ const block = (f) => { fs.rmSync(f, { force: true }); fs.mkdirSync(f, { recursiv
   const r = h.run('queue', 'wait', 'r1', '--timeout', '1');
   ok(r.code === 0 && r.out.includes('two') && r.stderr.includes('read mark not written'), 'the message still arrives, and the lost mark is said');
   ok(read(mark) === BROKEN, 'the broken mark file is left as it was');
+  const q = read(h.at('queues', 'r1.n1.queue.md'));
+  ok(refused(h.run('queue', 'dedupe', 'r1', '--min', '2', '--apply'), 'r1.n1.json') && read(h.at('queues', 'r1.n1.queue.md')) === q,
+    'dedupe drops nothing while a mark that could anchor a block cannot be read');
 
   h.run('queue', 'send', 'r1', 'three');
   const off = h.at('.qstate', 'r1.n1.queue.md.offset');
@@ -107,6 +111,52 @@ for (const [what, rel] of [
   if (rel[1] !== 'r1.n1.queue.md') ok(read(q) === before, `and adds no block (${what})`);
   if (rel[1] !== 'ids.n1') ok(!fs.existsSync(counter), `and writes no counter (${what})`);
   else ok(fs.statSync(counter).isDirectory(), 'and the counter is left as it was');
+}
+
+// other state a command reads and then rewrites: an unreadable copy is never written over
+{
+  const same = (file, text, argv, name, msg) => {
+    fs.mkdirSync(path.dirname(h.at(...file)), { recursive: true });
+    fs.writeFileSync(h.at(...file), text);
+    const r = h.run(...argv);
+    ok(refused(r, name), `${msg}: refused`);
+    ok(read(h.at(...file)) === text, `${msg}: ${name} is left as it was`);
+    fs.rmSync(h.at(...file));
+  };
+  let h = hub();
+  h.run('report', '-p', 'p1', '-m', 'FACT: first');
+  same(['.watch', 'w1.json'], BROKEN, ['watch', '--as', 'w1'], 'w1.json', 'watch keeps a torn cursor');
+  same(['.sweep', 'n1.json'], BROKEN, ['sweep'], 'n1.json', 'sweep keeps a torn stamp');
+  same(['.env-state.json'], BROKEN, ['gc'], '.env-state.json', 'gc keeps torn session records');
+  {
+    // hub_whatsnew has no command line form: called as the server calls it, in a process of its own
+    fs.writeFileSync(h.at('.checkins.json'), BROKEN);
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e',
+      `const core = await import('${REPO}/hub/lib/core.mjs'); core.runWhatsNew({ agent: 'probe-a' });`],
+      { env: { ...process.env, ...h.env }, encoding: 'utf8' });
+    ok(r.status !== 0 && r.stderr.includes('hub file unreadable') && read(h.at('.checkins.json')) === BROKEN, 'whatsnew keeps torn checkpoints');
+  }
+  same(['presence', 'probe-a.json'], BROKEN, ['heartbeat', 'probe-a'], 'probe-a.json', 'heartbeat keeps a torn record');
+
+  // rules.json and sense.json are rules: unreadable is not "none declared"
+  h = hub();
+  fs.writeFileSync(h.at('rules.json'), BROKEN);
+  ok(refused(h.run('report', '-p', 'p1', '-m', 'just some words'), 'rules.json'), 'a report does not take broken rules for no rules');
+  ok(!fs.readdirSync(h.dir).some((n) => n.startsWith('journal.')), 'and nothing was journalled');
+
+  // tasks.json with no event log is the only copy of the tasks
+  h = hub();
+  fs.writeFileSync(h.at('tasks.json'), BROKEN);
+  ok(refused(h.run('task', 'add', 'a task', '-p', 'p1'), 'tasks.json'), 'a task is not added over a torn tasks.json');
+  ok(read(h.at('tasks.json')) === BROKEN, 'tasks.json is left as it was');
+
+  // a task segment of this node that cannot be read is not one with no ids in it
+  h = hub();
+  h.run('task', 'add', 'a task', '-p', 'p1');
+  block(h.at('tasks.n1-2020-01.events.jsonl'));
+  const events = read(h.at('tasks.n1.events.jsonl'));
+  ok(h.run('task', 'add', 'another', '-p', 'p1').code !== 0, 'no task id is given out past an unreadable segment');
+  ok(read(h.at('tasks.n1.events.jsonl')) === events, 'and no event is appended');
 }
 
 done();
