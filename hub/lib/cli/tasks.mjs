@@ -87,7 +87,7 @@ command('task', () => {
     if (args.includes('--json')) { console.log(JSON.stringify(data)); done(0); }
     for (const t of data.tasks) {
       const dl = t.deadline ? ` ⏰${t.deadline}` : '';
-      const ass = t.assignee ? ` @${t.assignee}` : '';
+      const ass = t.assignee ? ` @${t.assignee}${t.assigneeOff ? ` (${t.assigneeOff})` : ''}` : '';
       const mark = t.importance === 'high' ? '!' : t.importance === 'med' ? '~' : ' ';
       const res = (t.resources && t.resources.length) ? ' ' + t.resources.map(r => '⛬' + r).join(' ') : '';
       const hold = t.review && t.review.held ? ' ⏸review' : '';   // held for cross-project review: not ready work
@@ -103,7 +103,7 @@ command('task', () => {
     if (args.includes('--json')) {
       console.log(JSON.stringify(r)); done(0);   // the whole answer of hub_task_get
     }
-    console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}`);
+    console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}${t.assigneeOff ? ` (${t.assigneeOff})` : ''}`);
     console.log(t.text);
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
     if ((t.resources || []).length) console.log('resources: ' + t.resources.map(x => '⛬' + x).join(' '));
@@ -115,7 +115,7 @@ command('task', () => {
     if (t.previousText) console.log(`text before the last replacement:\n${t.previousText}`);
     if (r.holding && r.holding.length) {
       console.log(`held by (${r.holding.length} open):`);
-      for (const x of r.holding) console.log(`  #${x.id} ${x.assignee ? '@' + x.assignee : 'NOBODY'} · last moved ${x.lastMoved || 'never'} · ${x.text}`);
+      for (const x of r.holding) console.log(`  #${x.id} ${x.assignee ? '@' + x.assignee : 'NOBODY'}${x.assigneeOff ? ` (${x.assigneeOff})` : ''} · last moved ${x.lastMoved || 'never'} · ${x.text}`);
     }
     for (const [label, rows] of [['blocked by', r.holding && r.holding.length ? r.blockedBy.filter(x => x.status !== 'open') : r.blockedBy], ['blocks', r.blocks]]) {
       if (rows.length) console.log(`${label}: ` + rows.map(x => `#${x.id} (${x.status})`).join(', '));
@@ -390,7 +390,8 @@ command('agenda', () => {
   const P = (title, rows, fmt) => { if (rows.length) { console.log(`\n${title} (${rows.length}):`); for (const x of rows) console.log('  ' + fmt(x)); } };
   console.log(`\u2500\u2500 AGENDA${proj ? ' \u00b7 ' + proj : ''} \u00b7 ${r.generated} \u2500\u2500  ready ${r.counts.eligible} \u00b7 held ${r.counts.held} \u00b7 blocked ${r.counts.blocked}`);
   const line = (x) => `#${x.id} [${x.project}]${x.deadline ? ' \u23f0' + x.deadline : ''}${x.assignee ? ' @' + x.assignee : ''} ${x.text}`;
-  P('NOBODY HOLDS (high, no assignee for over an hour)', r.unowned, x => `#${x.id} [${x.project}] ${x.ageHours}h ${x.text}`);
+  P('NOBODY HOLDS (high, over an hour old)', r.unowned, x => `#${x.id} [${x.project}] ${x.ageHours}h ${x.text}${x.reason ? ` — ${x.assignee ? '@' + x.assignee + ' ' : ''}${x.reason}` : ''}`);
+  P('ON ROLES SWITCHED OFF, open tasks of any importance', r.offRoles, x => `${x.role} ${x.tasks} (${x.high} high)`);
   P('DEADLOCKED (waits on nobody, or in a loop)', r.deadlocks, x => `#${x.id} [${x.project}]${x.assignee ? ' @' + x.assignee : ''} ${x.why}`);
   P('OVERDUE', r.overdue, line);
   P('DUE SOON', r.dueSoon, line);

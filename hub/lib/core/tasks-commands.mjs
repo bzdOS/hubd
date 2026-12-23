@@ -19,7 +19,7 @@ import {
 } from './tasks-fields.mjs';
 import { REVIEW_TEXT_MAX, cutTo, reviewHash, reviewRecordFor, reviewRulers, reviewState, reviewView, reviewWaitLines } from './tasks-review-state.mjs';
 import { lastMoved, prepLimits, taskDossier, taskRetros, tsAgo } from './tasks-dossier.mjs';
-import { eligibleOpen, isOwnerTask } from './views-next.mjs';
+import { OFF_HOLDER, eligibleOpen, isOwnerTask, switchedOffHolder } from './views-next.mjs';
 
 /** `hub task review <id> agree|object "<text>" --worker <role> --by <head>`: one project's ruling. */
 export function runTaskReview(a = {}) {
@@ -179,6 +179,9 @@ export function runTaskAdd(a) {
   });
 }
 
+/** A task on a role switched off says so beside its assignee: nobody will take it up. */
+const markOff = (off) => (t) => (off(t) ? { ...t, assigneeOff: OFF_HOLDER } : t);
+
 export function runTaskList(a) {
   const db = loadTasks();
   const st = a.status || 'open';
@@ -194,7 +197,7 @@ export function runTaskList(a) {
   if (offset || limit != null) list = list.slice(offset, limit != null ? offset + limit : undefined);
   // A task under cross-project review carries its verdicts in full on hub_task_get; the list says only where it stands.
   list = list.map(t => { const st = t.review ? reviewState(t) : null; return st ? { ...t, review: { held: st.held, exempt: st.exempt, waiting: st.waiting } } : t; });
-  return { count: list.length, total, offset, tasks: list };
+  return { count: list.length, total, offset, tasks: list.map(markOff(switchedOffHolder())) };
 }
 
 /** Write the prep of one task. The project's head or a fleet role only, as for an accept: the
@@ -266,8 +269,9 @@ export function runTaskGet(a) {
   const deps = (Array.isArray(t.depends_on) ? t.depends_on : []).map(String);
   const brief = (x) => ({ id: x.id, project: x.project, status: x.status, text: (x.text || '').slice(0, 80) });
   const attempts = (db.attempts || {})[t.id] || [];
+  const off = switchedOffHolder();
   const out = {
-    task: t,
+    task: markOff(off)(t),
     blockedBy: all.filter(x => deps.includes(String(x.id))).map(brief),
     blocks: all.filter(x => (Array.isArray(x.depends_on) ? x.depends_on : []).map(String).includes(String(t.id))).map(brief),
     ...(attempts.length ? { standing: attemptStanding(attempts), attempts, attemptsNote: ATTEMPTS_NOTE } : {}),
@@ -275,7 +279,7 @@ export function runTaskGet(a) {
   /* What holds it: each open task it waits on, who has it and when it last moved. For an epic this
    * is the answer to "why is it not done"; for any task it shows a wait on nobody at a glance. */
   const openDeps = all.filter(x => deps.includes(String(x.id)) && x.status === 'open');
-  if (openDeps.length) out.holding = openDeps.map(x => ({ ...brief(x), assignee: x.assignee || null, lastMoved: lastMoved(x, db) }));
+  if (openDeps.length) out.holding = openDeps.map(x => ({ ...brief(x), assignee: x.assignee || null, ...(off(x) ? { assigneeOff: OFF_HOLDER } : {}), lastMoved: lastMoved(x, db) }));
   if (t.prep) out.prep = prepState(t, taskRetros(db, t.id), prepLimits());
   if (a.dossier) out.dossier = taskDossier(t, db);
   const review = reviewView(t);

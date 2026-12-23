@@ -1,9 +1,9 @@
 /**\n * views-next.mjs — which task is next, and what waits on the owner.\n */
 import { firstTaskNamed } from '../tasknames.mjs';
 import { prepState } from '../prep.mjs';
-import { now, parseTs } from '../base/env.mjs';
+import { now, parseTs, slugify } from '../base/env.mjs';
 import { projectSlugSet } from './cards-read.mjs';
-import { goalsOf, onGoal, ownerRoles, tagList } from './rules-read.mjs';
+import { goalsOf, goneRoles, onGoal, ownerRoles, tagList } from './rules-read.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';
 import { journalSinceMs, readLogEntries, taskEventFiles, taskEventNodeOf } from './journal-read.mjs';
 import { loadTasks } from './tasks-store.mjs';
@@ -50,6 +50,13 @@ export function claimedTaskIds() {
   for (const c of activeClaims(loadClaims().claims)) if (String(c.area || '').startsWith('task:')) out.add(String(c.area).slice(5));
   return out;
 }
+export const OFF_HOLDER = 'held by a role that is switched off';
+/** (task) => is it assigned to a role that is switched off (or retired), with nothing else holding
+ *  it: no live claim, no owner hold, no review. A role that merely has not reported stays a holder. */
+export function switchedOffHolder({ gone = goneRoles(), claimed = claimedTaskIds() } = {}) {
+  return (t) => !!t.assignee && gone.has(slugify(t.assignee)) && !claimed.has(String(t.id)) && !isHeldTask(t) && !isReviewHeld(t);
+}
+
 /* Work nobody holds. Two signals, both read from the task graph alone:
  *  unowned   — an open high task with no assignee, older than `unownedMin` minutes, not held.
  *              A tag blocker once sat four days without an assignee: every list showed it, none
@@ -62,31 +69,48 @@ export function claimedTaskIds() {
  * the pool `hub now --for` hands out, not a stall. Neither ends a chain as a deadlock.
  * Nor is a task that waits, directly or down the chain, on an open task someone holds: that holder
  * carries it, and nobody could start it meanwhile. A chain with no holder anywhere stays listed.
+ * A role switched off (`gone`) holds nothing: its task is nobody's, and so is what waits on it,
+ * whatever else in the chain is held. `offRoles` counts every open task left on such a role, of any
+ * importance, so what the high-only list leaves out is still named.
  * Pure over its inputs; brief, agenda and the head's sensor all read it. */
-export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, project, claimed = new Set() } = {}) {
+export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, project, claimed = new Set(), gone = goneRoles() } = {}) {
   const open = tasks.filter(t => t.status === 'open');
   const byId = new Map(open.map(t => [String(t.id), t]));
   const inProject = (t) => !project || project.has(t.project);
   const ageMin = (t) => { const c = t.created ? parseTs(t.created).getTime() : NaN; return Number.isFinite(c) ? (nowMs - c) / 60000 : null; };
   const deps = (t) => (Array.isArray(t.depends_on) ? t.depends_on : []).map(String).filter(d => byId.has(d));
-  const held = (t) => !!t.assignee || isHeldTask(t) || isReviewHeld(t) || claimed.has(String(t.id));
-  const carried = (t) => {
-    const seen = new Set([String(t.id)]), queue = deps(t);
+  const off = switchedOffHolder({ gone, claimed });
+  const held = (t) => !off(t) && (!!t.assignee || isHeldTask(t) || isReviewHeld(t) || claimed.has(String(t.id)));
+  // every open task t waits on, down the chain
+  const below = (t) => {
+    const seen = new Set([String(t.id)]), queue = deps(t), out = [];
     while (queue.length) {
       const id = queue.pop();
       if (seen.has(id)) continue;
       seen.add(id);
-      if (held(byId.get(id))) return true;
+      out.push(byId.get(id));
       queue.push(...deps(byId.get(id)));
     }
-    return false;
+    return out;
   };
-  const nobodys = (t) => { const age = ageMin(t); return !held(t) && !carried(t) && age != null && age >= unownedMin; };
+  const old = (t) => { const age = ageMin(t); return age != null && age >= unownedMin; };
+  const nobodys = (t) => {
+    if (held(t) || !old(t)) return false;
+    if (off(t)) return true;
+    const chain = below(t);
+    return chain.some(off) || !chain.some(held);
+  };
+  // why a listed task is nobody's when it is a switched-off role's doing; null: it just has no one
+  const offReason = (t) => {
+    if (off(t)) return OFF_HOLDER;
+    const d = below(t).find(off);
+    return d ? `waits on #${d.id}, ${OFF_HOLDER}` : null;
+  };
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance || 'normal', assignee: t.assignee || null, text: (t.text || '').slice(0, 100) });
   const unowned = open.filter(t => inProject(t) && t.importance === 'high' && nobodys(t))
     .map(t => ({ t, age: ageMin(t) }))
     .sort((x, y) => y.age - x.age)
-    .map(x => ({ ...short(x.t), ageHours: Math.floor(x.age / 60) }));
+    .map(x => { const reason = offReason(x.t); return { ...short(x.t), ageHours: Math.floor(x.age / 60), ...(reason ? { reason } : {}) }; });
   const deadlocks = [];
   for (const t of open) {
     if (!inProject(t) || !deps(t).length) continue;
@@ -97,7 +121,8 @@ export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, projec
       if (found || clean.has(id)) return;
       const d = byId.get(id);
       if (seen.has(id)) { found = { kind: 'cycle', chain: [...chain, id] }; return; }
-      if (nobodys(d)) { found = { kind: 'nobody', chain: [...chain, id] }; return; }
+      // past a task that is nobody's only through what it waits on, so the reason named is the cause
+      if (nobodys(d) && (off(d) || !below(d).some(off))) { found = { kind: 'nobody', chain: [...chain, id] }; return; }
       seen.add(id);
       for (const n of deps(d)) walk(n, [...chain, id]);
       seen.delete(id);
@@ -109,9 +134,19 @@ export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, projec
     deadlocks.push({ ...short(t), kind: found.kind, chain: found.chain,
       why: found.kind === 'cycle'
         ? `waits in a loop: ${found.chain.map(x => '#' + x).join(' → ')}`
-        : `waits on #${end}, which nobody has held for ${Math.floor(ageMin(byId.get(end)) / 60)} h${found.chain.length > 2 ? ` (via ${found.chain.slice(1, -1).map(x => '#' + x).join(' → ')})` : ''}` });
+        : off(byId.get(end))
+          ? `waits on #${end}, ${OFF_HOLDER}${found.chain.length > 2 ? ` (via ${found.chain.slice(1, -1).map(x => '#' + x).join(' → ')})` : ''}`
+          : `waits on #${end}, which nobody has held for ${Math.floor(ageMin(byId.get(end)) / 60)} h${found.chain.length > 2 ? ` (via ${found.chain.slice(1, -1).map(x => '#' + x).join(' → ')})` : ''}` });
   }
-  return { unowned, deadlocks, unownedMin };
+  const byRole = new Map();
+  for (const t of open) {
+    if (!inProject(t) || !off(t)) continue;
+    const role = slugify(t.assignee), row = byRole.get(role) || byRole.set(role, { role, tasks: 0, high: 0 }).get(role);
+    row.tasks++;
+    if (t.importance === 'high') row.high++;
+  }
+  const offRoles = [...byRole.values()].sort((x, y) => y.tasks - x.tasks || (x.role < y.role ? -1 : 1));
+  return { unowned, deadlocks, offRoles, unownedMin };
 }
 
 /* The one "what first" order — due within three days, then importance, then oldest — shared by
@@ -335,7 +370,7 @@ export function runAgenda(a = {}) {
   const isOwner = isOwnerTask(new Set(ownerRoles()));
   const nobody = nobodysWork(loadTasks().tasks, { project: a.project ? projectSlugSet(a.project) : undefined, claimed: claimedTaskIds() });
   return {
-    unowned: nobody.unowned, deadlocks: nobody.deadlocks,
+    unowned: nobody.unowned, deadlocks: nobody.deadlocks, offRoles: nobody.offRoles,
     overdue: sorted.filter(t => t.deadline && t.deadline < today).map(short),
     dueSoon: sorted.filter(t => t.deadline && t.deadline >= today && t.deadline <= today3).map(short),
     agentReady: sorted.filter(t => !isOwner(t)).map(short),

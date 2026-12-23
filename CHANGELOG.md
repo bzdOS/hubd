@@ -5,6 +5,10 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- A task on a role switched off or retired is held by nobody, and so is what waits on it: it is
+  listed with that reason, `task get` and `task list` say it beside the assignee (`assigneeOff`),
+  `brief` and `agenda` count the open tasks left on each such role, and past 20 lines `brief` gives
+  counts instead of the list.
 - `hub presence` and `hub doctor` age a node by what it last exchanged with the hub (beat, state
   refs, sync commit), not by its role registry: a node with its roles switched off no longer reads
   as STALE. `coverage` gains `exchangeAgeMin`.

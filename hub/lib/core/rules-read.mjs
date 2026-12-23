@@ -117,6 +117,11 @@ export function roleOffState(name, reg) {
   return { role: r.role, status: r.status, since: r.attrs.off_since || null, heir, why: r.attrs.off_why || null };
 }
 
+/** The names of every role switched off or retired. */
+export function goneRoles(reg = roleRegistry()) {
+  return new Set([...reg.values()].filter(r => ROLE_GONE.has(r.status)).map(r => r.role));
+}
+
 /** Throws when `name` is a role switched off. `what` says what was being addressed to it. */
 export function refuseOffRole(name, what) {
   const off = roleOffState(name);

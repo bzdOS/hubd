@@ -802,6 +802,18 @@ ok(core.loadTasks().tasks.length === 1 && JSON.parse(fs.readFileSync(path.join(F
     'nobody holds: a chain or a loop with no holder anywhere stays listed');
   ok(W([T('a', { depends_on: ['b', 'c'] }), T('b', { assignee: 'y' }), T('c'), T('z', { assignee: 'x', depends_on: ['a'] })]).deadlocks.map(t => t.id).join() === 'a,z',
     'deadlock: a second blocker nobody holds is still found past a held one');
+  const gone = new Set(['dead']);
+  const o = W([T('a', { importance: 'high', assignee: 'dead' }), T('b', { importance: 'high', depends_on: ['a', 'live'] }), T('live', { assignee: 'quiet' }),
+    T('c', { assignee: 'x', depends_on: ['b'] }), T('n', { assignee: 'dead' }), T('q', { importance: 'high', assignee: 'quiet' })], { gone });
+  ok(o.unowned.map(t => t.id).join() === 'a,b' && o.unowned[0].reason === 'held by a role that is switched off'
+    && o.unowned[1].reason === 'waits on #a, held by a role that is switched off',
+    'switched off: its task is nobody\'s, and so is what waits on it, past a held blocker too; a role that only has not reported keeps its task');
+  ok(o.deadlocks.map(t => t.id).join() === 'b,c' && /waits on #a, held by a role that is switched off \(via #b\)/.test(o.deadlocks[1].why),
+    'switched off: a live assignee waiting on it is deadlocked, and the cause is named');
+  ok(o.offRoles.length === 1 && o.offRoles[0].role === 'dead' && o.offRoles[0].tasks === 2 && o.offRoles[0].high === 1,
+    'switched off: the count names every open task left on the role, high or not');
+  ok(W([T('a', { importance: 'high', assignee: 'dead' })], { gone, claimed: new Set(['a']) }).unowned.length === 0,
+    'switched off: a live claim still holds the task');
   ok(W([T('h1', { importance: 'high', created: ago(30) })], { unownedMin: 20 }).unowned.length === 1, 'nobody holds: the hour is a parameter');
 
   const d1 = W([T('a', { assignee: 'x', depends_on: ['b'] }), T('b')]).deadlocks;

@@ -13,7 +13,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`upgrade`](#upgrade) | refresh HUBD.md (the agent protocol) to the installed version |
 | [`self-update`](#self-update) | install a release from its GitHub release, sha256-checked; install a commit of the main line, its version marked with the commit |
 | [`status`](#status) | project table |
-| [`brief`](#brief) | morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody |
+| [`brief`](#brief) | morning brief; work nobody holds: high tasks with no assignee or on a role switched off, waits that end on nobody |
 | [`inbox`](#inbox) | what needs a decision now (blocked/overdue/unassigned/stale locks) |
 | [`now`](#now) | the one next thing to do; the first ready task this role may take: its own, else an unassigned one no one has started |
 | [`agenda`](#agenda) | the day, split by who can act, and the work nobody holds |
@@ -101,7 +101,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 
 ## brief
 
-- `hub brief [-h <hours>]` — morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody
+- `hub brief [-h <hours>]` — morning brief; work nobody holds: high tasks with no assignee or on a role switched off, waits that end on nobody
 
 ## inbox
 

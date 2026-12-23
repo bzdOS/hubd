@@ -44,8 +44,14 @@ function formatBrief(data, hours) {
   }
   // nobody's work, said apart: in TASKS it sits among the rest and reads as someone's
   if (data.unowned && data.unowned.length) {
-    lines.push(`NOBODY HOLDS (${data.unowned.length} high, no assignee):`);
-    for (const t of data.unowned) lines.push(`  #${t.id} [${t.project || '?'}] ${t.ageHours}h  ${(t.text || '').slice(0, 60)}`);
+    lines.push(`NOBODY HOLDS (${data.unowned.length} high):`);
+    for (const t of data.unowned) lines.push(`  #${t.id} [${t.project || '?'}] ${t.ageHours}h  ${(t.text || '').slice(0, 60)}${t.reason ? ` — ${t.assignee ? '@' + t.assignee + ' ' : ''}${t.reason}` : ''}`);
+  }
+  const n = data.nobodyCounts;
+  if (n) lines.push(`NOBODY HOLDS: ${n.unowned} high (${n.noAssignee} with no assignee), ${n.deadlocks} deadlocked — the list: hub agenda`);
+  if (data.offRoles) {
+    lines.push(`ON ROLES SWITCHED OFF (${data.offRoles.reduce((s, r) => s + r.tasks, 0)} open):`);
+    lines.push('  ' + data.offRoles.map(r => `${r.role} ${r.tasks} (${r.high} high)`).join(' · '));
   }
   if (data.deadlocks && data.deadlocks.length) {
     lines.push(`DEADLOCKED (${data.deadlocks.length}):`);

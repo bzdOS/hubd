@@ -17,7 +17,7 @@
 == status --help
   status                           project table
 == brief --help
-  brief [-h <hours>]               morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody
+  brief [-h <hours>]               morning brief; work nobody holds: high tasks with no assignee or on a role switched off, waits that end on nobody
 == inbox --help
   inbox [--hours <N>]              what needs a decision now (blocked/overdue/unassigned/stale locks)
 == now --help

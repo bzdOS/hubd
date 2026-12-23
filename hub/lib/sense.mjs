@@ -297,7 +297,7 @@ export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, check
    * again every nobodyRepeatS while it stands; the fleet is not escalated to over it. */
   if (conf.project) {
     const nb = nobodysWork(tasks, { nowMs: nowS * 1000, unownedMin: cfg.nobodyMin ?? SENSE_DEFAULTS.nobodyMin, project: new Set([slugify(conf.project)]), claimed });
-    for (const t of nb.unowned) quiet(`nobody:${t.id}`, `NOBODY HOLDS: #${t.id} (high, no assignee for ${t.ageHours} h): ${t.text}. Give it to a worker, or hold it.`);
+    for (const t of nb.unowned) quiet(`nobody:${t.id}`, `NOBODY HOLDS: #${t.id} (high, ${t.reason ? (t.assignee ? '@' + t.assignee + ', ' : '') + t.reason : `no assignee for ${t.ageHours} h`}): ${t.text}. Give it to a worker, or hold it.`);
     for (const t of nb.deadlocks) quiet(`deadlock:${t.id}`, `DEADLOCK: #${t.id}${t.assignee ? ' @' + t.assignee : ''} ${t.why}. Give the task it waits on to someone, or cut the link.`);
   }
 

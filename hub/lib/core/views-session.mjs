@@ -227,11 +227,22 @@ export function runBrief(a = {}) {
   return {
     tasksOpen, journalRecent, staleCards, staleDigests, activeClaims: activeClaims(claimsDb.claims),
     // work nobody holds, apart from the list where it sat unseen: see nobodysWork
-    ...(({ unowned, deadlocks }) => ({ unowned, deadlocks }))(nobodysWork(db.tasks, { nowMs, claimed: claimedTaskIds() })),
+    ...briefNobody(nobodysWork(db.tasks, { nowMs, claimed: claimedTaskIds() })),
     // The audit rides here rather than waiting to be called — see runReview. `queues` arrives from
     // the caller (index.mjs/cli.mjs already compute the rows for the queue section).
     review: runReview({ queues: a.queues, limit: a.reviewLimit, local: a.local }),
     generated: now(),
+  };
+}
+
+/** The most lines of unheld work a brief lists. Past it the brief gives counts, and hub_agenda the list. */
+export const BRIEF_NOBODY_MAX = 20;
+function briefNobody({ unowned, deadlocks, offRoles }) {
+  const over = unowned.length + deadlocks.length > BRIEF_NOBODY_MAX;
+  return {
+    unowned: over ? [] : unowned, deadlocks: over ? [] : deadlocks,
+    ...(over ? { nobodyCounts: { unowned: unowned.length, noAssignee: unowned.filter(t => !t.assignee).length, deadlocks: deadlocks.length } } : {}),
+    ...(offRoles.length ? { offRoles } : {}),
   };
 }
 

@@ -14,7 +14,7 @@ const HELP = [
   ['self-update [<version>|latest] [--prefix <dir>]... [--dry]', 'install a release from its GitHub release, sha256-checked'],
   ['self-update --trunk [<branch>|<commit>] [--prefix <dir>]...', 'install a commit of the main line, its version marked with the commit'],
   ['status', 'project table'],
-  ['brief [-h <hours>]', 'morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody'],
+  ['brief [-h <hours>]', 'morning brief; work nobody holds: high tasks with no assignee or on a role switched off, waits that end on nobody'],
   ['inbox [--hours <N>]', 'what needs a decision now (blocked/overdue/unassigned/stale locks)'],
   ['now [project] [--assignee <who>]', 'the one next thing to do'],
   ['now [project] --for <role> [--only-tags a,b] [--skip-tags a,b] [--json]', 'the first ready task this role may take: its own, else an unassigned one no one has started'],
