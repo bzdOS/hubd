@@ -71,6 +71,7 @@ cmpVersion function
 collapseRepeats function
 commonsProtocol function
 commonsTenants function
+coverageText function
 daysSince function
 digestLag function
 digestOf function
@@ -138,6 +139,7 @@ modeOf function
 namespaceHint function
 newestStampMs function
 nobodysWork function
+nodeExchange function
 nodeKey function
 normalizeCat function
 now function
