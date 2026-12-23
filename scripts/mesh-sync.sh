@@ -197,7 +197,7 @@ fi
 # file names mean the same node. A raw hostname ("Pine") and a HUBD_NODE that differs from it both
 # used to put one node under two names.
 # On macOS the hostname follows the network (a new name after a move); the name the owner set,
-# LocalHostName, does not, and hubd reads the same one (machineName in hub/lib/core.mjs).
+# LocalHostName, does not, and hubd reads the same one (machineName in hub/lib/base/env.mjs).
 HOSTN="$(hostname 2>/dev/null)"
 [ "$(uname -s 2>/dev/null)" = Darwin ] && HOSTN="$(scutil --get LocalHostName 2>/dev/null || echo "$HOSTN")"
 NODE="$(printf '%s' "${HUBD_NODE:-$HOSTN}" | cut -d. -f1 | tr '[:upper:]' '[:lower:]' \
@@ -396,7 +396,7 @@ fi
 #    stripped fields. Migrations must APPEND set/backfill events, never rewrite. Data is
 #    richer than the code schema by design. (Journals rotate, so they are not checked.)
 #    One shrink is a move: the log grown to a full segment went aside whole, under its month,
-#    as tasks.<node>-<YYYY-MM>[.N].events.jsonl (see rotateSegment in hub/lib/core.mjs), and the
+#    as tasks.<node>-<YYYY-MM>[.N].events.jsonl (see rotateSegment in hub/lib/base/fs.mjs), and the
 #    live file starts again. Then HEAD's copy sits byte for byte at the START of that segment: the
 #    whole segment when no event came between the last sync and the rotation, HEAD's bytes and
 #    then those events when some did. Equality alone refused the second case, a rotation a minute

@@ -13,12 +13,51 @@ import { checkPrep, prepState, prepQueue, prepEffect, renderPrep, textMark, PREP
 import { checkHold, holdsSummary, applyResults, renderHolds, HOLD_LIMITS } from './holds.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS, isDefectBypass, looksLikeDefect, DEFECT_FIELDS_396, DEFECT_LINES } from './defect.mjs';
 import {
-  CLAIMS, HUB, HUB_VIA, JOURNAL, JOURNAL_NODE, PRESENCE, PROJ, READ_ONLY, RESOURCES, TASKS, TASK_EVENTS, TASK_ID_PREFIX, VERSION, ensureHubDirs, escRe,
-  now, onBaseChange, parseTs, slugify,
+  CLAIMS, HUB, JOURNAL, JOURNAL_NODE, PRESENCE, PROJ, READ_ONLY, RESOURCES, TASKS, TASK_EVENTS, TASK_ID_PREFIX, VERSION, ensureHubDirs, escRe, now,
+  onBaseChange, parseTs, slugify,
 } from './base/env.mjs';
 import { assertNoLeak, assertProse, requireAuthor } from './base/guard.mjs';
 import { appendHistory, appendWhole, atomicWrite, digestOf, readJson, rotateSegment, shareMode, withLock } from './base/fs.mjs';
-import { gitBranch, gitDiffSummary, gitFacts, hubGit, projectMetrics, sh } from './base/git.mjs';
+import { gitBranch, gitDiffSummary, gitFacts, projectMetrics, sh } from './base/git.mjs';
+import {
+  CONFLICT_RE, HANDOFF_HEADING, MOVED_MARK, RESERVED_CARDS, buildGraph, canonProject, cardFrontmatter, cardHandoffs, cardPath, cardPreservedSections,
+  cardRecordedPath, cardScaffold, cardSections, extractLinks, findProjectDuplicates, frontToText, handoffAgent, handoffOf, hasHeading, headingFor,
+  headingRe, isPlaceholder, liveHeading, markerFiles, modeClass, modeOf, namespaceHint, parseFront, patchDigest, projectCards, projectSlugSet,
+  readCard, readResource, renderHandoff, resourcePath, sectionBody, sectionHeadings, sectionsConfig,
+} from './core/cards-read.mjs';
+import {
+  ROLE_GONE, goalClosure, goalsOf, isOwnerRole, lawFor, lawRuler, lawsLimit, namesWord, onGoal, ownerRoles, projectGoal, projectHeadFor, projectLaws,
+  refuseOffRole, roleOffState, roleRegistry, rulesConfig, sameAuthor, tagList,
+} from './core/rules-read.mjs';
+import {
+  activeClaims, areaPatterns, areasOverlap, claimsTouched, loadClaims, recentFiles, relTo, releaseTaskClaims, resolveContext, taskClaimArea, underRoot,
+} from './core/claims-store.mjs';
+import { ackEnvNotices, ensureGitignored, ensureLocalIgnores, envChecks, envObservations, shippedProtocol } from './core/env-checks.mjs';
+import {
+  appendTaskEvent, cardLogFile, cardStamp, collapseRepeats, daysSince, digestLag, journalEntries, journalFiles, journalNodeOf, journalSince,
+  journalSinceMs, journalTail, lastDecisionByProject, lastJournalByProject, lastWriteByNode, ownTaskEventFiles, readLogEntries, reflectEntries,
+  reflectLocalFile, sinceToMs, taskEventFiles, taskEventNodeOf,
+} from './core/journal-read.mjs';
+
+export {
+  CONFLICT_RE, MOVED_MARK, RESERVED_CARDS, buildGraph, canonProject, cardHandoffs, cardPath, cardSections, extractLinks, findProjectDuplicates,
+  handoffAgent, handoffOf, hasHeading, isPlaceholder, liveHeading, markerFiles, modeClass, modeOf, namespaceHint, projectAliases, projectCards,
+  projectSlugSet, readCard, readResource, renderHandoff, resourcePath, sectionBody, sectionHeadings, sectionsConfig,
+} from './core/cards-read.mjs';
+export {
+  LAWS_WARN_BYTES, goalClosure, goalsOf, headConf, lawFor, lawsLimit, ownerRoles, projectGoal, projectHeadFor, projectLaws, refuseOffRole,
+  roleOffState, roleRegistry, rulesConfig,
+} from './core/rules-read.mjs';
+export { activeClaims, areaPatterns, areasOverlap, claimsTouched, loadClaims, resolveContext, taskClaimArea } from './core/claims-store.mjs';
+export {
+  HUB_GITIGNORE, ackEnvNotices, clearEnvObservation, commonsProtocol, ensureGitignored, ensureLocalIgnores, envChecks, envObservations, freezeFile,
+  gitignoreMissing, protocolChanges, readFreeze, recordEnvObservation, sectionHashes, staleEnvSessions, trackedNodeLocal, unignoredNodeLocal,
+} from './core/env-checks.mjs';
+export {
+  cardLogEntries, cardLogFile, cardStamp, collapseRepeats, daysSince, digestLag, journalEntries, journalFileEndMs, journalFiles, journalNodeOf,
+  journalSince, journalSinceMs, journalTail, lastDecisionByProject, lastJournalByProject, lastWriteByNode, refMatches, reflectEntries,
+  reflectLocalEntries, reflectLocalFile, sinceToMs, sparklineData, taskEventFiles, taskEventNodeOf,
+} from './core/journal-read.mjs';
 
 export {
   CLAIMS, HISTORY, HUB, HUB_VIA, JOURNAL, JOURNAL_NODE, PRESENCE, PROJ, RESOURCES, TASKS, TASK_EVENTS, TASK_ID_PREFIX, VERSION, commonsTenants,
@@ -30,175 +69,8 @@ export {
 } from './base/fs.mjs';
 export { gitBranch, gitDiffSummary, gitFacts, hubGit, projectMetrics, sh } from './base/git.mjs';
 export { OUTPUT_BUDGET_CHARS, PRESET, capOutput } from './base/output.mjs';
-
-let journalLastMemo = null;   // lastJournalByProject's index in this process; a new hub starts it over
 let tasksMemo = null;         // { stamp, db }: loadTasks in this process; a new hub starts it over
-onBaseChange(() => { journalLastMemo = null; tasksMemo = null; });
-
-export function markerFiles(dir) {
-  const candidates = ['README.md', 'tasks.md', 'TODO.md', 'PLAN.md'];
-  try {
-    for (const f of fs.readdirSync(dir).slice(0, 200)) {
-      if (/master-plan|roadmap|plan/i.test(f) && f.endsWith('.md')) candidates.push(f);
-    }
-  } catch {}
-  return candidates.filter(f => fs.existsSync(path.join(dir, f)));
-}
-
-/* ── Project aliases ──
- * A project gets renamed mid-flight and the old slug keeps its own separate backlog: two
- * slugs of one project both lived here, each holding tasks, with one task's own text
- * documenting the rename. Nothing was wrong with either name — asking for one of them just answered about
- * half the project, silently.
- *
- * HUB/project-aliases.json maps old → canonical ({"old-name": "new-name"}). New writes land on
- * the canonical slug; reads (task list, journal, hub_get) resolve BOTH ways, so querying either
- * name surfaces the whole project. Nothing is renamed on disk: the old cards, events and journal
- * lines stay exactly as they were written, which is what the append-only contract requires. */
-export function projectAliases() {
-  try {
-    const o = JSON.parse(fs.readFileSync(path.join(HUB, 'project-aliases.json'), 'utf8'));
-    const out = {};
-    for (const [k, v] of Object.entries(o)) if (typeof v === 'string' && v) out[slugify(k)] = slugify(v);
-    return out;
-  } catch { return {}; }
-}
-
-/** The canonical slug for a name, following an alias chain and refusing to loop on a cycle. */
-export function canonProject(name) {
-  const al = projectAliases();
-  let cur = slugify(name || '');
-  const seen = new Set();
-  while (al[cur] && !seen.has(cur)) { seen.add(cur); cur = al[cur]; }
-  return cur;
-}
-
-/** Every slug that means this project — the canonical one plus every alias pointing at it. */
-export function projectSlugSet(name) {
-  const canon = canonProject(name);
-  const set = new Set([canon, slugify(name || '')]);
-  for (const from of Object.keys(projectAliases())) if (canonProject(from) === canon) set.add(from);
-  return set;
-}
-
-export function cardPath(name) { return path.join(PROJ, slugify(name) + '.md'); }
-export function readCard(name) {
-  const p = cardPath(name);
-  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
-}
-
-export const CONFLICT_RE = /^<<<<<<< |^=======$|^>>>>>>> /m;
-
-/* ── Tasks (event-sourced) ──
- * Truth lives in append-only per-host logs tasks.<node>.events.jsonl (like the
- * journal): each machine appends only to its own file, so several machines
- * syncing one hub never collide on tasks. tasks.json is a GENERATED CACHE,
- * rebuilt by folding all event files; it is gitignored (runtime, never synced).
- * Events: {ts,node,ev:'add',id,t} · {ts,node,ev:'set',id,patch} · {ts,node,ev:'del',id}
- * · {ts,node,ev:'attempt',id,keyed:'origin',aid,a} · {ts,node,ev:'review',id,keyed:'origin',r}
- * (a cross-project review: r.kind 'need' restates who must rule, 'verdict' is one ruling).
- * The fold is a deterministic reducer (order by ts,node,line) and resolves the
- * one residual hazard — two offline machines minting the same numeric id — by
- * keeping the first and remapping the later add to a fresh id.
- * APPEND-ONLY CONTRACT: these logs only grow. A migration/upgrade MUST append
- * set/backfill events — never rewrite a file or drop fields. The data is
- * intentionally richer than the engine schema (harvest captures fields the tools
- * don't yet surface); an unrecognized field is meaning, not cruft. `hub doctor`
- * flags a non-append-only rewrite. */
-// TASK_EVENTS is defined per-base in setHubBase() above.
-
-export function taskEventFiles() {
-  try {
-    return fs.readdirSync(HUB).filter(f => /^tasks\..+\.events\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f));
-  } catch { return []; }
-}
-
-/* ── Repeated lines in an append-only log ──
- * A synced hub is a git repo, and the natural .gitattributes for append-only logs is
- * `merge=union`: keep both sides of a conflicting hunk instead of stopping to ask. For two
- * machines appending DIFFERENT lines that is exactly right, and it is why a mesh set up that way
- * never produces a sync conflict. What union does NOT do is deduplicate. A line present on both
- * sides survives twice — and the next merge sees the doubled file as one side of the next union,
- * so it compounds. On the hub this was found in, the journal held 27464 lines for 1919 distinct
- * entries, one task log held 5359 events for 519, and single lines appeared up to 33 times.
- *
- * Nothing detects that on its own. Git reports a clean merge, the file is still valid JSONL, every
- * line in it is a line somebody really did write, and append-only was never violated — the log
- * only grew, exactly as promised. Only the COUNTS are wrong, everywhere at once and all agreeing
- * with each other, which reads like corroboration. It is also what fed the 0.9.2 fold bug: union
- * made the replays, the fold minted a task per replay, and 427 tasks read as 1507.
- *
- * The fix belongs in the READER. Not the writer, and not the sync script: shrinking a log on disk
- * would trip the append-only guard in scripts/mesh-sync.sh on every other node, and the events
- * were never wrong — only the view built from them was. Byte-identical lines are indistinguishable
- * to every reader by construction, so keeping the first is lossless in the only sense available
- * here. The cost is real and small, and stating it is the point: two genuinely separate events
- * that serialize identically (same node, same minute, same text) now count once.
- *
- * Dedup is scoped per node log FAMILY — a node's live log plus the month archives journalAppend
- * rotates out — and never across nodes. A journal entry carries no node field, so the file name is
- * the only place that distinction lives; two nodes that happen to write the same line keep both.
- * `hub doctor` reports the inflation via logDuplication(), because serving a corrected number
- * while the files quietly keep the duplicates would be the same lie one level down. */
-/* What the dedup keeps of a line: its length and two independent 32-bit hashes, not the line. The
- * set held every line of every journal, 78 MB of strings on a fleet hub, for as long as a read
- * lasted. Two different lines of one node agree on all three about once in 2^64. */
-function lineKey(line) {
-  let a = 0x811c9dc5, b = 5381;
-  for (let i = 0; i < line.length; i++) {
-    const c = line.charCodeAt(i);
-    a = Math.imul(a ^ c, 0x01000193);
-    b = (Math.imul(b, 33) + c) | 0;
-  }
-  return line.length.toString(36) + '.' + (a >>> 0).toString(36) + '.' + (b >>> 0).toString(36);
-}
-/* `beforeMs`: a line whose leading "ts" is older than this is passed over unparsed. A reader with a
- * window filters by entry anyway, and parsing every line of a month only to drop it was most of the
- * cost of a brief. A line whose ts cannot be read there is parsed, as before. */
-const LEAD_TS_RE = /^\{"ts":"([^"]{10,25})"/;
-function* readLogEntries(files, nodeOf, beforeMs = -Infinity) {
-  const seen = new Map();                       // node family -> keys of the lines already yielded
-  for (const f of files) {
-    const node = nodeOf(path.basename(f));
-    let dup = seen.get(node);
-    if (!dup) seen.set(node, dup = new Set());
-    let raw;
-    try { raw = fs.readFileSync(f, 'utf8'); } catch { continue; }
-    let idx = 0;
-    for (const l of raw.split('\n')) {
-      const line = l.trim();
-      if (!line) continue;
-      if (beforeMs > -Infinity) {
-        const m = LEAD_TS_RE.exec(line);
-        if (m) { const t = parseTs(m[1]).getTime(); if (t < beforeMs) continue; }
-      }
-      const key = lineKey(line);
-      if (dup.has(key)) continue;
-      dup.add(key);
-      let e;
-      try { e = JSON.parse(line); } catch { continue; }
-      yield { e, node, idx: idx++ };
-    }
-  }
-}
-
-/* journal.<node>.jsonl, and the month archives rotated out of it as
- * journal.<node>-<YYYY-MM>[.<n>].jsonl — all one node. */
-export const journalNodeOf = (base) => {
-  const m = base.match(/^journal\.(.+)\.jsonl$/);
-  if (!m) return '';                                    // legacy single-file journal.jsonl
-  return m[1].replace(/-\d{4}-\d{2}(\.\d+)?$/, '');
-};
-export const taskEventNodeOf = (base) => ((base.match(/^tasks\.(.+)\.events\.jsonl$/) || [])[1] || 'node').replace(/-\d{4}-\d{2}(\.\d+)?$/, '');
-/** This node's task event files: its segments (see rotateSegment) and the live log. */
-const ownTaskEventFiles = () => taskEventFiles().filter(f => taskEventNodeOf(path.basename(f)) === JOURNAL_NODE);
-/** One event onto this node's task log, the log moved aside first once it is a full segment.
- *  Called under the TASK_EVENTS lock, as every writer of the log is. */
-function appendTaskEvent(ev) {
-  rotateSegment(TASK_EVENTS, (ym, n) => path.join(HUB, `tasks.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.events.jsonl`));
-  appendWhole(TASK_EVENTS, JSON.stringify(ev) + '\n');
-  shareMode(TASK_EVENTS);
-}
+onBaseChange(() => { tasksMemo = null; });
 
 // Numeric compare, not string: '0.9.10' is NEWER than '0.9.2' and sorts before it as text.
 export function cmpVersion(a, b) {
@@ -577,30 +449,6 @@ function loadTasksFromDisk() {
   } catch { return rebuildTaskCache(); }
 }
 
-/* ── Claims ── */
-export function loadClaims() {
-  return readJson(CLAIMS, { claims: [] });
-}
-
-export function activeClaims(claims) {
-  const nowMs = Date.now();
-  return claims.filter(c => {
-    const ttl = c.ttlMin ?? 240;
-    if (ttl === 0) return false;
-    return nowMs < parseTs(c.since).getTime() + ttl * 60000;
-  });
-}
-
-/* ── Journal ── */
-export function journalFiles() {
-  try {
-    return fs.readdirSync(HUB)
-      .filter(f => /^journal.*\.jsonl$/.test(f))
-      .sort()
-      .map(f => path.join(HUB, f));
-  } catch { return []; }
-}
-
 /* The life braid: entries that never leave this machine (docs/narrative-layer.md). A separate
  * file, gitignored, never mesh-synced — and NOT a separate reader: journalFiles() picks it up, so
  * an agent writing the weekly chapter sees it, which is the one thing it is for. Every entry
@@ -615,32 +463,11 @@ export function journalAppendPrivate(entry) {
   withLock(target, () => { appendWhole(target, JSON.stringify({ ...entry, private: true }) + '\n'); });
   return target;
 }
-
-/* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the
- * shared journal they were a third of a day's 2000 entries, read by every node and every
- * whatsnew, and what they are for is a role's own loop and its head's digest (hub reflect, the
- * law candidates, recall), which read them here. Gitignored, never mesh-synced, and not a journal
- * file, so whatsnew, brief and the cards do not see them. */
-export const reflectLocalFile = () => path.join(HUB, 'reflect.local.jsonl');
 export function reflectAppendLocal(entry) {
   const target = reflectLocalFile();
   if (!ensureLocalIgnores()) ensureGitignored('reflect.local.jsonl');
   withLock(target, () => { appendWhole(target, JSON.stringify(entry) + '\n'); });
   return target;
-}
-/** The journal's entries and this machine's reflections, since `sinceMs`: what reflection readers read. */
-export function* reflectEntries(sinceMs = -Infinity) {
-  yield* journalEntries(sinceMs);
-  yield* reflectLocalEntries(sinceMs);
-}
-/** This machine's reflections alone. */
-export function* reflectLocalEntries(sinceMs = -Infinity) {
-  let text = ''; try { text = fs.readFileSync(reflectLocalFile(), 'utf8'); } catch { return; }
-  for (const l of text.split('\n')) {
-    if (!l) continue;
-    let e; try { e = JSON.parse(l); } catch { continue; }
-    if (parseTs(e.ts).getTime() >= sinceMs) yield e;
-  }
 }
 
 /* The one human in the fleet was the only member of it who did not exist in `hub presence`.
@@ -675,200 +502,9 @@ export function journalAppend(entry) {
     shareMode(JOURNAL);
   });
 }
-
-/* The card log: what each write did to a card (cardTrace), one file per node, mesh-synced like the
- * journal and NOT a journal file (task 387). As journal entries, card patches and sections were a
- * tenth of a day's entries, read by every whatsnew and brief while saying nothing a reader acts
- * on; the trace still answers "did my write land" (hub log shows it). A handoff, a decision or a
- * report's own entry keeps its trace on itself. */
-export const cardLogFile = () => path.join(HUB, `cards.${JOURNAL_NODE}.jsonl`);
 export function cardLogAppend(entry) {
   const f = cardLogFile();
   withLock(f, () => { appendWhole(f, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n'); shareMode(f); });
-}
-/** The card log's entries, of one project or all, since `sinceMs`, oldest first. */
-export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = null } = {}) {
-  let files = []; try { files = fs.readdirSync(HUB).filter(f => /^cards\..+\.jsonl$/.test(f)).map(f => path.join(HUB, f)); } catch {}
-  const set = project ? projectSlugSet(project) : null;
-  const out = [];
-  for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
-    for (const l of text.split('\n')) {
-      if (!l) continue;
-      let e; try { e = JSON.parse(l); } catch { continue; }
-      if ((!set || set.has(e.project)) && (!agent || e.agent === agent) && parseTs(e.ts).getTime() >= sinceMs) out.push(e);
-    }
-  }
-  return out.sort((x, y) => (x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0));
-}
-
-/* A month archive is rotated out of the live log DURING its month (journalAppend names it by the
- * month it was cut in), so nothing in it is newer than that month's end. A reader with a cutoff
- * after that never needs to open it: the board asked for seven days every 30 seconds and read and
- * parsed every archive since the hub began, then threw all but a week away. The live log and any
- * file not named like an archive can hold anything, so they are always read. */
-export function journalFileEndMs(base) {
-  const m = /^journal\..+-(\d{4})-(\d{2})(?:\.\d+)?\.jsonl$/.exec(base);
-  return m ? Date.UTC(+m[1], +m[2], 1) : Infinity;    // month m[2] is 1-based: as an index, the next month
-}
-/** Every journal entry, each node's repeated lines dropped (see readLogEntries), in file order.
- *  With `sinceMs`, month archives that end before it are not read (see journalFileEndMs); the
- *  caller still filters by entry, since the files that are read hold older lines too. */
-export function* journalEntries(sinceMs = -Infinity) {
-  const files = journalFiles().filter(f => journalFileEndMs(path.basename(f)) > sinceMs);
-  for (const { e } of readLogEntries(files, journalNodeOf, sinceMs)) yield e;
-}
-
-/* A card's last touch: the `- synced:` line hub sync writes or the `- set:` line card-set writes,
- * with its author when the line names one. */
-const CARD_STAMP_RE = /- (?:synced|set): (\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)(?: by ([^\n]+))?/;
-export function cardStamp(text) {
-  const m = CARD_STAMP_RE.exec(text || '');
-  return { at: m ? m[1] : null, by: m && m[2] ? m[2].trim() || null : null };
-}
-/** Whole days from `ts` to now, never negative. */
-export const daysSince = (ts, nowMs = Date.now()) => Math.max(0, Math.floor((nowMs - parseTs(ts).getTime()) / 86400000));
-
-/* The last `n` entries, of one project or all. `sinceMs`, `agent` and `to` narrow them first: a
- * window skips the journal files that end before it, and `to` is a role among the comma-joined
- * addressees of an entry. n = Infinity keeps every entry that passes. */
-/* A commit as a reference matches by prefix either way: a gate holds the full id, a head may write seven digits. */
-export const refMatches = (have, want) => {
-  const a = String(have || '').toLowerCase(), b = String(want || '').toLowerCase();
-  return a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
-};
-export function journalTail(project, n = 12, { sinceMs = null, agent = null, to = null, kind = null, verdict = null, ref = null } = {}) {
-  const all = [...journalEntries(sinceMs ?? -Infinity)];
-  all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)); // merge multiple per-host files by time
-  // Alias-aware: entries written under a project's OLD slug belong to the same project, and a
-  // reader asking about either name wants both halves of the trail.
-  const set = project ? projectSlugSet(project) : null;
-  const filtered = all.filter(e => (!set || set.has(e.project)) && (!agent || e.agent === agent) &&
-    (!to || String(e.to ?? '').split(',').map(x => x.trim()).includes(to)) &&
-    (!kind || e.kind === kind) && (!verdict || e.verdict === verdict) && (!ref || refMatches(e.ref, ref)) &&
-    (sinceMs == null || parseTs(e.ts).getTime() >= sinceMs));
-  return n === Infinity ? filtered : filtered.slice(-n);
-}
-
-/* Newest journal timestamp per project, in ONE pass over the merged journal.
- * The freshness contract a card owes its reader is not "was it touched lately" but
- * "does it still describe what the project has been doing": a card can be days old and
- * perfectly true on a quiet project, while a busy one goes wrong within a day. So the
- * signal is the GAP between the card's last touch and the project's last journal entry
- * (one card here sat 33 days behind its own journal). Compared through parseTs, not as strings —
- * the journal carries both "YYYY-MM-DD HH:MM" and ISO stamps, and ' ' sorts before 'T'. */
-/* Kinds the TRACKER writes about its own records, as opposed to anything a session reported.
- * They are excluded from the freshness signal, and that exclusion is load-bearing: filing an
- * incident is itself a journal entry for that project, so `hub audit` moved every project's
- * journal forward and then, on its next run, reported those same projects as having cards that
- * trail their journal — an incident generated by the act of filing an incident. A weekly pass
- * would have grown its own backlog forever, through a route the keyed dedup does not cover.
- * A card is behind when WORK it does not reflect has happened, not when the tracker took notes.
- * `card` is the record of a card write that had no entry of its own to ride on (see cardTrace):
- * the write is the work, and its record moving the journal on would put the card behind itself. */
-const BOOKKEEPING_KINDS = new Set(['task', 'audit', 'card', 'reaction']);
-
-/* Each project's last journal entry. This read every journal line there is, 78 MB on a fleet hub,
- * on every hub_report, hub_context and hub_brief, and more than once in a brief: one MCP server
- * held 1.1 GB after its first calls. The answer is a maximum, so it is kept per FILE: the month
- * archives never change, and a file is read again only when its size or mtime moved. Repeated lines
- * (readLogEntries) cannot change a maximum, so no dedup is needed here. Kept in this process and in
- * <hub>/.cache/journal-last.json (node-local, never synced), stamped with the version that wrote it. */
-const JOURNAL_LAST = () => path.join(HUB, '.cache', 'journal-last.json');
-const JOURNAL_LAST_FORMAT = 3;      // what a file's entry holds: bump it when that changes
-const later = (a, b) => !a || parseTs(a).getTime() < parseTs(b).getTime();
-function lastByProjectOf(f) {
-  const last = {}, decision = {};
-  let write = null;                              // the file's newest entry of any kind
-  let raw; try { raw = fs.readFileSync(f, 'utf8'); } catch { return { last, decision, write }; }
-  for (const l of raw.split('\n')) {
-    const m = LEAD_TS_RE.exec(l);
-    if (m && later(write, m[1])) write = m[1];
-    if (m ? !l.includes('"project"') : !l.trim()) continue;   // a line without a leading ts is parsed for it
-    let e; try { e = JSON.parse(l); } catch { continue; }
-    if (!e || !e.ts) continue;
-    if (!m && later(write, e.ts)) write = e.ts;
-    if (!e.project) continue;
-    if (e.kind === 'decision' && later(decision[e.project], e.ts)) decision[e.project] = e.ts;
-    if (!BOOKKEEPING_KINDS.has(e.kind) && later(last[e.project], e.ts)) last[e.project] = e.ts;
-  }
-  return { last, decision, write };
-}
-/** Per journal file, { size, mtimeMs, last, decision }: kept up to date, read again only on change. */
-function journalLastIndex() {
-  if (!journalLastMemo) {
-    const disk = readJson(JOURNAL_LAST(), null);
-    journalLastMemo = { files: disk && disk.version === VERSION && disk.format === JOURNAL_LAST_FORMAT && disk.files && typeof disk.files === 'object' ? disk.files : {} };
-  }
-  const files = {}; let changed = false;
-  for (const f of journalFiles()) {
-    const base = path.basename(f);
-    let st; try { st = fs.statSync(f); } catch { continue; }
-    const had = journalLastMemo.files[base];
-    if (had && had.size === st.size && had.mtimeMs === st.mtimeMs) { files[base] = had; continue; }
-    files[base] = { size: st.size, mtimeMs: st.mtimeMs, ...lastByProjectOf(f) };
-    changed = true;
-  }
-  if (Object.keys(journalLastMemo.files).some(b => !files[b])) changed = true;
-  journalLastMemo.files = files;
-  if (changed && !READ_ONLY) {
-    try {
-      if (!ensureLocalIgnores()) ensureGitignored('.cache/');
-      const cdir = path.dirname(JOURNAL_LAST());
-      if (!fs.existsSync(cdir)) {
-        fs.mkdirSync(cdir, { recursive: true });
-        // a hub shared by a group (the fleet's) is written by several users: so is its cache
-        if (fs.statSync(HUB).mode & 0o020) fs.chmodSync(cdir, fs.statSync(cdir).mode | 0o070);
-      }
-      atomicWrite(JOURNAL_LAST(), JSON.stringify({ version: VERSION, format: JOURNAL_LAST_FORMAT, files }));
-    } catch {}
-  }
-  return files;
-}
-function mergeLast(field) {
-  const out = {};
-  for (const x of Object.values(journalLastIndex()))
-    for (const [p, ts] of Object.entries(x[field] || {})) if (later(out[p], ts)) out[p] = ts;
-  return out;
-}
-export function lastJournalByProject() { return mergeLast('last'); }
-/** Each project's last `decision` entry, from the same index. */
-export function lastDecisionByProject() { return mergeLast('decision'); }
-/** Each node's newest journal entry of any kind, from the same index: { node: ts }. */
-export function lastWriteByNode() {
-  const out = {};
-  for (const [base, x] of Object.entries(journalLastIndex())) {
-    const node = journalNodeOf(base) || 'legacy';
-    if (x.write && later(out[node], x.write)) out[node] = x.write;
-  }
-  return out;
-}
-
-/** How far a card's digest trails its project's own journal, or null if it doesn't. */
-export function digestLag(cardTouchedAt, lastJournalAt, staleDays) {
-  if (!cardTouchedAt || cardTouchedAt === '?' || !lastJournalAt) return null;
-  const behind = Math.floor((parseTs(lastJournalAt).getTime() - parseTs(cardTouchedAt).getTime()) / 86400000);
-  return behind >= staleDays ? { daysBehind: behind, lastJournal: lastJournalAt } : null;
-}
-
-/* Identical entries — same kind, project, author and text — folded into the newest one with
- * `times` and `firstTs`. Four of six lines in one hub_whatsnew were bookkeeping, two of them the
- * same "resource set" twice (task maple-83); an agent's context is the budget this spends.
- * Lossless for a reader: nothing distinguishes the copies but their timestamps, and both are
- * kept. Entries stay newest-first, exactly as journalSince returns them. Two card writes with the
- * same text are not copies when they left the card at different sizes, so the size is in the key. */
-export function collapseRepeats(entries) {
-  const seen = new Map();
-  const out = [];
-  for (const e of entries) {
-    const k = [e.kind, e.project, e.agent, e.text, e.card ? e.card.bytes : ''].join('\u0000');
-    const cur = seen.get(k);
-    if (cur) { cur.times = (cur.times || 1) + 1; cur.firstTs = e.ts; continue; }
-    const copy = { ...e };
-    seen.set(k, copy);
-    out.push(copy);
-  }
-  return out;
 }
 
 /* What a card write did, carried by the journal entry that records it. A head read its card in
@@ -891,131 +527,6 @@ export function cardTrace(before, after, sections, op, moved = []) {
 export const cardTraceText = (c) => `card${c.sections.length ? ' ' + c.sections.join(', ') : ''}: ${c.bytes} B, ` +
   (c.created ? 'new' : (c.delta < 0 ? '' : '+') + c.delta) + (c.rotated ? ', rotated ' + c.rotated.join(', ') : '');
 
-export function journalSince(hours) { return journalSinceMs(Date.now() - hours * 3600000); }
-
-/** Monthly journal entry counts for the sparkline chart.
- *  Returns [{month: "2026-01", label: "Jan", count: 42}, ...] sorted chronologically. */
-export function sparklineData() {
-  const months = new Map();
-  for (const e of journalEntries()) {
-    if (!e.ts) continue;
-    const m = e.ts.slice(0, 7); // YYYY-MM
-    months.set(m, (months.get(m) || 0) + 1);
-  }
-  const labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  const out = [...months.entries()]
-    .map(([month, count]) => ({ month, label: labels[parseInt(month.slice(5,7),10)-1] || month, count }))
-    .sort((a, b) => a.month < b.month ? -1 : a.month > b.month ? 1 : 0);
-  return out;
-}
-/* Entries at or after an absolute instant. Callers that hold an instant use this rather than
- * converting to hours and back: the round trip through floating point can land a hair past the
- * instant and drop the entry written in that very minute. */
-export function journalSinceMs(cutoff) {
-  const all = [];
-  for (const e of journalEntries(cutoff)) {
-    if (parseTs(e.ts).getTime() >= cutoff) all.push(e);
-  }
-  all.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0)); // merge per-host files by time
-  return all.reverse(); // newest first
-}
-
-/* ── Rules: which of them are checks, and which are only wishes ──
- * A rule written as prose gets broken; a rule that is a check does not. That is the whole
- * finding behind this file — gates expired silently for weeks, and attention diverged from
- * what the cards declared by an order of magnitude, while both rules sat plainly written down.
- *
- * HUB/rules.json, one file, two sections:
- *   { "strict": { "<lintId>": true, ... },
- *     "laws":   { "<lintId or audit finding id>": { "text": "<the rule, verbatim>",
- *                                                   "since": "YYYY-MM-DD", "source": "AGENTS.md" } } }
- *
- * `strict` is OPT-IN and empty by default: hubd never starts refusing work because it was
- * upgraded. `laws` is what an incident QUOTES — the point of the audit is that the only
- * authority a person reliably accepts is their own past self, with a date on it. Without a
- * local law the finding still fires; it just cites the engine's own wording and says so. */
-export function rulesConfig() {
-  const o = readJson(path.join(HUB, 'rules.json'), {});
-  const strict = (o.strict && typeof o.strict === 'object') ? o.strict : {};
-  const laws = (o.laws && typeof o.laws === 'object') ? o.laws : {};
-  // Which projects are money bets. DECLARED, never inferred: most cards in a real hub say
-  // outright that they are not one ("not a money bet — craft"), and a gate-needs-a-date check
-  // run over all of them produced 11 findings where the rule covers a handful. A check that
-  // cries about things its rule does not cover is how a check stops being read.
-  const money = Array.isArray(o.money) ? o.money.map(slugify) : [];
-  return { strict, laws, money };
-}
-
-/** The law behind a finding: the owner's own words with the date they wrote them, if declared. */
-export function lawFor(id, fallback) {
-  const l = rulesConfig().laws[id];
-  if (l && typeof l === 'object' && l.text) {
-    return { text: String(l.text), since: l.since || null, source: l.source || null, declared: true };
-  }
-  return { text: fallback, since: null, source: null, declared: false };
-}
-
-/** The body of one "## Heading" section, or null. Read-side twin of editSection. */
-export function sectionBody(text, heading) {
-  const m = headingRe(heading).exec(String(text || ''));
-  if (!m) return null;
-  const start = m.index + m[0].length;
-  const rest = String(text).slice(start);
-  const nm = rest.match(/\n## /);
-  return (nm ? rest.slice(0, nm.index) : rest).trim();
-}
-
-/** A card as data: the text above its first "## " heading, then every section in file order, each
- *  body cut the way sectionBody cuts it. */
-export function cardSections(text) {
-  const s = String(text || '');
-  const heads = [...s.matchAll(/^## (.*)$/gm)];
-  const sections = heads.map((m, i) => ({
-    heading: m[1].trim(),
-    body: s.slice(m.index + m[0].length, i + 1 < heads.length ? heads[i + 1].index : s.length).trim(),
-  }));
-  return { preamble: (heads.length ? s.slice(0, heads[0].index) : s).trim(), sections };
-}
-
-/* ── Handoffs ──
- * A handoff is where one agent's work stands for whoever picks it up: a "## Handoff <agent>"
- * section of the project card, one per agent, replaced whole on each write. A fleet wrote them with
- * hub_section_add(mode:"set") and read them back by cutting the card with awk, and the hub filed
- * every one as a note. HANDOFF: in hub_report writes the same section, the journal files it under
- * its own kind, and hub_context hands it to the next session. Its date is the first stamp of its
- * entry, the hub's own UTC, which is what the awk readers parse too. */
-const HANDOFF_HEADING = /^Handoff\s+(.+)$/i;
-const HANDOFF_STAMP = /^[-*+]\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\b/gm;
-export const handoffAgent = (heading) => (HANDOFF_HEADING.exec(String(heading || '').trim()) || [])[1] || null;
-
-/** A handoff's section body: one dated entry, HANDOFF: lines after the first as its continuation,
- *  so every reader takes it as one entry. */
-export function renderHandoff(lines) {
-  const [first, ...rest] = lines.map(l => String(l).trim()).filter(Boolean);
-  return [`- ${now()}: ${first}`, ...rest.map(l => '  ' + l)].join('\n');
-}
-
-/** One "## Handoff <agent>" section as {agent, at, ageHours, text}, or null. A section written by
- *  hand or appended to holds several dated entries: `at` is the newest, and the text is left whole. */
-export function handoffOf(heading, body, nowMs = Date.now()) {
-  const agent = handoffAgent(heading);
-  if (!agent || isPlaceholder(body)) return null;
-  const stamps = [...String(body).matchAll(HANDOFF_STAMP)].map(m => m[1]).sort();
-  const at = stamps.length ? stamps[stamps.length - 1] : (String(body).match(/\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?/) || [null])[0];
-  const ms = at ? parseTs(at).getTime() : NaN;
-  const lead = /^[-*+]\s+\d{4}-\d{2}-\d{2} \d{2}:\d{2}:?\s*/;
-  const text = stamps.length === 1 && lead.test(body) ? String(body).replace(lead, '').replace(/\n {2}/g, '\n') : String(body);
-  return { agent, at, ageHours: Number.isFinite(ms) ? Math.max(0, Math.round((nowMs - ms) / 360000) / 10) : null, text };
-}
-
-/** Every handoff a card holds, newest first; an agent with two sections counts its newest. */
-export function cardHandoffs(card, nowMs = Date.now()) {
-  const seen = new Set();
-  return cardSections(card).sections.map(s => handoffOf(s.heading, s.body, nowMs)).filter(Boolean)
-    .sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')))
-    .filter(h => !seen.has(h.agent.toLowerCase()) && seen.add(h.agent.toLowerCase()));
-}
-
 /* `hub card show`: a card read back, whole or one section. Writing a card had a command and reading
  * one had none, so a fleet cut a role's "## Handoff <role>" out of the file with awk. `section`
  * is a heading, matched as every writer matches one (case and trailing blanks aside), or a section
@@ -1035,79 +546,6 @@ export function runCardShow(a = {}) {
   const same = sections.filter(x => x.heading.toLowerCase() === heading.toLowerCase());
   return { project, file, section: want, heading: same.length ? same[0].heading : heading,
     body: same.length ? same[0].body : null, repeated: same.length };
-}
-
-const headingFor = (key) => (sectionsConfig().find(s => s.key === key) || {}).heading || key;
-export const isPlaceholder = (body) => !body || /^<[^>]*>$/.test(body.trim());
-
-/** A project's declared MODE — a bare "MODE: ..." line anywhere in its card. */
-export function modeOf(card) {
-  const m = String(card || '').match(/^MODE:\s*(.+)$/m);
-  return m ? m[1].trim() : null;
-}
-// Deliberately coarse: three buckets is all any check here needs, and a card's MODE is prose.
-export function modeClass(mode) {
-  const v = String(mode || '').toLowerCase();
-  if (!v) return null;
-  if (/\bidea\b|seed/.test(v)) return 'idea';
-  if (/background|slow.?burn|\bjob\b|dormant|paused/.test(v)) return 'background';
-  if (/active|shipped|money|revenue|launch/.test(v)) return 'active';
-  return 'other';
-}
-
-// Reserved cards (operator) live in projects/ so that every card tool reaches them for free, but
-// they are NOT projects: counting one as a project would have it audited for gates it cannot have
-// and listed in a status table it does not belong in. Recall asks for them on purpose.
-export function projectCards({ includeReserved = false } = {}) {
-  const out = [];
-  try {
-    for (const f of fs.readdirSync(PROJ).filter(f => f.endsWith('.md'))) {
-      const slug = f.replace(/\.md$/, '');
-      if (!includeReserved && RESERVED_CARDS.has(slug)) continue;
-      try { out.push({ slug, text: fs.readFileSync(path.join(PROJ, f), 'utf8') }); } catch {}
-    }
-  } catch {}
-  return out;
-}
-
-/** Find project cards that likely represent the same real project under different slugs.
- *  Compares by `path:` frontmatter field (basename) and `repo:` URL. Returns pairs of
- *  [canonical, duplicate] slugs — the canonical is the one with more journal entries.
- *  Does NOT modify anything; lint/doctor use this to warn, cards merge uses it to suggest. */
-export function findProjectDuplicates() {
-  const cards = projectCards({ includeReserved: false });
-  const dupes = [];
-  // Group by basename of the `path:` frontmatter field
-  const byPath = new Map();
-  const byRepo = new Map();
-  for (const c of cards) {
-    const pathM = c.text.match(/^- path:\s*(.+)$/m);
-    const repoM = c.text.match(/^- repo:\s*(.+)$/m);
-    if (pathM) {
-      const base = path.basename(pathM[1].trim());
-      if (!byPath.has(base)) byPath.set(base, []);
-      byPath.get(base).push(c.slug);
-    }
-    if (repoM) {
-      const repo = repoM[1].trim().replace(/\.git$/, '').toLowerCase();
-      if (!byRepo.has(repo)) byRepo.set(repo, []);
-      byRepo.get(repo).push(c.slug);
-    }
-  }
-  // Collect pairs from path-based groups
-  for (const [base, slugs] of byPath) {
-    if (slugs.length < 2) continue;
-    for (let i = 1; i < slugs.length; i++) dupes.push([slugs[0], slugs[i]]);
-  }
-  // Add pairs from repo-based groups (skip if already covered by path)
-  for (const [repo, slugs] of byRepo) {
-    if (slugs.length < 2) continue;
-    for (let i = 1; i < slugs.length; i++) {
-      const pair = [slugs[0], slugs[i]];
-      if (!dupes.some(d => d[0] === pair[0] && d[1] === pair[1])) dupes.push(pair);
-    }
-  }
-  return dupes;
 }
 
 /**
@@ -1868,500 +1306,6 @@ export function runReview(a = {}) {
   };
 }
 
-/* ── Tool implementations ── */
-
-// Sync owns only the meta block, ## Digest and ## Facts (auto). Everything an
-// owner wrote by hand — YAML frontmatter (harvest cards: status/parent/related/
-// owner_kind) and a plain "## Facts" section — must survive a rewrite verbatim.
-function cardFrontmatter(text) {
-  if (!text || !text.startsWith('---\n')) return '';
-  const lines = text.split('\n');
-  for (let i = 1; i < lines.length; i++) {
-    if (/^---\s*$/.test(lines[i])) return lines.slice(0, i + 1).join('\n') + '\n';
-  }
-  return '';
-}
-
-/** The folder a card's meta block records (`- path:`, written by hub_sync), or null. Read above
- *  the first section only, so a hand-written "- path:" line in a section is never taken for it. */
-function cardRecordedPath(text) {
-  if (!text) return null;
-  const head = text.split(/^## /m)[0];
-  const m = head.match(/^- path: (.+)$/m);
-  return m ? m[1].trim() || null : null;
-}
-
-// The writer regenerates ONLY the meta block, ## Digest and (on sync) ## Facts (auto).
-// EVERY other section the owner wrote — the plain "## Facts" plus any hand sections
-// (roadmap, gates, market, decisions, ...) — must survive a rewrite verbatim, in order.
-// why: an earlier version kept only "## Facts" and silently dropped the rest, deleting
-// curated card content on every sync/card-set. Cards only grow unless the owner edits
-// them by hand; a tool rewrite must never strip a section it does not own.
-function cardPreservedSections(text, owned) {
-  if (!text) return '';
-  const heads = [];
-  const re = /^## .+$/gm;
-  let m;
-  while ((m = re.exec(text))) heads.push({ i: m.index, h: m[0].replace(/[ \t]+$/, '') });
-  const keep = [];
-  for (let k = 0; k < heads.length; k++) {
-    const end = k + 1 < heads.length ? heads[k + 1].i : text.length;
-    if (!owned.has(heads[k].h)) keep.push(text.slice(heads[k].i, end).trimEnd());
-  }
-  return keep.length ? keep.join('\n\n') + '\n' : '';
-}
-
-// The canonical card sections — the SINGLE i18n source for BOTH the new-card scaffold
-// AND the structured-report router, so the two can never drift (the whole point of 0.2.0).
-// The engine owns ## Digest and ## Facts (auto); these are the owner sections. Default
-// headings/hints are English (public code stays ASCII). An instance localises ALL of them
-// in ONE file, HUB/sections.json: { "<key>": "<heading>" | {"heading":..,"hint":..} },
-// merged by key. (card-template.md is a deprecated freeform escape hatch; report-sections.json
-// is a deprecated alias of sections.json — both still honoured for back-compat.)
-const SECTIONS_DEFAULT = [
-  { key: 'next',          heading: 'Next step',          hint: 'the one next action — who, by when' },
-  { key: 'gates',         heading: 'Gates',              hint: 'kill / scale criteria — name the honest metric to judge by, not vanity' },
-  { key: 'metrics',       heading: 'Metrics',            hint: 'current honest readings' },
-  { key: 'market',        heading: 'Market',             hint: 'who it is for; is paying demand proven?' },
-  { key: 'facts',         heading: 'Facts & hypotheses', hint: 'what is known (fact) vs what is being tested (hypothesis)' },
-  { key: 'decisions',     heading: 'Decisions',          hint: 'append-only log: decision · why · date' },
-  { key: 'communication', heading: 'Communication',      hint: 'what has gone out externally vs what is still queued' },
-  // Read, not scaffolded: a card has it when someone writes it (hub section add <slug> goal "..." --by <you> --set).
-  { key: 'goal',          heading: 'Goal',               hint: 'what the track is for, in a line the summary quotes', scaffold: false },
-  // On a fleet role's card: an entry quoting an escalation's "<date> · from <role> · id <id>" answers it (escalations.mjs).
-  { key: 'owner-decisions', heading: 'Owner decisions',  hint: 'the owner\'s answers to escalations, each quoting the escalation\'s "<date> · from <role> · id <id>"', scaffold: false },
-  // Written by hub reflect --accept, read into hub_context: the rules the project's head accepted.
-  // Written by hub goal, read by hub now and hub plan: the one task (an epic) the project works toward.
-  { key: 'goal',          heading: 'Goal',               hint: 'the task the project works toward, set by its head (hub goal); hub now hands out its parts first', scaffold: false },
-  { key: 'laws',          heading: 'Laws',               hint: 'the rules the project\'s head accepted from its roles\' reflections (hub reflect --promote); never rotated out', scaffold: false },
-];
-export function sectionsConfig() {
-  // `defaultHeading` survives the override: a card written before sections.json existed (or on a
-  // node with another locale) carries the English heading, and a writer that only knows the local
-  // one used to miss it and start a second section beside it (task maple-112). `aliases` is
-  // for headings an instance DECLARES as the same section — never guessed, because a hand-written
-  // section that merely looks similar may hold something else.
-  const cfg = SECTIONS_DEFAULT.map(s => ({ ...s, defaultHeading: s.heading, aliases: [] }));
-  for (const fname of ['sections.json', 'report-sections.json']) {   // report-sections.json = deprecated alias
-    try {
-      const f = path.join(HUB, fname);
-      if (!fs.existsSync(f)) continue;
-      const o = JSON.parse(fs.readFileSync(f, 'utf8'));
-      for (const s of cfg) {
-        const ov = o[s.key];
-        if (typeof ov === 'string') s.heading = ov;
-        else if (ov && typeof ov === 'object') {
-          if (ov.heading) s.heading = ov.heading;
-          if (ov.hint) s.hint = ov.hint;
-          if (Array.isArray(ov.aliases)) s.aliases = ov.aliases.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
-        }
-      }
-      return cfg;   // first file found wins (sections.json preferred)
-    } catch {}
-  }
-  return cfg;
-}
-
-/** Every heading that means section `key`, most preferred first: configured, default, aliases. */
-export function sectionHeadings(key) {
-  const s = sectionsConfig().find(x => x.key === key);
-  if (!s) return [];
-  const seen = new Set(), out = [];
-  for (const h of [s.heading, s.defaultHeading, ...s.aliases]) {
-    const k = h.toLowerCase();
-    if (!seen.has(k)) { seen.add(k); out.push(h); }
-  }
-  return out;
-}
-
-const headingRe = (heading) => new RegExp('^## ' + escRe(heading) + '[ \\t]*$', 'mi');
-/** Is "## heading" in this text — case-insensitive, trailing blanks ignored, like every writer here. */
-export function hasHeading(text, heading) { return headingRe(heading).test(String(text || '')); }
-
-/** The heading section `key` actually lives under in THIS card, or the configured one to create. */
-export function liveHeading(text, key) {
-  const all = sectionHeadings(key);
-  for (const h of all) {
-    const m = headingRe(h).exec(String(text || ''));
-    if (m) return m[0].slice(3).trim();
-  }
-  return all[0] || key;
-}
-
-// "Buttons" (task #159): which queue roles are HUMAN owners, not agents — the
-// distinction that turns a plain queue-depth number into "N buttons waiting".
-// A plain JSON array of role names in HUB/owner-roles.json (mirrors sectionsConfig's
-// file-config pattern); default empty so an instance that hasn't configured it just
-// gets no button rollup, not a guess at who "the owner" is.
-export function ownerRoles() {
-  try {
-    const arr = JSON.parse(fs.readFileSync(path.join(HUB, 'owner-roles.json'), 'utf8'));
-    return Array.isArray(arr) ? arr.filter(r => typeof r === 'string' && r) : [];
-  } catch { return []; }
-}
-
-// Materialise the agent-facing protocol (prompts/protocol.md, shipped with the code) into
-// HUB/HUBD.md, stamped with the installed version. GENERATED per-node artifact (like tasks.json):
-// gitignored, never mesh-synced — so two nodes on different versions never fight over it and each
-// node's HUBD.md matches the code running there. Any `hub` run / daemon start / `hub upgrade`
-// refreshes it when the stamp != installed version. This is how a hubd upgrade's new instructions
-// reach every ~/.hubd (yours and other users'), including agents that read the files directly.
-// Ensure one literal line is present in HUB/.gitignore, appending it if missing.
-// Runs unconditionally (not just when HUBD.md is (re)written) so an upgraded
-// hubd on an EXISTING ~/.hubd still gets new runtime-only paths ignored before
-// anything writes to them — mesh-sync.sh runs a plain `git add -A`, so an
-// un-ignored runtime file becomes real (and noisy) mesh-synced history the
-// first sync after it appears.
-/* ── Environment checks: how an agent learns its environment needs work ──
- * An upgrade can require something OUTSIDE the code — a variable in a client's
- * config, a role declared in the hub, a protocol section worth re-reading. Nothing
- * told the agent. It found out by having a call rejected, or never.
- *
- * Three rules this is built on, each one a lesson from getting it wrong:
- *
- * NEVER THROW. A required field with no floor turns a forgotten argument into a
- * failed call; an environment check that blocks work would do the same at a larger
- * scale. Checks report, they do not gate.
- *
- * SAY WHO CAN FIX IT. `actor` is the axis that keeps this from becoming nagging
- * about things the agent cannot touch: 'agent' (write a file in the hub — do it),
- * 'agent+restart' (edit a client config, takes effect on restart), 'owner' (a human
- * on another host). For 'owner' the remedy SUGGESTS filing a button; this code never
- * writes to anyone's queue by itself.
- *
- * A CONDITION GATES ITSELF. There is deliberately no "acknowledged in version X"
- * bookkeeping: a check fires while its detector is true and goes quiet when it is
- * fixed. Version-gating would suppress a live problem because the node had already
- * seen that version — the state file would end up asserting things about the world
- * that stopped being true.
- *
- * State lives in .env-state.json: node-local, gitignored, NEVER mesh-synced. Three
- * machines have three different environments, so one shared file would be wrong for
- * all of them at once. Same class as tasks.json and HUBD.md. */
-const envStateFile = () => path.join(HUB, '.env-state.json');
-function readEnvState() { return readJson(envStateFile(), {}); }
-function writeEnvState(obj) { if (READ_ONLY) return; try { atomicWrite(envStateFile(), JSON.stringify(obj, null, 1)); } catch {} }
-/** The recorded environment observations, {kind: {values, at}} — read-only (hub gc prunes the stale ones). */
-export function envObservations() { return readEnvState().observations || {}; }
-
-/**
- * Hash the protocol per SECTION, so an upgrade can say what actually moved instead
- * of "the file changed". Headings (## / ###) delimit; the preamble is excluded
- * because HUBD.md carries a generated version stamp there and a stamp is not a
- * change. Bodies are trimmed, so a reflowed blank line is not a change either.
- */
-export function sectionHashes(text) {
-  const secs = {};
-  let title = null, buf = [];
-  for (const line of String(text || '').split('\n')) {
-    if (/^#{2,3}\s+/.test(line)) {
-      if (title) secs[title] = buf.join('\n').trim();
-      title = line.replace(/^#+\s*/, '').trim(); buf = [];
-    } else buf.push(line);
-  }
-  if (title) secs[title] = buf.join('\n').trim();
-  const out = {};
-  for (const [k, v] of Object.entries(secs)) out[k] = crypto.createHash('sha1').update(v).digest('hex').slice(0, 10);
-  return out;
-}
-
-function shippedProtocol() {
-  try { return fs.readFileSync(new URL('../../prompts/protocol.md', import.meta.url), 'utf8'); }
-  catch { return null; }
-}
-
-/** The run protocol of a commons (prompts/commons.md): what hub_onboarding answers there. */
-export function commonsProtocol() {
-  try { return fs.readFileSync(new URL('../../prompts/commons.md', import.meta.url), 'utf8'); }
-  catch { return 'prompts/commons.md is missing from this hubd install.'; }
-}
-
-/**
- * Reconcile the stored protocol baseline with the installed one and return what an
- * agent should re-read: {from, titles} or null.
- *
- * The diff is against the last baseline stored for THIS NODE, not against the file
- * on disk. ensureProtocol runs on every writing CLI invocation, so the first such call after
- * an upgrade already rewrote HUBD.md — a session starting a minute later would see no
- * difference at all. Storing the baseline also means deleting HUBD.md loses nothing.
- *
- * A first-ever run announces nothing: with no baseline there is no change, and
- * claiming "everything is new" on a fresh hub would be noise.
- *
- * If nobody acknowledged the previous announcement, its titles are carried forward
- * and `from` stays at the older version — so an agent that missed two upgrades hears
- * about both, not just the last.
- */
-export function protocolChanges() {
-  const body = shippedProtocol();
-  if (!body) return null;
-  const cur = sectionHashes(body);
-  const st = readEnvState();
-  const p = st.protocol || {};
-  if (p.version === VERSION && p.sections) {
-    return (p.changed && p.changed.length) ? { from: p.changedFrom || null, titles: p.changed } : null;
-  }
-  const titles = [];
-  if (p.sections) {
-    for (const [t, h] of Object.entries(cur)) if (p.sections[t] !== h) titles.push(t);
-    for (const t of Object.keys(p.sections)) if (!(t in cur)) titles.push(t + ' (removed)');
-  }
-  const ackedPrev = Object.values(st.sessions || {}).some(s => s && s.protocolAcked === p.version);
-  const carry = (!ackedPrev && Array.isArray(p.changed)) ? p.changed : [];
-  const merged = [...new Set([...carry, ...titles])];
-  st.protocol = {
-    version: VERSION, sections: cur, changed: merged,
-    changedFrom: (!ackedPrev && p.changedFrom) ? p.changedFrom : (p.version || null),
-  };
-  writeEnvState(st);
-  return merged.length ? { from: st.protocol.changedFrom, titles: merged } : null;
-}
-
-/** Record something the code noticed in passing, for a check to interpret later. */
-export function recordEnvObservation(kind, value) {
-  try {
-    const st = readEnvState();
-    st.observations = st.observations || {};
-    const cur = st.observations[kind] || { values: [] };
-    if (value && !cur.values.includes(value)) cur.values.push(value);
-    else if (value) return;                       // already known — no write
-    cur.at = new Date().toISOString();
-    st.observations[kind] = cur;
-    writeEnvState(st);
-  } catch {}
-}
-
-/** Drop an observation that no longer holds, so its check goes quiet by itself. */
-export function clearEnvObservation(kind, value) {
-  try {
-    const st = readEnvState();
-    const cur = (st.observations || {})[kind];
-    if (!cur || !cur.values.includes(value)) return;
-    cur.values = cur.values.filter(v => v !== value);
-    writeEnvState(st);
-  } catch {}
-}
-
-/**
- * What this environment needs, most severe first. Read-mostly, safe to call as often
- * as a caller likes: the one write is protocolChanges() persisting a fresh baseline on
- * the first call after an upgrade — idempotent, every later call is a pure read.
- * Capped, because a list nobody finishes reading is a list nobody reads: three items,
- * and the count tells the rest.
- *
- * transport 'cli' is `hub doctor` in a shell. A shell is not where an agent's name
- * lives: `hub setup` puts it in the client's config, as the server's env. So there an
- * unset HUBD_AGENT is a finding only when no harness config carries a name either;
- * `harnessAgents` is that list (setup.mjs configuredAgents, passed in since setup.mjs
- * imports this file). The names found come back as `info`: said, not counted.
- */
-export function envChecks({ session, transport, harnessAgents = [] } = {}) {
-  const out = [];
-  const info = [];
-  // The floor checks describe THIS process's env — which is the caller's environment
-  // only on a local transport. Over HTTP one server serves many agents (or tenants):
-  // HUBD_AGENT there could not be any caller's identity, so its absence is not a
-  // finding, and the remedy ("edit the client config") points at the wrong machine.
-  if (transport === 'cli') {
-    const floor = (process.env.HUBD_AGENT || '').trim();
-    const usable = (a) => { try { requireAuthor(a); return true; } catch { return false; } };
-    const where = (h) => `${h.harness}, ${h.scope} scope, ${h.file}` + (h.name !== 'hubd' ? `, entry "${h.name}"` : '');
-    // An entry with no hub of its own connects to the default one; a shell whose hub came
-    // from an env variable may be looking at another.
-    const forHub = (h) => h.hub ? (path.resolve(h.hub) === path.resolve(HUB) ? '' : `, for hub ${h.hub}`)
-      : (/^env /.test(HUB_VIA) ? ', for the default hub' : '');
-    const named = harnessAgents.filter(h => h.agent);
-    const good = named.filter(h => usable(h.agent)), bad = named.filter(h => !usable(h.agent));
-    if (floor && !usable(floor)) out.push({
-      id: 'author-floor-refused', severity: 'high', actor: 'agent+restart',
-      what: `HUBD_AGENT in this shell is "${floor}", which names a model, a client or a placeholder, so CLI writes without --by fail.`,
-      remedy: 'Export the function being performed instead ("dev-hubd", "reviewer-bsdos"), or pass --by on each write.',
-    });
-    for (const h of bad) out.push({
-      id: 'author-floor-refused', severity: 'high', actor: 'agent+restart',
-      what: `The hubd entry in ${where(h)} sets HUBD_AGENT to "${h.agent}", which names a model, a client or a placeholder, so that agent's writes without an author fail.`,
-      remedy: `Run hub setup --harness ${h.id || '<id>'} --agent <name> again with the function being performed ("dev-hubd", "reviewer-bsdos"), or edit HUBD_AGENT in ${h.file}. Takes effect in the client's next session.`,
-    });
-    if (!floor && !good.length && !bad.length) {
-      const bare = harnessAgents.filter(h => !h.agent);
-      out.push({
-        id: 'author-floor', severity: 'high', actor: 'agent+restart',
-        what: 'No agent name is configured: HUBD_AGENT is not set in this shell, and no hubd entry in a harness config carries one' +
-          (bare.length ? ` (${bare.map(where).join('; ')} has none)` : '') + ', so an agent\'s writes that omit an author fail instead of falling back to a name.',
-        remedy: 'Run hub setup --harness <id> --agent <name> (claude, gemini, opencode, omp, dsh), naming the function the agent performs (dev-<project>), not the model. For writes from this shell, export HUBD_AGENT or pass --by.',
-      });
-    }
-    for (const h of good) info.push(`agent: ${h.agent} (${where(h)}${forHub(h)})`);
-    if (good.length && !floor) info.push('  the name is in the client config, where the agent reads it; this shell has none, so CLI writes here need --by or HUBD_AGENT');
-  } else if (transport !== 'http') {
-    const floor = (process.env.HUBD_AGENT || '').trim();
-    if (!floor) {
-      out.push({
-        id: 'author-floor', severity: 'high', actor: 'agent+restart',
-        what: 'HUBD_AGENT is not set on this server, so any write that omits an author fails instead of falling back to a name.',
-        remedy: 'Add HUBD_AGENT to this hubd server\'s env in the client config (e.g. --env HUBD_AGENT=dev-<project>), naming the function you perform, not the model. Takes effect when the client restarts the server. Until then, pass agent/by explicitly on every write.',
-      });
-    } else {
-      try { requireAuthor(floor, 'HUBD_AGENT'); }
-      catch { out.push({
-        id: 'author-floor-refused', severity: 'high', actor: 'agent+restart',
-        what: `HUBD_AGENT is "${floor}", which names a model, a client or a placeholder, so it is ignored and writes without an author fail.`,
-        remedy: 'Replace it with the function being performed — "dev-hubd", "reviewer-bsdos" — in the client config.',
-      }); }
-    }
-  }
-
-  /* Can this process write its own hub at all. A shared fleet hub is written by several users
-   * (roles under one account, mesh-sync under root), and a directory that arrives through a git
-   * pull carries the puller's ownership — so an agent can find itself able to READ everything and
-   * write nothing, which every command then reports as an empty, healthy hub. Cheap: one access
-   * check per top-level directory, and only the unwritable ones are named. */
-  const unwritable = [];
-  for (const d of [HUB, PROJ, RESOURCES, PRESENCE, path.join(HUB, 'queues'), path.join(HUB, '.qstate')]) {
-    if (!fs.existsSync(d)) continue;
-    try { fs.accessSync(d, fs.constants.W_OK); } catch { unwritable.push(d); }
-  }
-  if (unwritable.length) {
-    out.push({
-      id: 'hub-not-writable', severity: 'high', actor: 'operator',
-      what: `This process cannot write ${unwritable.length === 1 ? 'a directory' : 'directories'} of its own hub: ${unwritable.join(', ')}. Reads succeed, so the hub looks healthy while nothing you write is kept — and a queue whose cursor cannot be advanced answers "nothing new" forever.`,
-      remedy: `Fix the ownership of the hub directory for the user this process runs as. On a shared fleet node: chgrp -R <group> "${HUB}" && chmod -R g+rwX "${HUB}". Directories created by a git pull as another user are the usual source.`,
-    });
-  }
-
-  const st = readEnvState();
-  const conflicted = ((st.observations || {})['cursor-conflict'] || {}).values || [];
-  if (conflicted.length) {
-    out.push({
-      id: 'queue-fanout-undeclared', severity: 'med', actor: 'agent',
-      what: `Two sessions were seen waiting on one cursor for: ${conflicted.join(', ')}. A message goes to exactly one of them, so the other never sees it.`,
-      remedy: `If those roles are meant to broadcast, add them to subscriber-roles.json in the team root and every waiter gets its own cursor. If they are work queues, this is working as intended — run a single waiter and the notice goes away.`,
-    });
-  }
-
-  const shared = ((st.observations || {})['subscriber-shared'] || {}).values || [];
-  if (shared.length) {
-    out.push({
-      id: 'subscriber-shared', severity: 'med', actor: 'agent+restart',
-      what: `Two live sessions waited under one subscriber id: ${shared.join(', ')}. A broadcast then splits between them — each sees only part of it.`,
-      remedy: 'Give each session its own reader name: HUBD_SUBSCRIBER (or HUBD_SESSION) in that client\'s hubd env, or `--as <name>` on the CLI. The id falls back to HUBD_AGENT, which every session on one machine shares.',
-    });
-  }
-
-  /* Told once per session: hub_whatsnew acknowledges it. Over HTTP the line every result carries
-   * asks as nobody, because one server answers every caller, and nobody acknowledges anything: it
-   * said "protocol-changed" on every call for a whole release. So it is left out there, and
-   * hub_whatsnew, which knows its caller, tells each agent once. */
-  const pc = (transport === 'http' && !session) ? null : protocolChanges();
-  if (pc && !(session && ((st.sessions || {})[session] || {}).protocolAcked === VERSION)) {
-    out.push({
-      id: 'protocol-changed', severity: 'low', actor: 'agent',
-      what: `The hub protocol moved${pc.from ? ' from v' + pc.from : ''} to v${VERSION}. Changed section(s): ${pc.titles.join(' · ')}.`,
-      remedy: 'Re-read those sections of HUBD.md in the hub root if they touch what you are doing. hubd does not judge which ones matter to you — you know what you are working on.',
-    });
-  }
-
-  const rank = { high: 0, med: 1, low: 2 };
-  out.sort((a, b) => rank[a.severity] - rank[b.severity]);
-  return { items: out.slice(0, 3), total: out.length, ...(transport === 'cli' ? { info } : {}) };
-}
-
-/** Remember that this session was told about the protocol change, so it is told once. */
-export function ackEnvNotices(session) {
-  if (!session) return;
-  try {
-    const st = readEnvState();
-    st.sessions = st.sessions || {};
-    st.sessions[session] = { ...(st.sessions[session] || {}), protocolAcked: VERSION, at: new Date().toISOString() };
-    writeEnvState(st);
-  } catch {}
-}
-
-/** Session records older than `days` (hub gc): counted, and dropped with `apply`. */
-export function staleEnvSessions({ days = 7, apply = false } = {}) {
-  const st = readEnvState(), keep = {}, cutoff = Date.now() - days * 86400000;
-  let stale = 0;
-  for (const [sid, rec] of Object.entries(st.sessions || {})) {
-    const at = rec && rec.at ? new Date(rec.at).getTime() : 0;
-    if (at && at >= cutoff) keep[sid] = rec; else stale++;
-  }
-  if (apply && stale) { st.sessions = keep; writeEnvState(st); }
-  return stale;
-}
-
-/* Everything in a hub that belongs to ONE node and must never travel by mesh-sync (which runs a
- * plain `git add -A`). One list, written to two places:
- *
- *   .gitignore         — `hub init` creates it with these lines, or completes an existing one with
- *                        the lines it lacks. Explicitly, and only there: the file is TRACKED.
- *   .git/info/exclude  — completed by every writing command (ensureProtocol), by `hub freeze` and
- *                        by the life braid. Untracked, so it never travels and never conflicts.
- *
- * The exclude file is the half that keeps a node safe. init used to write .gitignore only when it
- * created it, so a hub made before a line existed never got it — and `.mesh-freeze` was such a
- * line: a manual `git add -A` in a frozen hub committed the marker, the next sync carried it to a
- * peer, and the peer froze too. The repair then went too far the other way: every hub run appended
- * the lines .gitignore lacked, which is a change to a tracked file on a read — and on a mixed
- * rollout two nodes appended different lines to the same end of the file, a content conflict that
- * stops both syncs. Locks, tmp files and the task cache are here because `git add -A` would
- * otherwise commit a live lock with everything else. */
-export const HUB_GITIGNORE = ['.qstate/', 'HUBD.md', 'presence/', '.env-state.json', '.checkins.json', '.mesh-freeze', '.sense/', '.watch/', '.reactions/',
-  'journal.life.jsonl', 'reflect.local.jsonl', 'tasks.json', 'claims.json', '*.lock', '*.tmp.*', '.cache/'];
-
-/* `hub freeze`: the node-local marker scripts/mesh-sync.sh checks before every run. */
-export const freezeFile = () => path.join(HUB, '.mesh-freeze');
-/** The marker's record: null when this node is not frozen, {} when the marker cannot be read. */
-export function readFreeze() {
-  if (!fs.existsSync(freezeFile())) return null;
-  return readJson(freezeFile(), {});
-}
-export function ensureGitignored(entry) {
-  const gi = path.join(HUB, '.gitignore');
-  let g = ''; try { g = fs.readFileSync(gi, 'utf8'); } catch {}
-  if (new RegExp('^' + escRe(entry) + '$', 'm').test(g)) return false;
-  try { appendWhole(gi, entry + '\n'); return true; } catch { return false; }
-}
-/** The exclude file of the hub's OWN repository: null when the hub is not one (no .git directory
- *  in it — a plain folder, or a folder inside another checkout, whose exclude is not the hub's). */
-function localExcludeFile() {
-  try { return fs.statSync(path.join(HUB, '.git')).isDirectory() ? path.join(HUB, '.git', 'info', 'exclude') : null; } catch { return null; }
-}
-const fileLines = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').map(l => l.trim()); } catch { return []; } };
-/** Add the node-local lines .git/info/exclude lacks. Returns the lines added ([] when none were
- *  missing), or null when the hub is not its own repository and there is nothing to add them to. */
-export function ensureLocalIgnores() {
-  const ex = localExcludeFile();
-  if (!ex) return null;
-  const have = fileLines(ex);
-  const add = HUB_GITIGNORE.filter(e => !have.includes(e));
-  if (!add.length) return [];
-  try {
-    fs.mkdirSync(path.dirname(ex), { recursive: true });
-    appendWhole(ex, add.join('\n') + '\n');
-  } catch { return []; }
-  return add;
-}
-/** Node-local lines that neither the shared .gitignore nor this node's exclude file has — what a
- *  plain `git add -A` here would commit. Read-only; [] when the hub is not its own repository. */
-export function unignoredNodeLocal() {
-  const ex = localExcludeFile();
-  if (!ex) return [];
-  const have = [...fileLines(path.join(HUB, '.gitignore')), ...fileLines(ex)];
-  return HUB_GITIGNORE.filter(e => !have.includes(e));
-}
-/** Node-local lines the shared .gitignore lacks — `hub init` completes it, on purpose, once. */
-export function gitignoreMissing() {
-  if (!localExcludeFile()) return [];
-  const have = fileLines(path.join(HUB, '.gitignore'));
-  return HUB_GITIGNORE.filter(e => !have.includes(e));
-}
-/** Node-local paths that git TRACKS anyway — ignoring a file does not untrack it, so these travel
- *  whatever .gitignore says. */
-export function trackedNodeLocal() {
-  if (!fs.existsSync(path.join(HUB, '.git'))) return [];
-  return HUB_GITIGNORE.filter(e => hubGit(`git ls-files -- "${e.replace(/\/$/, '')}"`));
-}
-
 /* What a writing command does to a hub before it runs: its directories, the node-local ignore
  * lines in .git/info/exclude (HUB_GITIGNORE says why there and not .gitignore), and HUBD.md when
  * the installed version changed. Read-only commands never call it (cli.mjs). It used to also unlink
@@ -2395,14 +1339,6 @@ export function harvestPrompt() {
   catch { return null; }
   const m = md.match(/```[a-z]*\n([\s\S]*?)\n```/);   // first fenced block = the paste-able prompt
   return (m ? m[1] : md).trim();
-}
-
-function cardScaffold() {
-  try {
-    const override = path.join(HUB, 'card-template.md');   // deprecated freeform escape hatch
-    if (fs.existsSync(override)) { const t = fs.readFileSync(override, 'utf8').trim(); if (t) return t + '\n'; }
-  } catch {}
-  return sectionsConfig().filter(s => s.scaffold !== false).map(s => `## ${s.heading}\n\n<${s.hint}>\n`).join('\n');
 }
 
 function openTaskCount(slug) {
@@ -2467,36 +1403,6 @@ export function runSync(a) {
   return { ok: true, project: slug, card: cardPath(pname), gitSeen: !!git, newCommits: hasNew ? diff.newCommits : 0, metrics,
     ...(rot.moved.length ? { rotated: rot.moved } : {}),
     hint: a.digest ? undefined : 'Card kept old/empty digest — pass digest="..." to write your summary.' };
-}
-
-// Create or update a project card from just (project, digest) — no folder needed.
-// Unlike runSync (which reads a real git folder), this lets harvest/triage capture
-// projects that are not a local checkout. Preserves hand-written frontmatter and a
-// "## Facts" section; archives a changed digest to history.
-/* Patch a digest instead of replacing it. A digest is typically two things braided together:
- * the owner's strategic frame ("NEW TRACK — lane A, gate #87 …") and a few lines of fact ("v17",
- * "156-item instrument"). The facts go stale in a week; the frame is not an agent's to rewrite.
- * hub_card_set replaced the whole text, so the agent who knew v17 had become v19 left the digest
- * alone rather than touch the frame — and hub_context kept handing the next session a four-month
- * old state (task maple-81). `replace: [{from, to}]` edits exactly the lines named;
- * `appendLine` adds one. A `from` that is not there is an ERROR, not a no-op: a patch that
- * silently changed nothing is how a digest stays wrong while its author believes it fixed. */
-function patchDigest(oldDigest, { replace = [], appendLine } = {}) {
-  let text = String(oldDigest || '');
-  if (!text.trim()) throw new Error('nothing to patch: the card has no digest yet — pass digest instead');
-  const applied = [];
-  for (const r of Array.isArray(replace) ? replace : []) {
-    const from = String(r && r.from != null ? r.from : ''), to = String(r && r.to != null ? r.to : '');
-    if (!from) throw new Error('replace: each item needs a non-empty `from`');
-    const at = text.indexOf(from);
-    if (at === -1) throw new Error(`replace: "${from.slice(0, 60)}" is not in the digest — nothing changed. The digest reads:\n${text}`);
-    if (text.indexOf(from, at + 1) !== -1) throw new Error(`replace: "${from.slice(0, 60)}" occurs more than once in the digest — quote more of the line so the patch is unambiguous`);
-    text = text.slice(0, at) + to + text.slice(at + from.length);
-    applied.push({ from, to });
-  }
-  if (appendLine != null && String(appendLine).trim()) { text = text.replace(/\s*$/, '') + '\n' + String(appendLine).trim(); applied.push({ appendLine: String(appendLine).trim() }); }
-  if (!applied.length) throw new Error('patch: pass replace: [{from, to}] and/or appendLine');
-  return { text: text.trim(), applied };
 }
 
 export function runCardSet(a) {
@@ -2624,39 +1530,6 @@ export function runCardLink(a = {}) {
   return { ok: true, project: slug, card: cardPath(slug), added };
 }
 
-/* ── Resources (infra/topology as cards) + typed relationship graph ──
- * A resource is a card under resources/<slug>.md — a host, vm, service, endpoint,
- * provider, component (a crate, a protocol, a CLI shared across projects), ... The type is an open
- * word, never checked against a list: any card with a `part_of` edge ties a task to that project.
- * Its STRUCTURED attributes live in frontmatter (type/address/os/provider/status); RELATIONSHIPS are typed frontmatter edges whose values are
- * [[wikilinks]] (runs_on / depends_on / deploys_to / part_of / exposes / connects).
- * The SAME edge mechanism reads project cards too (related: [[x]] etc.), so the graph
- * spans projects ↔ resources uniformly. Structure-first: facts go in fields, prose
- * only in ## Digest. Frontmatter is preserved verbatim by the card writer (no YAML dep —
- * a tiny key: value parser is enough; edges are any frontmatter value with [[links]]). */
-export function resourcePath(name) { return path.join(RESOURCES, slugify(name) + '.md'); }
-export function readResource(name) {
-  const p = resourcePath(name);
-  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
-}
-export function extractLinks(value) {
-  const re = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g; const out = []; let m;
-  while ((m = re.exec(String(value)))) out.push(slugify(m[1]));
-  return out;
-}
-function parseFront(text) {            // frontmatter as ordered [{key,value}] (no YAML dep)
-  const fm = cardFrontmatter(text); const out = [];
-  if (!fm) return out;
-  for (const line of fm.split('\n')) {
-    const m = line.match(/^([A-Za-z0-9_-]+):\s?(.*)$/);
-    if (m) out.push({ key: m[1], value: m[2] });
-  }
-  return out;
-}
-function frontToText(pairs) {
-  return pairs.length ? '---\n' + pairs.map(p => `${p.key}: ${p.value}`).join('\n') + '\n---\n' : '';
-}
-
 // Create/update a resource card. Structured attrs (type/address/os/provider/status) and
 // typed edges (a.edges = {rel:[slug,...]}) land in frontmatter; edges UNION with existing
 // targets (append-friendly). Body = one-line ## Digest + any hand sections, preserved.
@@ -2714,28 +1587,6 @@ export function runResourceSet(a) {
   return { ok: true, resource: slug, card: resourcePath(name) };
 }
 
-function listCards() {
-  const out = [];
-  for (const [dir, kind] of [[PROJ, 'project'], [RESOURCES, 'resource']]) {
-    try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.md')) out.push({ slug: f.replace(/\.md$/, ''), kind, file: path.join(dir, f) }); } catch {}
-  }
-  return out;
-}
-
-// The typed relationship graph across ALL cards. A frontmatter value containing
-// [[links]] is an edge whose TYPE is the key (runs_on, depends_on, related, ...).
-export function buildGraph() {
-  const nodes = {}; const edges = [];
-  for (const c of listCards()) {
-    let text = ''; try { text = fs.readFileSync(c.file, 'utf8'); } catch {}
-    const front = parseFront(text); const attrs = {};
-    for (const p of front) attrs[p.key] = p.value;
-    nodes[c.slug] = { slug: c.slug, kind: c.kind, type: attrs.type || c.kind, status: attrs.status || null, address: attrs.address || null };
-    for (const p of front) for (const to of extractLinks(p.value)) edges.push({ from: c.slug, rel: p.key, to });
-  }
-  return { nodes, edges };
-}
-
 export function runResourceList(a = {}) {
   const out = [];
   try {
@@ -2748,79 +1599,6 @@ export function runResourceList(a = {}) {
   } catch {}
   out.sort((x, y) => (x.slug < y.slug ? -1 : 1));
   return { count: out.length, resources: out };
-}
-
-/* ── Roles: who works under whom ──
- *
- * The hub knew every role only by what it wrote — a presence record, a journal author, a queue
- * file — and never what the role IS: which project it serves, which head it answers to, which repo
- * that head accepts branches into. That lived in the fleet's own tooling, so every judgement about
- * a track (is this worker idle, whose branch is this, which rows belong on one board) had to be
- * made outside the hub, against a table the hub could not see.
- *
- * A role is a resource card of type `role`, because cards already travel the mesh one file per
- * slug and already carry typed links:
- *
- *   type: role          rank: head | worker | fleet (a fleet-level coordinator above the heads)
- *   project: <slug>     head: [[<head role>]]  (a worker's head)
- *   status: live | off  and any attribute the tooling needs (repo, base, plan, idle_min ...)
- *
- * The registry is whatever cards exist; an empty registry means "not declared", and every reader
- * treats it that way rather than calling every role unknown. */
-export function roleRegistry() {
-  const roles = new Map();
-  let files = [];
-  try { files = fs.readdirSync(RESOURCES).filter(f => f.endsWith('.md')); } catch { return roles; }
-  for (const f of files) {
-    let text = ''; try { text = fs.readFileSync(path.join(RESOURCES, f), 'utf8'); } catch { continue; }
-    const attrs = {}; for (const p of parseFront(text)) attrs[p.key] = p.value;
-    if (attrs.type !== 'role') continue;
-    const name = f.replace(/\.md$/, '');
-    const link = (v) => (extractLinks(v || '')[0] || (v ? slugify(v) : null));
-    const idle = parseInt(attrs.idle_min, 10);
-    roles.set(name, {
-      role: name, rank: attrs.rank || 'worker', project: link(attrs.project), head: link(attrs.head),
-      status: attrs.status || 'live', node: link(attrs.runs_on || attrs.node), idleMin: Number.isFinite(idle) ? idle : null,
-      attrs,
-    });
-  }
-  return roles;
-}
-
-/* ── A role switched off ──
- *
- * The owner switched a session off and the hub went on taking work for it: tasks were assigned to
- * the name, queue blocks were appended to its file, and a head handed an accepted merge to that
- * queue, where it sat unread (51 blocks) while the base stayed red for 40 minutes. A card with
- * status: off said the role was gone, and only a lint finding read it.
- *
- * So the switch is one move with a record: `hub role off <role> --heir <role> --why <the owner's
- * word>` writes status: off, off_since, heir and off_why on the role card (a card travels the mesh
- * like any other), and hands every open task of the role to the heir. While the card says off,
- * nothing may be addressed to the role: an assignee, a queue block, a head's order — each is
- * refused with the heir's name, the one place it should have gone. `hub role on` lifts the switch
- * and gives nothing back: the heir holds what it was handed.
- *
- * A card with status: retired (the resource vocabulary's word for a role replaced for good, its
- * successor in `replaced_by`) is a role gone the same way. Only `off` was read here, so a head
- * retired and replaced by another role went on taking blocks until its queue held fifty nobody read. */
-const ROLE_GONE = new Set(['off', 'retired']);
-export function roleOffState(name, reg) {
-  if (!name) return null;
-  let r; try { r = (reg || roleRegistry()).get(slugify(name)); } catch { return null; }
-  if (!r || !ROLE_GONE.has(r.status)) return null;
-  const to = r.attrs.heir || r.attrs.replaced_by;
-  const heir = to ? (extractLinks(to)[0] || slugify(String(to).split(/[\s—]/)[0])) : null;
-  return { role: r.role, status: r.status, since: r.attrs.off_since || null, heir, why: r.attrs.off_why || null };
-}
-
-/** Throws when `name` is a role switched off. `what` says what was being addressed to it. */
-export function refuseOffRole(name, what) {
-  const off = roleOffState(name);
-  if (!off) return;
-  throw Object.assign(new Error(`role ${off.role} is ${off.status === 'retired' ? 'retired' : 'switched off'}${off.since ? ' since ' + off.since : ''}` +
-    `${off.why ? ' (' + off.why + ')' : ''}: ${what} cannot go to it — address ${off.heir || 'a live role of its project'} instead`),
-    { code: 'role-off', role: off.role, heir: off.heir });
 }
 
 export function runRoleOff(a = {}) {
@@ -2862,16 +1640,6 @@ export function runRoleOn(a = {}) {
   journalAppend({ ts: now(), project: roleRegistry().get(role)?.project || 'general', agent: author, kind: 'note',
     text: `role ${role} switched on; its tasks stay with ${off.heir || 'whoever holds them'}` });
   return { ok: true, role, was: off };
-}
-
-/** A head and the roles that answer to it, from the registry. `off` workers are listed with
- *  their status: a switched-off worker is part of the track, not missing from it. */
-export function headConf(head) {
-  const roles = roleRegistry();
-  const me = roles.get(slugify(head));
-  if (!me) return null;
-  const workers = [...roles.values()].filter(r => r.head === me.role).sort((x, y) => (x.role < y.role ? -1 : 1));
-  return { ...me, workers };
 }
 
 export function runResourceGet(a) {
@@ -3078,7 +1846,6 @@ export const NO_ROTATE = new Set(['Digest', 'Facts (auto)']);
 /* Nor are a project's laws: a law moved to history is a law its roles no longer read. Named by the
  * section's key, so a hub that localises the heading keeps it whole too. */
 export const keptWhole = (heading) => NO_ROTATE.has(heading) || sectionHeadings('laws').some(h => h.toLowerCase() === heading.toLowerCase());
-export const MOVED_MARK = '- … older entries moved to ';
 
 /* Split a section body into ENTRIES. A list item starts an entry; anything that follows without
  * starting one belongs to it (a fact that wrapped, a fenced block). Prose with no list at all
@@ -3677,17 +2444,6 @@ export function runReport(a) {
   return withOpenBlocks(summary, by);
 }
 
-/** `since` for a reader: a duration back from now (`7d`, `12h`, `30m`) or a time (`2026-10-01`,
- *  `2026-10-01 14:00`, ISO). Anything else is an error, never a silent "everything". */
-export function sinceToMs(since, nowMs = Date.now()) {
-  const s = String(since).trim();
-  const d = /^(\d+)([dhm])$/.exec(s);
-  if (d) return nowMs - d[1] * { d: 86400000, h: 3600000, m: 60000 }[d[2]];
-  const t = /^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?([zZ]|[+-]\d\d:?\d\d)?)?$/.test(s) ? parseTs(s).getTime() : NaN;
-  if (Number.isNaN(t)) throw new Error(`since: "${s}" is neither a duration (7d, 12h, 30m) nor a time (2026-10-01, 2026-10-01 14:00)`);
-  return t;
-}
-
 /** The reflection digest of one project (reflect.mjs → reflectDigest), over a window. */
 export function runReflect(a = {}) {
   if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub reflect --project <project>');
@@ -3699,48 +2455,6 @@ export function runReflect(a = {}) {
   entries.sort((x, y) => parseTs(x.ts) - parseTs(y.ts));
   return { project: canonProject(a.project), since: new Date(sinceMs).toISOString().slice(0, 16).replace('T', ' '),
     ...reflectDigest(entries, { level: a.level ?? null }) };
-}
-
-/* ── A project's laws: the rules its roles keep proposing, accepted by its head ──
- * A reflection's rule is a proposal, and nobody turned proposals into rules: the hub-wide rules
- * file held one law while 36 hours wrote 949 reflections. hub reflect --promote lists
- * the candidates (reflect.mjs → promoteCandidates); the head accepts or rejects each by its id. An
- * accepted one is a line in the card's laws section, `- <when> (<head>): <rule>`, which hub_context
- * returns to every role of the project; a rejected one is a journal line, which keeps the rule
- * off the list until it is said again after it. */
-export const LAWS_WARN_BYTES = 8 * 1024;
-/* The ceiling a project's Laws are held to. 8 KB unless rules.json declares otherwise: a hub whose
- * laws are measured facts kept on purpose says so in laws['law-cost'] (threshold_kb, and
- * threshold_kb_dense for the projects in dense_projects), and a check that never read that entry
- * went red on every cycle over laws its owner had decided to keep. Returns the bytes and where
- * the number came from. */
-export function lawsLimit(project) {
-  const lc = rulesConfig().laws['law-cost'];
-  const kb = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
-  if (lc && typeof lc === 'object') {
-    const dense = Array.isArray(lc.dense_projects) && lc.dense_projects.map(slugify).includes(slugify(project));
-    if (dense && kb(lc.threshold_kb_dense)) return { bytes: kb(lc.threshold_kb_dense) * 1024, source: "rules.json laws['law-cost'].threshold_kb_dense (a dense project)" };
-    if (kb(lc.threshold_kb)) return { bytes: kb(lc.threshold_kb) * 1024, source: "rules.json laws['law-cost'].threshold_kb" };
-  }
-  return { bytes: LAWS_WARN_BYTES, source: 'the default' };
-}
-export function projectLaws(project) {
-  const card = readCard(canonProject(project));
-  const body = card ? sectionHeadings('laws').map(h => sectionBody(card, h)).find(b => b != null) : null;
-  const laws = [];
-  for (const l of String(body ?? '').split('\n')) {
-    const item = /^\s*[-*+]\s+(.+?)\s*$/.exec(l);
-    if (!item || l.startsWith(MOVED_MARK)) continue;
-    const m = /^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?) \(([^)]+)\): (.+)$/.exec(item[1]);
-    if (m) { laws.push({ id: ruleId(m[3]), rule: m[3], since: m[1], by: m[2], line: l }); continue; }
-    // A line an older `hub section add laws` wrote carries a date and no head: the date is not part
-    // of the rule, and hub_context handed it back as one — the rule every role reads said
-    // "2026-11-15 06:11: keep the build log beside the package".
-    const d = /^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?): (.+)$/.exec(item[1]);
-    const rule = d ? d[2] : item[1];
-    laws.push({ id: ruleId(rule), rule, ...(d ? { since: d[1] } : {}), line: l });
-  }
-  return laws;
 }
 
 /** The candidates for a project's laws over a window (default 7 days), with the laws it has. */
@@ -3763,18 +2477,6 @@ export function runPromote(a = {}) {
   const laws = projectLaws(a.project);
   return { project: canonProject(a.project), since: new Date(sinceMs).toISOString().slice(0, 16).replace('T', ' '),
     laws, candidates: promoteCandidates(said, { laws: laws.map(l => l.rule), rejected }) };
-}
-
-/* Who rules on a project's laws: its live head (a head switched off has handed the project over, so
- * its successor rules, not it), or a fleet role above the heads; with no head on record, whoever signs. */
-function lawRuler(projectName, by, what = 'a law') {
-  const project = canonProject(projectName);
-  const set = projectSlugSet(projectName);
-  const reg = roleRegistry();
-  const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
-  const me = reg.get(slugify(by));
-  if (heads.length && !heads.includes(me?.role) && me?.rank !== 'fleet')
-    throw new Error(`${what} of ${project} is its head's to rule on (${heads.join(', ')}) or a fleet role's; ${by} is ${me ? 'of rank ' + me.rank : 'no role on record'}`);
 }
 
 /** The head's verdict on one candidate, by its id: `accept` makes it a law of the project, `reject`
@@ -3881,45 +2583,6 @@ export function runLawRetire(a = {}) {
   return { ok: true, project, verdict: 'retired', id: law.id, rule: law.rule, reason, history: hist, left: laws.length - 1 };
 }
 
-/* ── A project's goal ──
- * A project had no goal the hub could read. With 126 open tasks, nearly all high, hub now handed a
- * worker the oldest high one and hub plan named a chain that led nowhere near the track's tag, while
- * the epic the track was for waited on nine open tasks neither of them named first; the lead session
- * stood five hours at night beside an open blocker of the goal, and a supervisor patched the gap with
- * a private hook. A goal is one task id (an epic as a rule) in the card's Goal section, set by the
- * head under the same right as a law. Its open dependencies, followed all the way down, are the
- * work toward it, and hub now hands that work out first. */
-export function projectGoal(project) {
-  const card = readCard(canonProject(project));
-  const body = card ? sectionHeadings('goal').map(h => sectionBody(card, h)).find(b => b != null) : null;
-  const m = /#?([A-Za-z][\w-]*-\d+|\d+)\b/.exec(String(body ?? ''));
-  return m ? m[1] : null;
-}
-/** The open tasks the goal waits on, all the way down, and the goal itself while it is open. */
-export function goalClosure(tasks, goalId) {
-  const byId = new Map(tasks.map(t => [String(t.id), t]));
-  const out = new Set();
-  const stack = [String(goalId)];
-  while (stack.length) {
-    const id = stack.pop();
-    const t = byId.get(id);
-    if (!t || t.status !== 'open' || out.has(id)) continue;
-    out.add(id);
-    for (const d of Array.isArray(t.depends_on) ? t.depends_on : []) stack.push(String(d));
-  }
-  return out;
-}
-/** For each project of `tasks` that has a goal: the goal and its closure. */
-export function goalsOf(tasks) {
-  const goals = new Map();
-  for (const p of new Set(tasks.map(t => t.project).filter(Boolean))) {
-    const g = projectGoal(p);
-    if (g) goals.set(p, { goal: g, closure: goalClosure(tasks, g) });
-  }
-  return goals;
-}
-const onGoal = (goals) => (t) => { const g = goals.get(t.project); return g && g.closure.has(String(t.id)) ? g.goal : null; };
-
 export function runGoal(a = {}) {
   if (!a.project || typeof a.project !== 'string') throw new Error('project required: hub goal <project> <task-id> --by <head>');
   const project = canonProject(a.project);
@@ -3950,23 +2613,6 @@ export function runGoal(a = {}) {
   journalAppend({ ts: now(), project, agent: by, kind: 'decision', goal: id,
     text: id ? `goal of ${project}: #${id}${a.reason ? ' (' + String(a.reason).trim() + ')' : ''}` : `goal of ${project} cleared`, ...(trace ? { card: trace } : {}) });
   return { ok: true, project, goal: id };
-}
-
-/** Where else this name exists — the pointer a "no card" error owes its caller. */
-export function namespaceHint(name) {
-  const slug = slugify(name || '');
-  const hints = [];
-  try {
-    if (fs.existsSync(resourcePath(slug)))
-      hints.push(`"${slug}" IS a resource, not a project card — use hub_resource_get({slug:"${slug}"}) or hub_graph`);
-  } catch {}
-  try {
-    const near = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')).map(f => f.replace(/\.md$/, ''))
-      .filter(s => s !== slug && (s.startsWith(slug) || slug.startsWith(s)));
-    if (near.length) hints.push('did you mean: ' + near.join(', '));
-  } catch {}
-  hints.push('Otherwise hub_search("<keyword>") finds where it is discussed, and hub_sync in its folder creates the card');
-  return hints.join('. ');
 }
 
 /* ── Writing into one section of a card ──
@@ -4106,27 +2752,6 @@ export function runSearch(a) {
   return { query: a.query, hits, total: hits.length };
 }
 
-/* ── Scope layers: what belongs to a project, to the person, and to nobody but this machine ──
- * Everything the hub stores has so far belonged to a PROJECT. Two kinds of thing do not, and both
- * were being forced into a project card or left out entirely:
- *
- * THE OPERATOR. Facts and preferences about the human — rhythm, what framing works, what they will
- * not be asked about — belong to no project and change slower than any of them. That is a card
- * like any other (slug `operator`), so section writes, recall and search reach it for free; it is
- * simply not counted as a project, because it is not one.
- *
- * THE PRIVATE RECORD. Some entries must never leave the machine they were written on. The design
- * already named this the life braid (docs/narrative-layer.md): journal.life.jsonl, local, gitignored,
- * never mesh-synced. `private: true` on a report routes there and stamps the entry, so a later
- * reader can see what it is holding — an agent may read it to write the weekly chapter and must
- * never quote it into a synced file. The flag is the only way in: nothing is classified by guess.
- *
- * THE RULES. AGENTS.md is the constitution, and until now it was readable only by an agent that
- * happened to know the path and had file access. Reading it is plainly right; appending is the part
- * that needs a shape, so an amendment goes at the END, under one heading, dated and attributed —
- * never rewriting a line somebody else wrote. */
-export const RESERVED_CARDS = new Set(['operator']);
-
 const OPERATOR_SCAFFOLD = [
   '## Rhythm',
   '',
@@ -4191,114 +2816,6 @@ export function projectFilter(p) {
   const set = new Set(list.map(x => String(x ?? '').trim()).filter(Boolean).map(slugify));
   return set.size ? set : null;
 }
-
-/* ── Bootstrap: cwd → project (memory series #164) ──
- * An agent's working directory rarely matches its hubd project slug (custom
- * project names, harvested cards with no synced folder, mesh nodes where the
- * same project lives at a different absolute path per host). resolveContext()
- * answers "which project card is THIS checkout", so an agent can self-orient
- * with one call instead of a manual hub_get — most to least certain:
- *   1. a .hubd marker file (repo root or an ancestor, capped at the repo root)
- *      whose trimmed first line IS the slug — explicit, portable across hosts.
- *   2. a project card's own recorded `- path:` (written by hub_sync) equal to
- *      or an ancestor of the resolved root — a real prior sync, not a guess.
- *   3. the root folder's name, slugified, IF a card with that exact slug
- *      already exists — flagged guessed:true so a same-name coincidence is
- *      never silently trusted as fact.
- * Never searches for a marker above the nearest .git root — a marker belongs
- * to the repo it names, not to some ancestor directory shared by unrelated
- * checkouts (the same false-positive hazard resolveQueueRootInfo guards
- * against in lib/queue.mjs).
- */
-const CONTEXT_WALK_MAX = 8;   // same depth cap as resolveQueueRootInfo (lib/queue.mjs)
-
-function findGitRoot(startDir) {
-  let d = startDir;
-  for (let i = 0; i < CONTEXT_WALK_MAX; i++) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const parent = path.dirname(d);
-    if (parent === d) return null;
-    d = parent;
-  }
-  return null;
-}
-
-function findHubdMarker(startDir) {
-  let d = startDir;
-  for (let i = 0; i < CONTEXT_WALK_MAX; i++) {
-    const marker = path.join(d, '.hubd');
-    try {
-      if (fs.statSync(marker).isFile()) {
-        const lines = fs.readFileSync(marker, 'utf8').split('\n').map(l => l.trim());
-        const slug = lines[0];
-        // Second line, optional: a project-local inventory script `hub whereami` runs after its own
-        // report — project-specific registers stay in the project, not in the engine.
-        if (slug) return { slug: slugify(slug), root: d, ...(lines[1] && !lines[1].startsWith('#') ? { inventory: lines[1] } : {}) };
-      }
-    } catch {}
-    if (fs.existsSync(path.join(d, '.git'))) break;   // never search above the repo root
-    const parent = path.dirname(d);
-    if (parent === d) break;
-    d = parent;
-  }
-  return null;
-}
-
-// Cards written by hub_sync carry `- path: <dir>` (see runSync below), and hub_card_set keeps
-// the line; harvested cards do not, so this only ever matches a real prior sync, never a guess.
-// One folder has two spellings when a symlink leads to it: on macOS /tmp is /private/tmp, and
-// a shell's cwd says one where node's process.cwd() says the other. Locally both sides are
-// compared as written and resolved; a remote resolve leaves the server's disk alone.
-function findProjectByPath(root, { local = true } = {}) {
-  let files;
-  try { files = fs.readdirSync(PROJ).filter(f => f.endsWith('.md')); } catch { return null; }
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
-  const within = (r, p) => r === p || r.startsWith(p + path.sep);
-  const roots = local ? [...new Set([root, real(root)])] : [root];
-  for (const f of files) {
-    let text; try { text = fs.readFileSync(path.join(PROJ, f), 'utf8'); } catch { continue; }
-    const m = text.match(/^- path: (.+)$/m);
-    if (!m) continue;
-    const p = m[1].trim();
-    if (roots.some(r => within(r, p)) || (local && roots.some(r => within(r, real(p))))) return f.replace(/\.md$/, '');
-  }
-  return null;
-}
-
-/* `local: false` is the HTTP transport. There the cwd is a path on the CALLER's machine, and walking
- * it here would walk the server's disk instead — reading any `.hubd` file it names and, through
- * claimsTouched, listing recently modified files under any directory a tenant cares to pass. So a
- * remote resolve uses only what the hub itself holds: recorded sync paths and card names. */
-export function resolveContext(cwd, { local = true } = {}) {
-  const start = path.resolve(String(cwd || ''));
-  const root = (local && findGitRoot(start)) || start;
-
-  const marker = local ? findHubdMarker(start) : null;
-  if (marker) return { project: marker.slug, via: 'marker', root: marker.root, guessed: false, ...(marker.inventory ? { inventory: marker.inventory } : {}) };
-
-  const byPath = findProjectByPath(root, { local });
-  if (byPath) return { project: byPath, via: 'path', root, guessed: false };
-
-  const guess = slugify(path.basename(root));
-  if (fs.existsSync(cardPath(guess))) return { project: guess, via: 'guess', root, guessed: true };
-
-  return { project: null, via: 'none', root, guessed: false,
-    hint: `no project card matches "${guess}" — pass project explicitly, run hub_sync here, or create ${path.join(root, '.hubd')} containing the right slug` };
-}
-
-// Tool-facing wrapper: resolve + the digest/open-tasks/active-claims an agent
-// actually wants, in one call. cwd is required and never defaulted to the
-// hubd process's own process.cwd() — the server may be a long-lived daemon
-// serving many agents in many directories, so only the CALLER can say where
-// it is; defaulting here would silently answer for the wrong directory.
-/* Who is working HERE — live heartbeats whose cwd sits under `root`, or resolves to `project`.
- * Shared by runContext (presenceHere) and runPresence (cwd/project filters) so the two answers
- * cannot disagree. A record without a cwd cannot be placed and is left out of a cwd question. */
-const underRoot = (cwd, root) => {
-  if (!cwd || !root) return false;
-  const c = path.resolve(String(cwd)), r = path.resolve(String(root));
-  return c === r || c.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
-};
 export function presenceHere({ root = null, project = null, aliveOnly = true, local = true } = {}) {
   const slug = project ? slugify(project) : null;
   let list = runPresence({ aliveOnly, local }).agents;
@@ -4663,18 +3180,6 @@ function checkCloser(t, by, a) {
   e.notYours = t.assignee;
   throw e;
 }
-
-/* The text of a task is its requirement. A role marking its progress replaced it three times in an
- * evening — an acceptance for end-to-end encryption among them — and a rule in AGENTS.md against it
- * did not stop the tool. Replacing the text is its author's, its project's head's, the owner's, or
- * a fleet-rank role's (it closes any task too); anyone else may add to the end, the old text kept whole as the start. Progress goes in a report
- * or an attempt on the task. A hub with no role cards is left as it was. */
-const sameAuthor = (x, y) => {
-  const a = String(x || ''), b = String(y || '');
-  if (!a || !b) return false;
-  const sfx = (long, short) => long.startsWith(short + '-') && /^[0-9a-z]{4}$/.test(long.slice(short.length + 1));
-  return a === b || sfx(a, b) || sfx(b, a);
-};
 function checkTextOwner(t, text, by) {
   const reg = roleRegistry();
   if (!reg.size) return;
@@ -4784,33 +3289,6 @@ function linkHints(db, { id, text, deps, tags }) {
   return out;
 }
 
-/* A project's task with nobody on it is nobody's. A head's sensor wakes it for the tasks on the head
- * or filed by it, so a blocker filed without an assignee sat a night unseen, and an owner's asks sat
- * two days. A task of a project with one live head (a role card of rank head, not switched off) is
- * the head's until the head hands it on. Several live heads, or none: nobody is guessed, and the
- * caller is told. A hub with no role cards at all is a hub without heads, and is told nothing. */
-export function projectHeadFor(projectName) {
-  const reg = roleRegistry();
-  if (!reg.size) return { head: null, warning: null };
-  const set = projectSlugSet(projectName);
-  const all = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project));
-  const project = canonProject(projectName);
-  // A head on standby is the reserve: it takes the lead only once the leading head goes quiet. With
-  // a leading head (status live) and a reserve, the task is the leading head's; a reserve woken for
-  // it coded the same change the leader's coder did, and two branches with one fix landed a minute apart.
-  // Leading is said, not assumed: a card with no status (an alias a head once signed with) reads
-  // as live by default, and two such cards next to the one real leading head left a project with
-  // four "live" heads and every unassigned task nobody's.
-  const leading = all.filter(r => r.attrs && r.attrs.status === 'live');
-  const heads = (all.length > 1 && leading.length === 1 ? leading : all).map(r => r.role);
-  const sb = all.filter(r => r.attrs && r.attrs.status === 'standby').length, bare = all.length - 1 - sb;
-  const reserve = all.length > 1 && leading.length === 1
-    ? `, the leading head of ${project} (${[sb ? `${sb} on standby` : '', bare ? `${bare} with no status on its card` : ''].filter(Boolean).join(', ')})` : `, the head of ${project}`;
-  if (heads.length === 1) return { head: heads[0], warning: `assigned to ${heads[0]}${reserve}: a task of a project is never nobody's` };
-  if (heads.length > 1) return { head: null, warning: `${project} has ${heads.length} live heads (${heads.join(', ')}): name the assignee, nobody holds this task` };
-  return { head: null, warning: `${project} has no live head: nobody holds this task, give it an assignee` };
-}
-
 /* ── Cross-project review ──
  *
  * A task written in one project from a paraphrase touched an existing component of another, whose
@@ -4845,11 +3323,6 @@ export function reviewHash(t) {
   const res = (Array.isArray(t && t.resources) ? t.resources : []).map(String).sort().join(',');
   return crypto.createHash('sha256').update(String((t && t.text) || '') + '\u0000' + res).digest('hex').slice(0, 16);
 }
-
-const isOwnerRole = (who) => ownerRoles().some(o => sameAuthor(who, o));
-const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** `name` as a whole word of `text`: a hyphen or an underscore joins words, so `ledger-head` does not name `ledger`. */
-const namesWord = (text, name) => !!name && new RegExp(`(?<![\\w-])${reEscape(name)}(?![\\w-])`, 'i').test(String(text || ''));
 
 /** The graph facts adjacency reads, taken once so a lint over every open task builds them once. */
 export function adjacencyContext() {
@@ -6455,8 +4928,6 @@ const urgencyReasons = (t, today, today3) => {
   if (t.importance === 'high') reasons.push('importance high');
   return reasons;
 };
-const normTag = (x) => String(x).trim().toLowerCase().replace(/^#/, '');
-const tagList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map(normTag).filter(Boolean);
 
 /** Tasks `role` stood down from: its newest blocked report is about the task and nothing has happened
  * on the task since. An entry is about the task it names first; one it mentions further on is no
@@ -6671,75 +5142,6 @@ export function runAgenda(a = {}) {
     generated: now(),
   };
 }
-
-/* ── A claim's area as a glob ──
- * `area` was free text, and a claim was informational in the weakest sense: nothing told an agent
- * that the file it had just opened was somebody's declared zone. Two sessions edited one checkout
- * on 2026-09-11; one had claimed, the other did not know claims existed, and the conflict was
- * avoided by luck (task maple-79). So an area is READ as a path pattern when it can be —
- * `src/**\/*.ts`, `docs/{a,b}.md`, a bare directory — relative to the project root, and a path can
- * be asked about. Free text stays legal; it is simply `matchable:false`, and the claim says so.
- * `+` and `,` outside braces separate several patterns in one area. */
-function expandBraces(s) {
-  const m = s.match(/\{([^{}]*)\}/);
-  if (!m) return [s];
-  const out = [];
-  for (const alt of m[1].split(',')) out.push(...expandBraces(s.slice(0, m.index) + alt + s.slice(m.index + m[0].length)));
-  return out;
-}
-function globToRe(g) {
-  let re = '';
-  for (let i = 0; i < g.length; i++) {
-    const c = g[i];
-    if (c === '*') {
-      if (g[i + 1] === '*') { i++; if (g[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*'; }
-      else re += '[^/]*';
-    } else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  // A pattern with no glob characters names a file or a directory: itself, or anything under it.
-  const plain = !/[*?[{]/.test(g);
-  return new RegExp('^' + re + (plain ? '(?:/.*)?' : '') + '$');
-}
-/** The globs a claim area stands for, braces expanded, or null when the area is prose. */
-function areaGlobs(area) {
-  const a = String(area || '').trim();
-  if (!a) return null;
-  const tokens = a.split(/\s*\+\s*|,(?![^{]*\})\s*/).map(t => t.trim()).filter(Boolean);
-  if (!tokens.length || tokens.some(t => /\s/.test(t))) return null;
-  const globs = [];
-  for (const t of tokens) for (const alt of expandBraces(t)) globs.push(alt.replace(/^\.\//, '').replace(/\/+$/, ''));
-  return globs;
-}
-/** RegExps for a claim area, or null when the area is prose that no path can match. */
-export function areaPatterns(area) {
-  const globs = areaGlobs(area);
-  return globs && globs.map(globToRe);
-}
-/* Do two claim areas cover a file in common? `src/**` and `src/cart.ts` do, and a claim warned
- * only when the areas were the same string, so the second session took the file inside the
- * first one's glob with no word said. Each side's globs are tried against the other's patterns,
- * as written and with every wildcard filled in by a name, which settles the cases claims are
- * made of: a directory and a file in it, a glob and a path under it, two globs where one holds
- * the other. Two globs that only meet somewhere in the middle can still slip past; this is a
- * warning, and a missed one costs what it cost before. Prose overlaps only itself. */
-export function areasOverlap(x, y) {
-  if (String(x || '').trim() === String(y || '').trim()) return true;
-  const gx = areaGlobs(x), gy = areaGlobs(y);
-  if (!gx || !gy) return false;
-  const filled = (g) => g.replace(/\*\*|\*|\?/g, 'x');
-  const hits = (globs, pats) => globs.some(g => pats.some(re => re.test(g) || re.test(filled(g))));
-  return hits(gx, gy.map(globToRe)) || hits(gy, gx.map(globToRe));
-}
-const relTo = (root, p) => {
-  const abs = path.isAbsolute(p) ? path.normalize(p) : p;
-  if (root && path.isAbsolute(abs)) {
-    const r = path.resolve(root);
-    if (abs === r) return '.';
-    if (abs.startsWith(r + path.sep)) return abs.slice(r.length + 1).split(path.sep).join('/');
-  }
-  return String(p).replace(/^\.\//, '');
-};
 /** Is `path` inside somebody's live claim? Pure read; exit-code semantics live in the CLI. */
 export function runClaimCheck(a = {}) {
   const p = String(a.path || '').trim();
@@ -6760,60 +5162,6 @@ export function runClaimCheck(a = {}) {
     if (pats.some(re => re.test(rel))) (a.agent && c.agent === a.agent ? mine : holders).push(row);
   }
   return { path: p, rel, project, root, free: holders.length === 0, holders, mine, unmatchable };
-}
-/* Files under `root` modified in the last `minutes`, relative, bounded — this runs inside
- * hub_context, so a monorepo must not turn "where am I" into a filesystem census. */
-function recentFiles(root, minutes, { cap = 3000, maxDepth = 8 } = {}) {
-  const out = [];
-  const since = Date.now() - minutes * 60000;
-  const skip = new Set(['.git', 'node_modules', '.hubd', 'target', 'dist', 'build', '.venv', '__pycache__']);
-  let seen = 0;
-  const walk = (dir, depth) => {
-    if (depth > maxDepth || seen > cap) return;
-    let ents = [];
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const d of ents) {
-      if (seen++ > cap) return;
-      if (d.name.startsWith('.') && d.isDirectory()) continue;
-      if (skip.has(d.name)) continue;
-      const full = path.join(dir, d.name);
-      if (d.isDirectory()) walk(full, depth + 1);
-      else { try { if (fs.statSync(full).mtimeMs >= since) out.push(relTo(root, full)); } catch {} }
-    }
-  };
-  walk(path.resolve(root), 0);
-  return { files: out, capped: seen > cap };
-}
-/** Live claims (optionally not the caller's own) whose area covers a file modified recently. */
-export function claimsTouched({ root, project, agent = null, minutes = 30 } = {}) {
-  if (!root || !project) return { touched: [], recentFiles: 0, capped: false };
-  const { files, capped } = recentFiles(root, minutes);
-  const touched = [];
-  for (const c of activeClaims(loadClaims().claims).filter(c => slugify(c.project) === slugify(project) && c.agent !== agent)) {
-    const pats = areaPatterns(c.area);
-    if (!pats) continue;
-    const hit = files.filter(f => pats.some(re => re.test(f)));
-    if (hit.length) touched.push({ agent: c.agent, area: c.area, since: c.since, files: hit.slice(0, 5), more: Math.max(0, hit.length - 5) });
-  }
-  return { touched, recentFiles: files.length, capped, minutes };
-}
-
-/** A claim on a task is a claim whose area is `task:<id>` — the "started" mark of a role's work
- *  queue (see roleWork in queue.mjs). */
-export const taskClaimArea = (id) => 'task:' + String(id);
-
-/** Drop every claim on task `id`, whoever holds it; returns how many went. */
-function releaseTaskClaims(id) {
-  const area = taskClaimArea(id);
-  if (!fs.existsSync(CLAIMS)) return 0;
-  return withLock(CLAIMS, () => {
-    const db = loadClaims();
-    const before = db.claims.length;
-    db.claims = db.claims.filter(c => c.area !== area);
-    if (db.claims.length === before) return 0;
-    atomicWrite(CLAIMS, db);
-    return before - db.claims.length;
-  });
 }
 
 export function runClaim(a) {
