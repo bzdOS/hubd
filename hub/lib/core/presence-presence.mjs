@@ -121,8 +121,10 @@ export function presenceSnapshots() {
  * the refs only it writes (refs/hubd-state/<node>, refs/hubd-nodes/<node>), a sync commit under
  * its name, or its published registry. presence.<node>.json is about ROLES: it changes when a role
  * there marks itself, so on a node whose roles are switched off it grows old while the node syncs
- * every minute. Its time may only make a node fresher, never older. */
-export function nodeExchange({ root = HUB, days = 30, snaps = presenceSnapshots() } = {}) {
+ * every minute. Its time may only make a node fresher, never older.
+ * `commits: false` leaves the history out: walking a month of a busy hub takes seconds, too much for
+ * a roster every session reads, and a node that exchanges writes its beat anyway. */
+export function nodeExchange({ root = HUB, days = 30, snaps = presenceSnapshots(), commits = true } = {}) {
   const at = new Map();   // nodeKey -> ms of the newest evidence
   const see = (node, ms) => { const k = nodeKey(node); if (k && Number.isFinite(ms) && !(at.get(k) >= ms)) at.set(k, ms); };
   for (const sn of snaps) if (sn.written) see(sn.node, parseTs(sn.written).getTime());
@@ -136,6 +138,7 @@ export function nodeExchange({ root = HUB, days = 30, snaps = presenceSnapshots(
     const m = /^(\d+) refs\/[^/]+\/(.+)$/.exec(line);
     if (m) see(m[2], Number(m[1]) * 1000);
   }
+  if (!commits) return at;
   for (const line of sh(`git log --since="${Math.max(1, Math.floor(days))} days ago" --format='%ct %cn'`, repo).split('\n')) {
     const m = /^(\d+) (.+)$/.exec(line);
     if (m) see(m[2].trim(), Number(m[1]) * 1000);
@@ -386,7 +389,7 @@ export function runPresence(a = {}) {
   // absence one level along.
   for (const s of snaps) members.add(s.node);
   const byNode = new Map(snaps.map(s => [s.node, s]));
-  const exchanged = nodeExchange({ days: memberDays, snaps });
+  const exchanged = nodeExchange({ snaps, commits: false });
   const staleMin = exchangeStaleMin();
   const coverage = [...members].sort().map(node => {
     if (node === JOURNAL_NODE) return { node, self: true, snapshot: 'live', agents: rows.filter(r => r.live).length };
