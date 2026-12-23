@@ -22,8 +22,9 @@ import { readBytes, readDir, readText } from '../base/fs.mjs';
  * last-seen T" — visibility into delivery without screen-scraping to check who
  * is even listening. Roles are discovered from queue FILENAMES: a role only
  * shows up once something has been sent to it at least once. Rows with nothing
- * pending and no known presence are dropped — this augments hub_brief's recent-
- * attention view, not a permanent roster (that's hub_presence).
+ * pending are dropped, whoever is present — this augments hub_brief's recent-
+ * attention view, not a permanent roster (that's hub_presence). A broadcast role,
+ * whose depth is per reader, is listed while somebody of it is present.
  *
  * @param {{ root?: string }} options
  * @returns {Array<{ role: string, pending: number, oldestWaiting: string|null, lastSeen: string|null }>}
@@ -112,7 +113,8 @@ export function queueSummaryForBrief({ root } = {}) {
     const ageDays = oldestWaiting ? Math.floor((Date.now() - parseTs(oldestWaiting).getTime()) / 86400000) : null;
     return { role, fanout, pending, oldestWaiting, lastSeen: forRole[0] ? forRole[0].last_seen : null,
       isButton: owners.has(role), ageDays, neverRead: !everRead.has(role) && !owners.has(role) };
-  }).filter(s => s.pending > 0 || s.lastSeen);
+    // a role with nothing waiting is not a queue line; a broadcast role has no one count, so it stays
+  }).filter(s => (s.fanout ? s.lastSeen : s.pending > 0));
 }
 
 /* ── Queue lifecycle ──

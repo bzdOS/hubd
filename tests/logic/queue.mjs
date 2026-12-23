@@ -31,7 +31,11 @@ fs.writeFileSync(path.join(qRoot2, 'queues', 'busyrole.node1.queue.md'), '\n## 2
 fs.writeFileSync(path.join(qRoot2, 'queues', 'idlerole.node1.queue.md'), '');   // exists, nothing pending, no presence -> dropped
 core.runHeartbeat({ agent: 'agent-busy', role: 'busyrole' });
 const summary = queueLib.queueSummaryForBrief({ root: qRoot2 });
-ok(summary.length === 1 && summary[0].role === 'busyrole', `queueSummaryForBrief: only the role with pending or presence shows up (got ${JSON.stringify(summary)})`);
+ok(summary.length === 1 && summary[0].role === 'busyrole', `queueSummaryForBrief: only the role with something waiting shows up (got ${JSON.stringify(summary)})`);
+core.runHeartbeat({ agent: 'agent-idle', role: 'idlerole' });
+ok(!queueLib.queueSummaryForBrief({ root: qRoot2 }).some(x => x.role === 'idlerole'), 'queueSummaryForBrief: a present role with nothing waiting is left out');
+const briefText = cli(['brief'], { env: { HUBD_DIR: qRoot2 } }).out;
+ok(/1 queued for busyrole/.test(briefText) && !/queued for idlerole|0 queued/.test(briefText), `brief: no line for a role with zero waiting (${briefText})`);
 ok(summary[0].pending === 1 && summary[0].lastSeen === core.readPresenceRecord('agent-busy').last_seen, 'queueSummaryForBrief: pending count + presence last-seen cross-referenced by role');
 fs.rmSync(qRoot2, { recursive: true, force: true });
 
