@@ -1,0 +1,3 @@
+#!/bin/sh
+# The hook of a device's push; see scripts/device-gate.sh.
+exec sh "$(dirname "$0")/../device-gate.sh" pre-receive
