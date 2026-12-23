@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, escRe } from '../base/env.mjs';
-import { replaceFile } from '../base/fs.mjs';
+import { replaceFile, readDir, readText } from '../base/fs.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -100,8 +100,7 @@ export function roleFileRe(role) {
 export const SHARD_RE = /^(.+?)(?:\.([^.]+))?\.queue\.md$/;
 /** Every queue file in `qdir` as {file, role, node}; [] when there is no such directory. */
 export function listShards(qdir) {
-  let names = [];
-  try { names = fs.readdirSync(qdir); } catch {}
+  const names = readDir(qdir);
   const out = [];
   for (const file of names) { const m = SHARD_RE.exec(file); if (m) out.push({ file, role: m[1], node: m[2] || null }); }
   return out;
@@ -261,11 +260,10 @@ export function resolveQueueFile(qdir, role, node) {
  * stops at the first non-digit, so an older hubd on the same node still reads the offset and
  * ignores the rest. .qstate is node-local and gitignored, so none of this reaches the mesh. */
 export const readCursor = (offFile) => {
-  try {
-    const raw = fs.readFileSync(offFile, 'utf8');
-    const nl = raw.indexOf('\n');
-    return { off: parseInt(raw.trim(), 10) || 0, mark: nl === -1 ? null : (raw.slice(nl + 1).trim() || null) };
-  } catch { return { off: 0, mark: null }; }
+  const raw = readText(offFile);
+  if (raw === null) return { off: 0, mark: null };
+  const nl = raw.indexOf('\n');
+  return { off: parseInt(raw.trim(), 10) || 0, mark: nl === -1 ? null : (raw.slice(nl + 1).trim() || null) };
 };
 export const writeCursor = (offFile, off, mark) => {
   // Never in place (an empty cursor reads as 0: the whole queue again); shared with the group.

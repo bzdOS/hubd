@@ -5,6 +5,11 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A file that cannot be read is no longer written over as an empty one.** A broken `claims.json`
+  read as no claims, and the next claim erased every other one. The same held for the project alias
+  map, a reader's marks and cursor, and the files a block number is counted from. Only a file that is
+  not there is empty now; a command that would write after any other failed read refuses, names the
+  file and leaves it as it was.
 - **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
   A task added on one node and closed on another within that minute could stay open: the close sorted
   before the add and was dropped without a word, and a node with a slow clock lost its changes the

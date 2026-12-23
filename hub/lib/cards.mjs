@@ -2,9 +2,9 @@
  * card holds twice, merge two cards for one project. Each is a dry run unless asked to apply. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { replaceFile } from './base/fs.mjs';
+import { replaceFile, readObject } from './base/fs.mjs';
 import { PROJ, HUB, now, slugify } from './base/env.mjs';
-import { appendHistory, readJson, atomicWrite } from './base/fs.mjs';
+import { appendHistory, atomicWrite } from './base/fs.mjs';
 import { cardLimits, editSection, keptWhole, rotateCardOverflow } from './core/cards-edit.mjs';
 import {
   cardPath, CONFLICT_RE, isPlaceholder, liveHeading, MOVED_MARK, projectAliases, readCard, sectionBody, sectionHeadings, sectionsConfig,
@@ -203,7 +203,7 @@ export function runCardsMerge(a = {}) {
 
   // Create alias
   const af = path.join(HUB, 'project-aliases.json');
-  const aliases = readJson(af, {});
+  const aliases = readObject(af, {});
   const aliasExisted = !!aliases[from];
   if (!aliasExisted) aliases[from] = into;
   replaceFile(af, JSON.stringify(aliases, null, 1));

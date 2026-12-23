@@ -412,6 +412,7 @@ export function runReport(a) {
         const r = runTaskUpdate({ id, status: 'done', by, why: reportGround });
         (r.noop === 'already-done' ? summary.doneAlready : summary.done).push(id);
         if (r.released) summary.released = (summary.released || 0) + r.released;
+        if (r.claimsKept) summary.claimsKept = r.claimsKept;
       } catch (e) {
         if (e.notYours) (summary.doneNotYours ||= []).push({ id, assignee: e.notYours });
         else if (e.code === 'defect-ground') (summary.doneDefectBare ||= []).push({ id, missing: e.defectMissing });

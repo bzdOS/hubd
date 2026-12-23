@@ -5,12 +5,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAIMS, PROJ, parseTs, slugify } from '../base/env.mjs';
-import { atomicWrite, readJson, withLock } from '../base/fs.mjs';
+import { atomicWrite, withLock, HubReadError, readObject } from '../base/fs.mjs';
 import { cardPath } from './cards-read.mjs';
 
 /* ── Claims ── */
 export function loadClaims() {
-  return readJson(CLAIMS, { claims: [] });
+  const db = readObject(CLAIMS, { claims: [] });
+  if (!Array.isArray(db.claims)) throw new HubReadError(CLAIMS, 'no claims list');
+  return db;
 }
 
 export function activeClaims(claims) {

@@ -212,6 +212,7 @@ command('report', () => {
   if (r.done.length) parts.push('closed #' + r.done.join(' #'));
   if (r.doneAlready && r.doneAlready.length) parts.push('already closed #' + r.doneAlready.join(' #'));
   if (r.released) parts.push('released ' + r.released + ' task claim' + (r.released > 1 ? 's' : ''));
+  if (r.claimsKept) parts.push(r.claimsKept);
   if (r.private) parts.push('PRIVATE (journal.life.jsonl, local only, never synced)');
   if (r.tasks.length) parts.push('new task #' + r.tasks.join(' #'));
   if (r.verdicts) parts.push(r.verdicts.map(v => `${v.verdict} ${v.task != null ? '#' + v.task : 'ref=' + v.ref}${v.branch ? ' branch=' + v.branch : ''}${v.of ? ' of ' + v.of : ''}`).join(', '));

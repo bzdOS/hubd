@@ -14,7 +14,7 @@ import { taskTitle } from '../core/views-read.mjs';
 import { acksPath, assertRole, assertSubscriber, nodeName, pidAlive, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberRoles } from './files.mjs';
 import { publishPositions } from './marks.mjs';
 import { blockStates, blocksIn, heldNow, readAcks, writeAck } from './blocks.mjs';
-import { QueueStalled, cursorStalls, drainFile } from './drain.mjs';
+import { QueueStalled, cursorStalls, drainFile, markNotWritten } from './drain.mjs';
 import { parseTaskRefs } from './policy.mjs';
 import { recentBlocks } from './views.mjs';
 
@@ -246,7 +246,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
   }
   const reader = { role, sub: fanout ? subscriber : null, holder: fanout ? null : holder };
   // Never fatal: a mark that could not be written only leaves the other nodes' counts behind.
-  try { publishPositions(qdir, stateDir, sourceFiles(), reader); } catch {}
+  try { publishPositions(qdir, stateDir, sourceFiles(), reader); } catch (e) { markNotWritten(e); }
 
   writeWaiter();
   try {
@@ -260,7 +260,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
         // One unreadable cursor must not hide the files that ARE deliverable — but it is
         // reported either way, never swallowed.
         try { t = drainFile(qdir, stateDir, f, reader); }
-        catch (e) { if (e && e.name === 'QueueStalled') { stalled.push(e); continue; } throw e; }
+        catch (e) { if (e && (e.name === 'QueueStalled' || e.name === 'HubReadError')) { stalled.push(e.file ? e : Object.assign(e, { file: e.path })); continue; } throw e; }
         if (t) parts.push(t);
       }
       // With `work`, the role's ready tasks are part of what wakes it: an unclaimed one means there
@@ -366,7 +366,7 @@ export async function queueWaitAll({ timeout = 540, root, subscriber } = {}) {
       for (const f of sourceFiles()) {
         let t = null;
         try { t = drainFile(qdir, stateDir, f); }
-        catch (e) { if (e && e.name === 'QueueStalled') { stalled.push(e); continue; } throw e; }
+        catch (e) { if (e && (e.name === 'QueueStalled' || e.name === 'HubReadError')) { stalled.push(e.file ? e : Object.assign(e, { file: e.path })); continue; } throw e; }
         if (t) {
           const { role, node } = parseFile(f);
           const tasks = parseTaskRefs(t);

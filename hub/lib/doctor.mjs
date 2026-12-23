@@ -156,7 +156,8 @@ export function runDoctor() {
   const openTasks = allTasks.filter(t => t.status === 'open').length;
   const todayStr = new Date().toISOString().slice(0, 10);
   const overdueTasks = allTasks.filter(t => t.status === 'open' && t.deadline && t.deadline < todayStr).length;
-  const claimsDb = loadClaims();
+  let claimsDb = { claims: [] };
+  try { claimsDb = loadClaims(); } catch (e) { warnings++; console.log('WARNING ' + e.message); }
   const active = activeClaims(claimsDb.claims);
   const expired = claimsDb.claims.filter(c => !active.includes(c)).length;
 
@@ -422,7 +423,8 @@ export function runDoctor() {
   if (hasQueues) {
     const qdir = path.join(teamRoot, 'queues');
     const qstateDir = path.join(teamRoot, '.qstate');
-    const shards = listShards(qdir);
+    let shards = [];
+    try { shards = listShards(qdir); } catch (e) { warnings++; console.log('WARNING ' + e.message); }
     if (shards.length) {
       console.log('');
       console.log('queues:');
@@ -435,7 +437,8 @@ export function runDoctor() {
         // filename-minus-suffix, i.e. read paths that never exist — doctor showed offset 0
         // and pending = size on a fully-consumed queue, and never saw a live waiter.
         const sz = (() => { try { return fs.statSync(path.join(qdir, qf)).size; } catch { return 0; } })();
-        const { off } = readCursor(path.join(qstateDir, qf + '.offset'));
+        let off = 0;
+        try { ({ off } = readCursor(path.join(qstateDir, qf + '.offset'))); } catch (e) { warnings++; console.log('WARNING ' + e.message); }
         const pending = Math.max(0, sz - off);
         const beyondSize = off > sz;   // counted once, by the out-of-band trims below
         let line = '  ' + qf + ':  size ' + sz + 'B, offset ' + off + ', pending ' + pending + 'B';
@@ -568,7 +571,8 @@ export function runDoctor() {
     // Parse the ROLE out of per-host filenames (<role>.<node>.queue.md) — filename-minus-
     // suffix would compare "worker.pine" against role files and flag every real queue
     // as orphaned. Same regex as the queues section above; Set dedupes across nodes.
-    const qNames = [...new Set(listShards(path.join(teamRoot, 'queues')).map(s => s.role))];
+    let qNames = roleNames;   // an unreadable queues dir was reported above: no orphans to name
+    try { qNames = [...new Set(listShards(path.join(teamRoot, 'queues')).map(s => s.role))]; } catch {}
     const rolesNoQueue = roleNames.filter(r => !qNames.includes(r));
     const queuesNoRole = qNames.filter(q => !roleNames.includes(q));
     if (rolesNoQueue.length || queuesNoRole.length) {
@@ -584,7 +588,8 @@ export function runDoctor() {
   // which of the two is canonical is the owner's call, and merging is not this command's job.
   {
     const slugsWithWork = new Set([...projFiles.map(f => f.replace(/\.md$/, '')), ...allTasks.map(t => t.project).filter(Boolean)]);
-    const aliased = new Set(Object.keys(projectAliases()));
+    let aliased = new Set();
+    try { aliased = new Set(Object.keys(projectAliases())); } catch (e) { warnings++; console.log('WARNING ' + e.message); }
     const pairs = [];
     const list = [...slugsWithWork].sort();
     for (const a of list) for (const b of list) {

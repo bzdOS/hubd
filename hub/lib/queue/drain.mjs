@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { withLock } from '../base/fs.mjs';
+import { withLock, HubReadError, readText } from '../base/fs.mjs';
 import { acksPath, nodeName, readCursor, readTail, writeCursor } from './files.mjs';
 import { BLOCK_HEAD, blockEndAt, lastHeaderIn, recordRead } from './marks.mjs';
 import { BLOCK_ID_RE, blockStates, blocksIn, headerBefore, idOf, notAfter, offsetAfterShrink, readAcks, withoutHeld, writeAck } from './blocks.mjs';
@@ -29,6 +29,8 @@ export class QueueStalled extends Error {
     this.code = cause && cause.code;
   }
 }
+
+export const markNotWritten = (e) => process.stderr.write(`hub: read mark not written: ${e.message}\n`);
 
 /** Can this process advance these cursors? Returns the unwritable ones — never throws. */
 export function cursorStalls(stateDir, files) {
@@ -76,7 +78,7 @@ export function drainFile(qdir, stateDir, f, reader = null) {
           try { last = sz ? lastHeaderIn(readTail(full, Math.max(0, sz - 65536), sz)) : null; } catch { return null; }
           if (!sz || (last && notAfter(last, mark))) return null;
         }
-        let text = ''; try { text = fs.readFileSync(full, 'utf8'); } catch {}
+        const text = readText(full) ?? '';
         const to = Math.min(offsetAfterShrink(text, mark), sz);
         if (mark && to === sz) return null;
         off = to;
@@ -90,7 +92,7 @@ export function drainFile(qdir, stateDir, f, reader = null) {
         let before;
         try { before = headerBefore(full, off); } catch { return null; }
         if (before !== mark) {
-          let text = ''; try { text = fs.readFileSync(full, 'utf8'); } catch {}
+          const text = readText(full) ?? '';
           off = Math.min(offsetAfterShrink(text, mark), sz);
           writeCursor(offFile, off, mark);
         } else {
@@ -140,10 +142,12 @@ export function drainFile(qdir, stateDir, f, reader = null) {
         if (end !== -1) chunk = chunk.slice(end);
       }
       const last = lastHeaderIn(chunk) || mark;
+      // Read before the cursor moves: a block passed over an unreadable ack log would be lost.
+      const held = reader ? blockStates(readAcks(acksPath(full))) : null;
       writeCursor(offFile, to, last);
       if (reader) {
         if (last) read = { off: to, mark: last };
-        chunk = withoutHeld(chunk, blockStates(readAcks(acksPath(full))));   // the cursor passes it; redeliver hands it out in time
+        chunk = withoutHeld(chunk, held);   // the cursor passes it; redeliver hands it out in time
         // One "delivered" per block: handing a block out again — a cursor reset, a second
         // subscriber of a broadcast — does not deliver it again.
         try {
@@ -160,10 +164,11 @@ export function drainFile(qdir, stateDir, f, reader = null) {
   } catch (e) {
     // A contended lock is the ONE transient case: skip this file for this poll, retry next.
     if (e && /hub busy/.test(String(e.message))) return null;
+    if (e instanceof HubReadError) throw e;   // names its own file
     throw new QueueStalled(offFile, e);
   }
   // Outside the cursor's lock, and never fatal: the block is already handed out, and a mark that
   // could not be written only leaves the other nodes' counts behind until the next read.
-  if (read) { try { recordRead(qdir, reader, f, read.off, read.mark); } catch {} }
+  if (read) { try { recordRead(qdir, reader, f, read.off, read.mark); } catch (e) { markNotWritten(e); } }
   return text;
 }

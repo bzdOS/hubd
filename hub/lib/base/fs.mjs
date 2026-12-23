@@ -1,11 +1,49 @@
 /**
- * fs.mjs — how hubd writes files: the lock, the atomic replace, the history file, the journal
+ * fs.mjs — how hubd reads and writes files: the strict readers, the lock, the atomic replace, the history file, the journal
  * segments and every append to a log.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { HISTORY } from './env.mjs';
+
+/* ── Reading what is about to be written back ──
+ * Empty means one thing: the file or directory is not there. Anything else that keeps it from being
+ * read (rights, a directory where a file belongs, a failing disk, broken JSON) is an error with the
+ * path and the code, because a writer that took it for "nothing yet" replaces what it could not see. */
+export class HubReadError extends Error {
+  constructor(path, code) {
+    super(`hub file unreadable: ${path}: ${code}`);
+    this.name = 'HubReadError';
+    this.path = path;
+    this.code = code;
+  }
+}
+
+const absent = (path, e) => {
+  if (e && e.code === 'ENOENT') return null;
+  throw new HubReadError(path, (e && e.code) || String(e));
+};
+
+/** A file's text, or null when there is no such file. */
+export function readText(file) {
+  try { return fs.readFileSync(file, 'utf8'); } catch (e) { return absent(file, e); }
+}
+
+/** A directory's names; [] when there is no such directory. */
+export function readDir(dir) {
+  try { return fs.readdirSync(dir); } catch (e) { return absent(dir, e) ?? []; }
+}
+
+/** A JSON file holding an object, or `fallback` when there is no such file. */
+export function readObject(file, fallback) {
+  const text = readText(file);
+  if (text === null) return fallback;
+  let value;
+  try { value = JSON.parse(text); } catch { throw new HubReadError(file, 'broken JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HubReadError(file, 'not a JSON object');
+  return value;
+}
 
 function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

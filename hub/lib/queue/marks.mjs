@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { now } from '../base/env.mjs';
-import { withLock, readJson, atomicWrite } from '../base/fs.mjs';
+import { withLock, readJson, atomicWrite, readObject } from '../base/fs.mjs';
 import { nodeName, readCursor, readTail } from './files.mjs';
 
 export const BLOCK_HEAD = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from .*$/gm;
@@ -35,7 +35,7 @@ const markFile = (qdir, role, node) => path.join(qdir, READ_DIR, `${role}.${node
 export function recordRead(qdir, reader, f, off, mark) {
   const p = markFile(qdir, reader.role, nodeName());
   withLock(p, () => {
-    const m = readJson(p, {});
+    const m = readObject(p, {});
     const slot = reader.sub ? ((m.subs ??= {})[reader.sub] ??= {}) : (m.files ??= {});
     slot[f] = { mark, off, at: now() };
     // A file archived since (by any node) leaves no position worth publishing.
@@ -51,7 +51,7 @@ export function recordRead(qdir, reader, f, off, mark) {
  * refuses that next message from every node but the reader's own. The cursor's watermark is the
  * header of the last block handed out, what a delivery publishes; written only where it differs. */
 export function publishPositions(qdir, stateDir, files, reader) {
-  const have = readJson(markFile(qdir, reader.role, nodeName()), {}) || {};
+  const have = readObject(markFile(qdir, reader.role, nodeName()), {});
   const slot = (reader.sub ? (have.subs || {})[reader.sub] : have.files) || {};
   for (const f of files) {
     const { off, mark } = readCursor(path.join(stateDir, `${f}.offset`));

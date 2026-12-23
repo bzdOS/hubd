@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, PROJ, RESOURCES, escRe, now, parseTs, slugify } from '../base/env.mjs';
+import { readObject } from '../base/fs.mjs';
 
 export function markerFiles(dir) {
   const candidates = ['README.md', 'tasks.md', 'TODO.md', 'PLAN.md'];
@@ -27,12 +28,10 @@ export function markerFiles(dir) {
  * name surfaces the whole project. Nothing is renamed on disk: the old cards, events and journal
  * lines stay exactly as they were written, which is what the append-only contract requires. */
 export function projectAliases() {
-  try {
-    const o = JSON.parse(fs.readFileSync(path.join(HUB, 'project-aliases.json'), 'utf8'));
-    const out = {};
-    for (const [k, v] of Object.entries(o)) if (typeof v === 'string' && v) out[slugify(k)] = slugify(v);
-    return out;
-  } catch { return {}; }
+  const out = {};
+  for (const [k, v] of Object.entries(readObject(path.join(HUB, 'project-aliases.json'), {})))
+    if (typeof v === 'string' && v) out[slugify(k)] = slugify(v);
+  return out;
 }
 
 /** The canonical slug for a name, following an alias chain and refusing to loop on a cycle. */

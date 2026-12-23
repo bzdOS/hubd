@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import { now } from '../base/env.mjs';
-import { shareMode } from '../base/fs.mjs';
+import { shareMode, readText } from '../base/fs.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import { readTail, subscriberRoles } from './files.mjs';
 import { blockEndAt, lastHeaderIn } from './marks.mjs';
@@ -40,15 +40,12 @@ export function blocksIn(text) {
 }
 
 export function readAcks(acksFile) {
-  try {
-    const raw = fs.readFileSync(acksFile, 'utf8');
-    const out = [];
-    for (const line of raw.split('\n')) {
-      if (!line.trim()) continue;
-      try { out.push(JSON.parse(line)); } catch {}
-    }
-    return out;
-  } catch { return []; }
+  const out = [];
+  for (const line of (readText(acksFile) ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    try { out.push(JSON.parse(line)); } catch {}   // a torn last line
+  }
+  return out;
 }
 
 export function writeAck(acksFile, id, status, extra = null) {

@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { segmentBytes, shareMode, withLock } from '../base/fs.mjs';
+import { segmentBytes, shareMode, withLock, HubReadError, readDir, readText } from '../base/fs.mjs';
 import { now, escRe, parseTs } from '../base/env.mjs';
 import { loadPresence, nodeKey, presenceAlive } from '../core/presence-presence.mjs';
 import { ownerRoles, roleRegistry, refuseOffRole, rulesConfig } from '../core/rules-read.mjs';
@@ -43,15 +43,14 @@ function nextBlockN(root, nk, floor) {
     for (const s of listShards(qdir)) {
       if (nodeKey(s.node) !== nk) continue;
       const full = path.join(qdir, s.file);
-      try { n = Math.max(n, highestOwnN(fs.readFileSync(full, 'utf8'), nk)); } catch {}
+      n = Math.max(n, highestOwnN(readText(full) ?? '', nk));
       for (const a of readAcks(acksPath(full))) n = Math.max(n, ownN(a.id, nk));
     }
     // a file read through moves to the archive (rotateReadQueue); its ids are still this node's
     const adir = path.join(qdir, 'archive');
-    let arch = []; try { arch = fs.readdirSync(adir); } catch {}
-    for (const f of arch) {
+    for (const f of readDir(adir)) {
       const full = path.join(adir, f);
-      if (/\.queue\.md$/.test(f)) { try { n = Math.max(n, highestOwnN(fs.readFileSync(full, 'utf8'), nk)); } catch {} }
+      if (/\.queue\.md$/.test(f)) n = Math.max(n, highestOwnN(readText(full) ?? '', nk));
       else if (/\.acks$/.test(f)) for (const a of readAcks(full)) n = Math.max(n, ownN(a.id, nk));
     }
     return n;
@@ -59,8 +58,7 @@ function nextBlockN(root, nk, floor) {
   try {
     fs.mkdirSync(path.dirname(counter), { recursive: true });
     return withLock(counter, () => {
-      let last = NaN;
-      try { last = parseInt(fs.readFileSync(counter, 'utf8'), 10); } catch {}
+      const last = parseInt(readText(counter) ?? '', 10);
       const n = Math.max(Number.isInteger(last) && last >= 0 ? last : scan(), floor) + 1;
       fs.writeFileSync(counter, n + '\n', 'utf8');
       shareMode(counter);
@@ -72,7 +70,7 @@ function nextBlockN(root, nk, floor) {
      * waited then, fell through to here, dropped the counter and each took the scan's number: 150
      * sends at once got 140 distinct ids. A number is never taken outside the lock: the line is
      * waited out, and a send that still cannot have the lock is refused, not numbered by guess. */
-    if (e && e.code === 'HUB_BUSY') throw e;
+    if (e && (e.code === 'HUB_BUSY' || e instanceof HubReadError)) throw e;
     try { fs.rmSync(counter, { force: true }); } catch {}
     return Math.max(scan(), floor) + 1;
   }
@@ -124,8 +122,7 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore }
   // hand once started again at 1, and its new id 1 was then already "delivered" or "acked" by the
   // old file's lines.
   const nk = nodeKey(nd);
-  let floor = 0;
-  try { floor = highestOwnN(fs.readFileSync(qfile, 'utf8'), nk); } catch {}
+  let floor = highestOwnN(readText(qfile) ?? '', nk);
   for (const a of readAcks(acksPath(qfile))) floor = Math.max(floor, ownN(a.id, nk));
   const blockId = `${nk}-${nextBlockN(r, nk, floor)}`;
   rotateReadQueue(r, role, qfile);

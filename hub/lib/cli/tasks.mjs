@@ -78,6 +78,7 @@ command('task', () => {
       : `Task #${id} closed`);
     if (r.defectBypass) console.error(`  note: a defect closed without ${r.defectBypass.join(', ')}: journaled as a bypass, and hub audit lists it`);
     if (r.released) console.log(`  released ${r.released} claim${r.released > 1 ? 's' : ''} on it`);
+    if (r.claimsKept) console.error('  warning: ' + r.claimsKept);
     if (r.resourceHint) console.error('  note: ' + r.resourceHint);
   } else if (sub === 'list') {
     const proj = getFlag('-p');

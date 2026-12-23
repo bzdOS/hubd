@@ -214,8 +214,13 @@ export function runTaskUpdate(a) {
    * a claim taken after the first close (or one that outlived it) is just as stale. Taken after
    * the task lock is let go, so the two locks are never held together. */
   if (a.status === 'done') {
-    const released = releaseTaskClaims(res.task.id);
-    if (released) res.released = released;
+    // The close is on disk by now: claims that cannot be read are a warning, not a failed close.
+    try {
+      const released = releaseTaskClaims(res.task.id);
+      if (released) res.released = released;
+    } catch (e) {
+      res.claimsKept = `claims on #${res.task.id} not released: ${e.message}`;
+    }
   }
   return res;
 }
