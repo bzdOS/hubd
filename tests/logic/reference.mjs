@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { REPO, ok, cli, mktmp, done } from './_h.mjs';
+import { REPO, ok, cli, mktmp, done, sourceText, SERVER_PARTS } from './_h.mjs';
 
 const gen = spawnSync(process.execPath, [path.join(REPO, 'scripts/gen-reference.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
 ok(gen.status === 0, 'reference: every page is current and every table matches the code' +
@@ -18,7 +18,7 @@ const commands = [...new Set([...help.matchAll(/^ {2}(\S[^\s|]*)/gm)].map(m => m
 const cliMd = page('cli.md');
 ok(commands.length > 40 && commands.every(c => cliMd.includes(`\n## ${c}\n`)), `reference: cli.md has a section for each of the ${commands.length} commands in hub help`);
 
-const server = fs.readFileSync(path.join(REPO, 'hub/engine.mjs'), 'utf8');
+const server = sourceText(...SERVER_PARTS);
 const tools = [...new Set([...server.matchAll(/\{ name: '(hub_\w+)',/g)].map(m => m[1]))];
 const mcpMd = page('mcp.md');
 ok(tools.length > 40 && tools.every(t => mcpMd.includes(`\n### ${t}\n`)), `reference: mcp.md has a section for each of the ${tools.length} tools`);

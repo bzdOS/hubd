@@ -1,7 +1,7 @@
 // tasks.mjs — the task log: the fold, ids across nodes, closing, paging, one next thing
 import fs from 'node:fs';
 import path from 'node:path';
-import { REPO, ok, mktmp, cli, T0, core, done } from './_h.mjs';
+import { REPO, ok, mktmp, cli, T0, core, done, sourceText, CORE_PARTS, SERVER_PARTS } from './_h.mjs';
 
 // Bug: a deleted id must not be reused by another node and then corrupted by the
 // original node's later `set` (set-after-del lands on the wrong task).
@@ -50,7 +50,7 @@ ok(ac.some(c => c.includes('"first"')) && ac.some(c => c.includes('"second"')), 
 
 // Bug (latent): core.mjs must stay synchronous — setHubBase repoints a module-level
 // base per HTTP request; one `await` inside a tool would let tenants interleave.
-const src = fs.readFileSync(path.join(REPO, 'hub/lib/core.mjs'), 'utf8');
+const src = sourceText(...CORE_PARTS);
 const codeOnly = src.split('\n').filter(l => { const t = l.trim(); return t && !t.startsWith('//') && !t.startsWith('*') && !t.startsWith('/*'); }).join('\n');
 ok(!/\basync\b|\bawait\b/.test(codeOnly), 'core.mjs code (sans comments) has no async/await (keeps the synchronous setHubBase invariant)');
 fs.rmSync(T0, { recursive: true, force: true });
@@ -239,7 +239,7 @@ fs.rmSync(TE, { recursive: true, force: true });
 // timeout: every recorded call above ~60s was aborted by the client, and the old
 // default of 170 was never usable. Guard the schema and the implementation together
 // so the advertised number and the applied number cannot drift apart.
-const idxSrc = fs.readFileSync(path.join(REPO, 'hub/engine.mjs'), 'utf8');
+const idxSrc = sourceText(...SERVER_PARTS);
 ok(!/a\.timeout \|\| 170/.test(idxSrc), 'queue wait: implementation no longer defaults to the unusable 170s');
 ok((idxSrc.match(/a\.timeout \|\| 45/g) || []).length === 2, 'queue wait: both wait tools default to 45s');
 ok(!/default 170/.test(idxSrc), 'queue wait: schema no longer advertises 170s');

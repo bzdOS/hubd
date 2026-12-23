@@ -11,6 +11,19 @@ import { fileURLToPath } from 'node:url';
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const CLI = `node ${REPO}/hub/cli.mjs`;
 
+// The text of the source files of one part of the engine, for the checks that read code: each is named
+// by the file or folder it is in, so a check holds wherever a definition sits inside its part.
+export const sourceFiles = (...rels) => rels.flatMap((rel) => {
+  const full = path.join(REPO, rel);
+  if (!fs.existsSync(full)) return [];
+  if (!fs.statSync(full).isDirectory()) return [rel];
+  return fs.readdirSync(full).sort().flatMap((e) => sourceFiles(path.posix.join(rel, e))).filter((f) => f.endsWith('.mjs'));
+});
+export const sourceText = (...rels) => sourceFiles(...rels).map((f) => fs.readFileSync(path.join(REPO, f), 'utf8')).join('\n');
+export const CORE_PARTS = ['hub/lib/core.mjs', 'hub/lib/core', 'hub/lib/base'];
+export const SERVER_PARTS = ['hub/engine.mjs', 'hub/lib/mcp'];
+export const CLI_PARTS = ['hub/cli.mjs', 'hub/lib/cli'];
+
 let pass = 0, fail = 0;
 export const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 

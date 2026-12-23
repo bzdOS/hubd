@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
-import { REPO, ok, mktmp, run, freePort, T0, core, queueLib, done, reap } from './_h.mjs';
+import { REPO, ok, mktmp, run, freePort, T0, core, queueLib, done, reap, sourceFiles, CORE_PARTS } from './_h.mjs';
 
 // ── presence: hub_heartbeat/hub_presence — TTL freshness like activeClaims ──
 
@@ -804,9 +804,13 @@ await (async () => {
   fs.cpSync(path.join(REPO, 'hub'), path.join(P, 'hub'), { recursive: true });
   fs.cpSync(path.join(REPO, 'prompts'), path.join(P, 'prompts'), { recursive: true });
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'));
-  const corePath = path.join(P, 'hub/lib/core.mjs'), coreB = fs.readFileSync(corePath, 'utf8');
+  // the file of the copy that holds the close guard, wherever in the core it sits
+  const guardFn = 'function checkCloser(t, by, a) {';
+  const corePath = sourceFiles(...CORE_PARTS).map((f) => path.join(P, f)).find((f) => fs.readFileSync(f, 'utf8').includes(guardFn));
+  if (!corePath) throw new Error('test setup: checkCloser not found in the core');
+  const coreB = fs.readFileSync(corePath, 'utf8');
   const coreA = coreB.replace('function checkCloser(t, by, a) {', 'function checkCloser(t, by, a) {\n  return;');
-  if (coreA === coreB) throw new Error('test setup: checkCloser not found in core.mjs');
+  if (coreA === coreB) throw new Error('test setup: the close guard was not switched off');
   fs.writeFileSync(corePath, coreA);   // version A: no close guard
   fs.writeFileSync(path.join(P, 'package.json'), JSON.stringify({ ...pkg, version: '1.0.0-a' }));
   const HH = mktmp();

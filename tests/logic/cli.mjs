@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { REPO, CLI, ok, mktmp, run, cli, done } from './_h.mjs';
+import { REPO, CLI, ok, mktmp, run, cli, done, sourceText, CLI_PARTS } from './_h.mjs';
 
 // ── a bare init scaffolds your hub, not the directory you stand in ──
 // Found by healthchecking 0.9.0: `hub init` with no argument took the cwd, and run from a code
@@ -122,7 +122,7 @@ const HL = mktmp();
   const hv = run('holds add zz --text x --human --by dev-t', { HUBD_DIR: HL, HUBD_AGENT: 'dev-t' });
   ok(hv.code === 1 && /flag --human needs a value, but the next word is the flag --by/.test(hv.out), 'cli: a value flag followed by another flag is an error, not that flag taken as its value');
   // every registered command has a help line; its first name is the one the line starts with
-  const cliSrc = fs.readFileSync(path.join(REPO, 'hub/cli.mjs'), 'utf8');
+  const cliSrc = sourceText(...CLI_PARTS);
   const registered = [...new Set([...cliSrc.matchAll(/^command\((?:\['([^']+)'|'([^']+)')/gm)].map(m => m[1] || m[2]))].filter(n => !n.startsWith('_'));
   const help = run('--help', { HUBD_DIR: HL });
   const missing = registered.filter(n => !new RegExp('^  ' + n + '\\b', 'm').test(help.out));
