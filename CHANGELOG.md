@@ -5,6 +5,13 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **Node state can travel outside the branch.** Files a node rewrites about itself made most of the
+  commits and merges of a busy hub. A `state-refs` file in the hub names the families that move to
+  `refs/state/<node>`, one commit per node with no history; peers lay them at the same paths. Off by
+  default, and held while any node seen in the last `HUBD_SYNC_STATE_WAIT_DAYS` days has not
+  published its ref: an older `mesh-sync.sh` would lose the others' files.
+- **A sync no longer stays broken on what a killed git left.** Abandoned `*.lock` files and an empty
+  or unreadable `ORIG_HEAD` are moved to `.git/hubd-quarantine/`; a lock a running git may hold stays.
 - **A queue block acked before it was handed out is closed.** `queue ack` answered "acked", the
   block stayed pending and the next `wait` handed it out. What lies past a reader's cursor now
   counts and is handed out only if it is not acked, wherever the ack was made: `wait`, `list`,

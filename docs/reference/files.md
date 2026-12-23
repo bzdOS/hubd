@@ -47,6 +47,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `limits.json` | Size limits: a card's digest, section and whole (`card.digestBytes`, `card.sectionBytes`, `card.cardBytes`), a queue's unread messages and bytes (`queue.msgs`, `queue.bytes`, `queue.exempt`). And what the owner decides: with `owner.classes` (say `["money", "release", "security", "hands"]`) a message to an owner role, or to a name in `owner.roles`, needs `--class` with one of them and `--task` with an open task, or it is refused and the refusal names who decides instead. | you | yes |
 | `private-words` | Words `hubd commons` refuses to send to a public commons, besides the names it reads from the hub, one a line; `-<word>` lets a word through. | you | yes |
 | `owner-roles.json` | The roles a person answers in: their queues are buttons, and a next step they set is not replaced without `force`. | you | yes |
+| `state-refs` | Families of per-node files that travel on `refs/state/<node>` instead of the branch: `snapshot`, `logtail`, `spend-fleet`, `presence`, `sense`, `sweep`, `beat`. Absent or empty: none. | you | yes |
 | `sense.json` | The sensors' configuration, including what counts as private. | you | yes |
 | `verdicts.json` | More words the board reads as an accept or a reject. | you | yes |
 | `project-aliases.json` | Old project slugs and the card each now means. | `hub cards merge`, you | yes |

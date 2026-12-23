@@ -102,6 +102,17 @@
 #     a younger one is taken only when it is older than HUBD_SYNC_LOCK_AGE seconds (600) AND no git
 #     process works in this hub. An ORIG_HEAD that names nothing goes with them. All of it moves to
 #     .git/hubd-quarantine/<time>/, nothing is deleted.
+#   * NODE STATE OUT OF THE BRANCH, WHEN THE HUB SAYS SO (exit 10 when it cannot be sent). Files a
+#     node rewrites about itself (a snapshot, a beat) made most of the commits and merges of a busy
+#     hub, and nobody wants their history. A hub may carry a file `state-refs` naming the families
+#     that travel outside the branch: snapshot, logtail, spend-fleet, presence, sense, sweep, beat.
+#     Each node then keeps refs/state/<node>: ONE commit with no parent, holding its own files of
+#     those families, rewritten by that node alone. Peers fetch the refs and lay the files at the
+#     same paths, so nothing that reads or writes them changes. A node without this script never
+#     sees them again once they leave the branch, so the move waits: every node whose beat is
+#     younger than HUBD_SYNC_STATE_WAIT_DAYS (7) must have its refs/state ref (published, empty,
+#     by every node that runs this script) before this node takes its files out. An older node that
+#     appears later brings the files back into the branch the same way.
 #   * PUSH FAILURE IS NOT DATA LOSS (exit 3). The commit is already local; the next run
 #     retries. A busy or briefly unreachable peer must not turn into an error you learn
 #     about by losing work.
@@ -677,6 +688,151 @@ if [ -z "$IS_COLD" ] && { [ "$ba" -lt 0 ] || [ "$ba" -ge $(( BEAT_MIN * 60 )) ];
   fi
 fi
 
+# NODE STATE OUTSIDE THE BRANCH (see the top).
+# state_owner <path> -> "<family> <node>" for a file a node writes about itself; nothing otherwise.
+state_owner() {
+  case "$1" in
+    snapshot.*.json) f=snapshot; n="${1#snapshot.}"; n="${n%.json}" ;;
+    logtail.*.txt) f=logtail; n="${1#logtail.}"; n="${n%.txt}"; n="${n%%.*}" ;;
+    spend-fleet.*.json) f=spend-fleet; n="${1#spend-fleet.}"; n="${n%.json}" ;;
+    presence.*.json) f=presence; n="${1#presence.}"; n="${n%.json}" ;;
+    sense.*.json) f=sense; n="${1#sense.}"; n="${n%.json}" ;;
+    .sweep/*.json) f=sweep; n="${1#.sweep/}"; n="${n%.json}" ;;
+    mesh/*.beat) f=beat; n="${1#mesh/}"; n="${n%.beat}" ;;
+    *) return 1 ;;
+  esac
+  case "$n" in ''|*[./]*) return 1 ;; esac
+  echo "$f $(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')"
+}
+state_on() { sed -e 's/#.*//' state-refs 2>/dev/null | tr -s ' \t\r,' '\n\n\n\n' | grep -E '^(snapshot|logtail|spend-fleet|presence|sense|sweep|beat)$'; }
+# own_state -> this node's files of the families that are on, one a line
+own_state() {
+  on=" $(state_on | tr '\n' ' ') "
+  for p in snapshot.*.json logtail.*.txt spend-fleet.*.json presence.*.json sense.*.json .sweep/*.json mesh/*.beat; do
+    [ -f "$p" ] || continue
+    o="$(state_owner "$p")" || continue
+    case "$on" in *" ${o% *} "*) ;; *) continue ;; esac
+    case "$OWN" in *" ${o#* } "*) printf '%s\n' "$p" ;; esac
+  done
+}
+# state_blockers -> nodes seen syncing lately that have no state ref: they read state from the branch
+state_blockers() {
+  for f in mesh/*.beat; do
+    [ -f "$f" ] || continue
+    p="${f#mesh/}"; p="${p%.beat}"
+    case "$OWN" in *" $p "*) continue ;; esac
+    a="$(beat_age "$p")"
+    [ "$a" -ge 0 ] && [ "$a" -lt $(( ${HUBD_SYNC_STATE_WAIT_DAYS:-7} * 86400 )) ] || continue
+    git rev-parse -q --verify "refs/hubd-state/$p" >/dev/null 2>&1 || printf '%s ' "$p"
+  done
+}
+# The lines of .git/info/exclude this script owns: peers' files laid from their refs (never staged,
+# and a merge that brings one back into the branch overwrites it) and, while this node's own state
+# is out of the branch, this node's files.
+PEERS=.git/hubd-state-peers
+state_exclude() {
+  ex=.git/info/exclude
+  { sed '/^# hubd-state begin$/,/^# hubd-state end$/d' "$ex" 2>/dev/null
+    if [ -s "$PEERS" ] || [ -n "$STATE_MOVE" ]; then
+      echo '# hubd-state begin'
+      cat "$PEERS" 2>/dev/null
+      if [ -n "$STATE_MOVE" ]; then
+        for n in $OWN; do
+          for fam in $(state_on); do
+            case "$fam" in
+              logtail) echo "/logtail.$n.*.txt" ;;
+              sweep) echo "/.sweep/$n.json" ;;
+              beat) echo "/mesh/$n.beat" ;;
+              *) echo "/$fam.$n.json" ;;
+            esac
+          done
+        done
+      fi
+      echo '# hubd-state end'
+    fi
+  } > "$ex.hubd"
+  if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
+}
+tracked() { git ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }
+# Peers' files from their refs to the paths they have always had. A file the branch still carries
+# is the branch's. A ref older than the one already laid is left alone.
+state_apply() {
+  for r in $(git for-each-ref --format='%(refname)' refs/hubd-state/ 2>/dev/null); do
+    n="${r#refs/hubd-state/}"
+    case "$OWN" in *" $n "*) continue ;; esac
+    ct="$(git log -1 --format=%ct "$r" 2>/dev/null)" || continue
+    seen=".git/hubd-state-applied/$n"
+    [ "$ct" -ge "$(head -n 1 "$seen" 2>/dev/null || echo 0)" ] || continue
+    list="$(git -c core.quotePath=false ls-tree -r "$r")"
+    now_has="$(printf '%s\n' "$list" | cut -f2-)"
+    printf '%s\n' "$list" | while read -r _ _ sha p; do
+      o="$(state_owner "$p")" || continue
+      case "$OWN" in *" ${o#* } "*) continue ;; esac
+      tracked "$p" && continue
+      grep -qxF "/$p" "$PEERS" 2>/dev/null || { echo "/$p" >> "$PEERS"; state_exclude; }
+      [ "$(git hash-object --no-filters "$p" 2>/dev/null)" = "$sha" ] && continue
+      case "$p" in */*) mkdir -p "${p%/*}" ;; esac
+      git cat-file blob "$sha" > .git/hubd-state.tmp || continue
+      [ -z "$(find . -maxdepth 0 \( -perm -g+w -o -perm -g+s \) 2>/dev/null)" ] || chmod g+rw .git/hubd-state.tmp
+      mv -f .git/hubd-state.tmp "$p"
+    done
+    # what the node's ref held and holds no more goes here too; an empty ref says nothing was moved
+    if [ -n "$now_has" ] && [ -f "$seen" ]; then
+      sed 1d "$seen" | while IFS= read -r p; do
+        [ -n "$p" ] && ! printf '%s\n' "$now_has" | grep -qxF -- "$p" && state_owner "$p" >/dev/null && ! tracked "$p" && rm -f "./$p"
+      done
+    fi
+    mkdir -p .git/hubd-state-applied && printf '%s\n%s\n' "$ct" "$now_has" > "$seen"
+  done
+}
+# This node's ref: one commit, no parent, its files while they are out of the branch and nothing
+# otherwise (which still says that this node reads state refs). Rewritten only when a file changed,
+# and dated after the one before it whatever the clock says. It goes out after the branch, so a
+# node whose sync is stuck stops looking alive; with `first` it goes out before, and only when it
+# carries other files than the last one, so no peer meets a branch without a file and a ref
+# without it either.
+state_publish() {
+  to=origin; git remote | grep -qx origin || to="$R"
+  GIT_INDEX_FILE=.git/hubd-state-index; export GIT_INDEX_FILE
+  rm -f "$GIT_INDEX_FILE"
+  [ -z "$STATE_MOVE" ] || own_state | while IFS= read -r p; do
+    sha="$(git hash-object -w --no-filters "$p")" && git update-index --add --cacheinfo "100644,$sha,$p"
+  done
+  tree="$(git write-tree)"; unset GIT_INDEX_FILE; rm -f .git/hubd-state-index
+  [ -n "$tree" ] || return 1
+  prev="refs/state/$NODE"
+  git rev-parse -q --verify "$prev" >/dev/null 2>&1 || prev="refs/hubd-state/$NODE"
+  c="$(git rev-parse -q --verify "$prev" 2>/dev/null)"
+  if [ "${1:-}" = first ]; then
+    [ "$(git ls-tree -r --name-only "$tree")" != "$([ -z "$c" ] || git ls-tree -r --name-only "$c")" ] || return 0
+  fi
+  if [ -z "$c" ] || [ "$(git rev-parse -q --verify "$c^{tree}")" != "$tree" ]; then
+    d="$NOW_S"; was="$([ -z "$c" ] || git log -1 --format=%ct "$c")"
+    [ -z "$was" ] || [ "$d" -gt "$was" ] || d=$(( was + 1 ))
+    c="$(GIT_AUTHOR_DATE="@$d +0000" GIT_COMMITTER_DATE="@$d +0000" \
+      git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit-tree "$tree" -m "state: $NODE")" || return 1
+  fi
+  git update-ref "refs/state/$NODE" "$c" || return 1
+  [ "$(cat .git/hubd-state-sent 2>/dev/null)" = "$to $c" ] && return 0
+  if ! out="$(g push -q "$to" "+refs/state/$NODE:refs/state/$NODE" 2>&1)"; then
+    # a shared repository refuses to rewrite a ref: take it away and put it again
+    g push -q "$to" ":refs/state/$NODE" >/dev/null 2>&1
+    out="$(g push -q "$to" "refs/state/$NODE:refs/state/$NODE" 2>&1)" || { printf '%s\n' "$out" >&2; return 1; }
+  fi
+  echo "$to $c" > .git/hubd-state-sent
+}
+STATE_MOVE=""; STATE_FAILED=""
+if [ -z "$IS_COLD" ] && git remote | grep -qx origin && [ -n "$(state_on)" ]; then
+  BLOCK="$(state_blockers)"
+  if [ -z "$BLOCK" ]; then STATE_MOVE=1
+  else echo "mesh-sync: state stays in the branch: no state ref from ${BLOCK}(update mesh-sync there)"; fi
+fi
+if [ -z "$IS_COLD" ]; then
+  state_exclude
+  # this node's state leaves the branch; the files stay on disk
+  [ -z "$STATE_MOVE" ] || own_state | while IFS= read -r p; do git rm -q --cached --ignore-unmatch -- ":(literal)$p"; done
+fi
+
 # What was staged is compared with what the commit holds, blob by blob: a file written again after
 # the add is not "left out", a file a hook unstaged (or a refused commit) is.
 LEFT_OUT=""
@@ -718,7 +874,7 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     # The branch first, so FETCH_HEAD's first line, the one merged below, is it; then every node's
     # own ref (see the push), into refs/hubd-nodes/, to carry the commits of a node that lost the race.
     FETCH_T0="$(date +%s)"
-    FETCH_OK=1; FETCH_OUT="$(g fetch -q "$R" "$BR" '+refs/nodes/*:refs/hubd-nodes/*' 2>&1)" || FETCH_OK=""
+    FETCH_OK=1; FETCH_OUT="$(g fetch -q "$R" "$BR" '+refs/nodes/*:refs/hubd-nodes/*' '+refs/state/*:refs/hubd-state/*' 2>&1)" || FETCH_OK=""
     # a fetch that takes long is said, not only one that fails: the node's mesh stands still meanwhile
     FETCH_S=$(( $(date +%s) - FETCH_T0 ))
     [ "$FETCH_S" -lt "${HUBD_SYNC_SLOW:-60}" ] || echo "mesh-sync: fetch through $R took ${FETCH_S}s (over ${HUBD_SYNC_SLOW:-60}s)" >&2
@@ -798,10 +954,16 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
       git merge --abort 2>/dev/null
       echo "mesh-sync: could not merge the commits ${n#refs/hubd-nodes/} left; not carried" >&2
     done
+    if [ -z "$IS_COLD" ]; then
+      # another carrier takes the branches only: state comes from origin beside it
+      [ "$R" = origin ] || [ -z "$(state_on)" ] || g fetch -q origin '+refs/state/*:refs/hubd-state/*' >/dev/null 2>&1
+      state_apply
+    fi
     [ "$HEAD_BEFORE" = "$(git rev-parse HEAD 2>/dev/null)" ] || share_perms
     # The branch, and the same commit onto this node's own ref, which only this node writes: that
     # one cannot lose a race, so a node that loses the branch every time still gets its commits out,
     # and the next peer to sync merges them (above).
+    [ -n "$IS_COLD" ] || [ -z "$STATE_MOVE" ] || state_publish first || STATE_FAILED=1
     PUSH_OUT="$(g push -q --porcelain "$R" "refs/heads/$BR:refs/heads/$BR" ${NODE_REF:+"+refs/heads/$BR:$NODE_REF"} 2>&1)" && break
     # Another node's push landed after our fetch: fetch it and try again, a bounded number of times.
     case "$PUSH_OUT" in
@@ -822,6 +984,8 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     fall_back push && continue
     PUSH_FAILED=1; break
   done
+  # only after the branch went out: a node whose sync is stuck must not keep looking alive
+  [ -n "$IS_COLD" ] || [ -n "${PUSH_FAILED:-}" ] || state_publish || STATE_FAILED=1
 fi
 
 # 3. pack, after the push, so it never widens the gap between fetch and push. Also after a failed
@@ -873,6 +1037,11 @@ if [ "$COLD_RC" != 0 ]; then
   echo "mesh-sync: COLD NOT SYNCED - the run in $DIR/cold ended with exit $COLD_RC (lines above); the hub itself was exchanged" >&2
   SYNC_WHY="cold/ did not sync (exit $COLD_RC)"
   exit 9
+fi
+if [ -n "$STATE_FAILED" ] && [ -n "$STATE_MOVE" ]; then
+  echo "mesh-sync: STATE NOT SENT - refs/state/$NODE did not reach the mirror (lines above); the hub itself was exchanged" >&2
+  SYNC_WHY="this node's state ref was not sent"
+  exit 10
 fi
 THROUGH=""
 [ -n "${VIA:-}" ] && THROUGH=", through $VIA"

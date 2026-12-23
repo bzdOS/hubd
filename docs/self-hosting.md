@@ -204,6 +204,26 @@ The variables a server uses. Every variable hubd reads is in
 | `HUBD_RATE_LIMIT` | `120` | max POSTs per minute per client IP (over the limit → 429) |
 | `HUBD_MAX_TENANTS` | `1000` | cap on new tenant creation in multi-tenant mode (over the cap → 403) |
 
+## Node state outside the branch
+
+A snapshot or a beat is rewritten many times an hour, and nobody reads its history. A `state-refs`
+file in the hub root names the families that travel on `refs/state/<node>` instead of the branch,
+separated by spaces or lines: `snapshot`, `logtail`, `spend-fleet`, `presence`, `sense`, `sweep`,
+`beat`. The ref is one commit with no parent, rewritten by its node alone; `mesh-sync.sh` lays the
+files at their usual paths, so whatever writes or reads them stays as it is.
+
+Turn it on in this order:
+
+1. Update `mesh-sync.sh` on every node. Each one then publishes an empty `refs/state/<node>`.
+2. Write `state-refs` on one node, starting with `snapshot`. It reaches the others through the sync.
+3. Move further families later, `beat` last: it is what the quiet-peer alarm reads.
+
+A node that does not run this version would lose the other nodes' files once they leave the branch,
+so the move waits while a node whose beat is younger than `HUBD_SYNC_STATE_WAIT_DAYS` (7) has no
+ref; the log names it. One that comes back after longer loses those files for a pass or two, until
+the others see its beat and put theirs back into the branch. A client that fetches only the branch
+does not get the moved files. Emptying `state-refs` puts everything back.
+
 ## When mesh-sync stops
 
 A node whose sync fails says so in three places: its own log, which nobody reads on time; the line
