@@ -24,7 +24,7 @@ ok(state() === 'bc-1=done', `the editor's name sorts last: the close is kept (${
 hub({ pine: [add('pine-1', 'pine')], zz: [close('pine-1', 'zz', '2026-01-01 09:00')] });
 ok(state() === 'pine-1=done', `a clock an hour behind: the close is kept (${state()})`);
 hub({ pine: [add('pine-1', 'pine'), add('pine-2', 'pine')],
-  mac: [close('pine-2', 'pine', T, { keyed: 'origin' })] });
+  fir: [close('pine-2', 'pine', T, { keyed: 'origin' })] });
 ok(state() === 'pine-1=open pine-2=done', `a close keyed to the origin, on line 1 of another log, waits for the add on line 2 (${state()})`);
 hub({ pine: [add('pine-1', 'pine')],
   bc: [{ ts: T, node: 'pine', ev: 'attempt', id: 'pine-1', keyed: 'origin', aid: 'pine-1.1', a: { did: 'x', result: 'y' } }],
@@ -52,4 +52,18 @@ const t = core.foldTasks().tasks[0];
 ok(t.text === 'ours, written after reading theirs' && t.importance === 'high', `a change made after reading a node whose clock is ahead is not lost (${t.text}, ${t.importance})`);
 const mine = fs.readFileSync(path.join(dir, `tasks.${NODE}.events.jsonl`), 'utf8').trim().split('\n').map(l => JSON.parse(l).ts);
 ok(mine.length === 2 && mine[0] === mine[1] && mine[0] > at(2), `both of this node's changes stand in one minute, one minute after theirs (${mine.join(', ')})`);
+
+// ── the fixture shared with the native runtime of a device: both folds must give the same answer ──
+const shared = JSON.parse(fs.readFileSync(new URL('../fixtures/hub_fold.json', import.meta.url), 'utf8'));
+const view = (tasks) => JSON.stringify(Object.keys(tasks).sort().map(id => [id, tasks[id].text, tasks[id].status]));
+for (const c of shared.cases) {
+  hub(c.logs);
+  const got = view(Object.fromEntries(core.foldTasks().tasks.map(t => [String(t.id), t])));
+  ok(got === view(c.tasks), `shared: ${c.name} (${got})`);
+}
+for (const c of shared.stamps) {
+  const last = c.last && { ts: c.last.ts, node: c.last.node, file: c.last.log ?? null };
+  const got = core.stampAfter({ _origin: { node: c.node, id: 'x', last } }, c.clock);
+  ok(c.log === NODE && got === c.ts, `shared stamp: ${c.name} (${got})`);
+}
 done();

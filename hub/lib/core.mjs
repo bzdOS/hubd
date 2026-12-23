@@ -855,6 +855,7 @@ function readTaskEvents() {
 // rationale: a stamp is a minute long, and within it events go by node name, then by line. A close
 //   written on one node in the minute the task was added on another could sort before the add, find
 //   no task and be dropped without a word; a node with a slow clock lost its changes the same way.
+//   The native runtime of a device folds the same logs by the same rule (hub_scan.rs, causes_first).
 // input: evs: events in time order, each with _node, _file.
 // output: the same events; only those that would have found no task move, to just after its add.
 //   An event of a task nobody added, or one deleted since, stays where it was and is dropped there.
@@ -862,25 +863,25 @@ function readTaskEvents() {
 // END_CAUSES_FIRST
 function causesFirst(evs) {
   const keyOf = (e) => `${e._node}::${e.id}`;
-  const keys = new Set(), ids = new Set();
-  for (const e of evs) if (e.ev === 'add') { keys.add(keyOf(e)); ids.add(e.id); }
+  const keys = new Set(), ids = new Set();   // ids as text: a device writes "8" for the task numbered 8
+  for (const e of evs) if (e.ev === 'add') { keys.add(keyOf(e)); ids.add(String(e.id)); }
   const madeKeys = new Set(), madeIds = new Set(), waiting = new Map();
   const wait = (k, e, at) => { const w = waiting.get(k); if (w) w.push([at, e]); else waiting.set(k, [[at, e]]); };
   const out = [];
   evs.forEach((e, at) => {
-    const key = keyOf(e);
+    const key = keyOf(e), id = String(e.id);
     if (e.ev === 'add') {
-      madeKeys.add(key); madeIds.add(e.id); out.push(e);
+      madeKeys.add(key); madeIds.add(id); out.push(e);
       if (!waiting.size) return;
-      const due = [...(waiting.get(key) || []), ...(waiting.get(e.id) || [])];
-      waiting.delete(key); waiting.delete(e.id);
+      const due = [...(waiting.get(key) || []), ...(waiting.get(id) || [])];
+      waiting.delete(key); waiting.delete(id);
       for (const [, w] of due.sort((a, b) => a[0] - b[0])) out.push(w);
       return;
     }
     const byKey = originKeyed(e);
-    if (madeKeys.has(key) || (!byKey && madeIds.has(e.id))) out.push(e);
+    if (madeKeys.has(key) || (!byKey && madeIds.has(id))) out.push(e);
     else if (keys.has(key)) wait(key, e, at);
-    else if (!byKey && ids.has(e.id)) wait(e.id, e, at);
+    else if (!byKey && ids.has(id)) wait(id, e, at);
     else out.push(e);
   });
   return out;
@@ -923,6 +924,9 @@ export function foldTasks() {
   const retros = new Map();   // finalId -> [retro], in fold order
   let maxNum = 0;
   const numeric = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
+  // The live task an id names. A number and its text are one id: old logs and renumbered tasks hold
+  // numbers, a device writes every id as text, and its change of task 8 found no task "8".
+  const live = (id) => [id, String(id), Number(id)].find(x => tasks.has(x));
   for (const e of evs) {
     const key = `${e._node}::${e.id}`;
     if (e.ev === 'add') {
@@ -973,7 +977,7 @@ export function foldTasks() {
       // was remapped — which is the incident the live-id rule exists for, so it wins there.
       const fid = originKeyed(e)
         ? (remap.get(key) ?? e.id)
-        : (tasks.has(e.id) ? e.id : (remap.get(key) ?? e.id));
+        : (live(e.id) ?? remap.get(key) ?? e.id);
       if (e.ev === 'set') {
         const t = tasks.get(fid);
         if (t) {
