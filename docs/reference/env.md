@@ -70,6 +70,7 @@ Every variable hubd reads, from the code the package ships. Set them in the envi
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `HUBD_SYNC_TIMEOUT` | `300` | Seconds a fetch or a push may take. `scripts/mesh-sync.sh` also reads `HUBD_DIR` and `HUBD_NODE`. |
+| `HUBD_DEVICE` | set by the gate | The name of the device whose ssh key is in use. `scripts/device-gate.sh serve` passes it from the forced command to the pre-receive hook, which then takes only that device's ref and files. |
 | `HUBD_INPROC` | unset | Set to `1`: hub_brief, hub_whatsnew and hub_audit run in the MCP server's own process instead of a child that ends with the call (the child keeps the server's memory at its baseline). |
 | `HUBD_HEAVY_CHILD` | unset | Internal: set by the MCP server on the child that runs one heavy call. |
 | `HUBD_SEGMENT_BYTES` | 524288 | Size at which a node's own append-only log (its journal, its task events) is moved aside as a month segment and started again; a commit then adds at most this much of the log, not its whole history. |

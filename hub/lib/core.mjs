@@ -846,8 +846,73 @@ function readTaskEvents() {
     if (a._node !== b._node) return a._node < b._node ? -1 : 1;
     return a._idx - b._idx;
   });
-  return evs;
+  return causesFirst(evs);
 }
+
+// START_CAUSES_FIRST
+// purpose: No event of a task stands before the `add` that creates it, whatever the clocks and the
+//   order of names say.
+// rationale: a stamp is a minute long, and within it events go by node name, then by line. A close
+//   written on one node in the minute the task was added on another could sort before the add, find
+//   no task and be dropped without a word; a node with a slow clock lost its changes the same way.
+// input: evs: events in time order, each with _node, _file.
+// output: the same events; only those that would have found no task move, to just after its add.
+//   An event of a task nobody added, or one deleted since, stays where it was and is dropped there.
+// sideEffects: none
+// END_CAUSES_FIRST
+function causesFirst(evs) {
+  const keyOf = (e) => `${e._node}::${e.id}`;
+  const keys = new Set(), ids = new Set();
+  for (const e of evs) if (e.ev === 'add') { keys.add(keyOf(e)); ids.add(e.id); }
+  const madeKeys = new Set(), madeIds = new Set(), waiting = new Map();
+  const wait = (k, e, at) => { const w = waiting.get(k); if (w) w.push([at, e]); else waiting.set(k, [[at, e]]); };
+  const out = [];
+  evs.forEach((e, at) => {
+    const key = keyOf(e);
+    if (e.ev === 'add') {
+      madeKeys.add(key); madeIds.add(e.id); out.push(e);
+      if (!waiting.size) return;
+      const due = [...(waiting.get(key) || []), ...(waiting.get(e.id) || [])];
+      waiting.delete(key); waiting.delete(e.id);
+      for (const [, w] of due.sort((a, b) => a[0] - b[0])) out.push(w);
+      return;
+    }
+    const byKey = originKeyed(e);
+    if (madeKeys.has(key) || (!byKey && madeIds.has(e.id))) out.push(e);
+    else if (keys.has(key)) wait(key, e, at);
+    else if (!byKey && ids.has(e.id)) wait(e.id, e, at);
+    else out.push(e);
+  });
+  return out;
+}
+
+// START_STAMP_AFTER
+// purpose: The stamp of a change to a task this node has read: one that every node's fold puts after
+//   what was read, also within one minute and when another node's clock is ahead.
+// rationale: two changes of one task in one minute are ordered by node name, then by line number in
+//   each node's own log. The later of the two could lose to the earlier and vanish, and the node that
+//   wrote it had just seen the other. Seconds are not written: older nodes read these stamps.
+// input: t: a folded task; its _origin.last = { ts, node, file } of the latest change applied, file
+//   null when logs of two nodes tie there; clock: now().
+// output: the clock, or the latest change's stamp, or the minute after it
+// sideEffects: none
+// END_STAMP_AFTER
+export function stampAfter(t, clock = now()) {
+  const { node = JOURNAL_NODE, last } = t._origin || {};
+  if (!last || clock > last.ts) return clock;
+  if (node > last.node || (node === last.node && last.file === JOURNAL_NODE)) return last.ts;
+  const at = parseTs(last.ts).getTime();
+  return Number.isFinite(at) ? new Date(at + 60000).toISOString().slice(0, 16).replace('T', ' ') : clock;
+}
+function sawEvent(t, e) {
+  const ts = String(e.ts || ''), last = t._origin.last;
+  if (!last || ts > last.ts || (ts === last.ts && e._node > last.node)) t._origin.last = { ts, node: e._node, file: e._file };
+  else if (ts === last.ts && e._node === last.node && e._file !== last.file) last.file = null;
+}
+
+// CONTRACT: whether the event names the (node,id) its task was added under, not a final id
+// (the two conventions of these logs: see the `set` branch of foldTasks).
+function originKeyed(e) { return e.keyed === 'origin' || (!!e.node && e.node !== e._file); }
 
 export function foldTasks() {
   const evs = readTaskEvents();
@@ -879,6 +944,7 @@ export function foldTasks() {
       // collided on fid (the cross-node mis-close bug). Derived every fold; NOT an event →
       // lazy migration, zero history rewrite.
       const t = { ...(e.t || {}), id: fid, _origin: { node: e._node, id: e.id } };
+      sawEvent(t, e);
       tasks.set(fid, t);
       seen.add(fid);
       remap.set(key, fid);
@@ -905,14 +971,14 @@ export function foldTasks() {
       // final-id events would misroute every one of them (85 in this hub). When node and file
       // agree, the two conventions are indistinguishable and coincide unless that node's own add
       // was remapped — which is the incident the live-id rule exists for, so it wins there.
-      const originKeyed = e.keyed === 'origin' || (!!e.node && e.node !== e._file);
-      const fid = originKeyed
+      const fid = originKeyed(e)
         ? (remap.get(key) ?? e.id)
         : (tasks.has(e.id) ? e.id : (remap.get(key) ?? e.id));
       if (e.ev === 'set') {
         const t = tasks.get(fid);
         if (t) {
           Object.assign(t, e.patch || {});
+          sawEvent(t, e);
           // A reopen ends the closure: the close time it leaves behind made `hub task get` print
           // "closed" on an open task and gave it that date in recall. Dropped in the fold, so the
           // tasks reopened before this fix read right too, with no event rewritten.
@@ -5935,7 +6001,7 @@ export function runTaskPrep(a = {}) {
     const before = prepState(t, taskRetros(db, t.id), lim);
     const prep = { ...shape, by: author, ts: now(), mark: textMark(t.text), ...(t.prep ? { n: (t.prep.n || 1) + 1 } : { n: 1 }) };
     const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
-    appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
+    appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
     rebuildTaskCache();
     journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',
       text: `~ task #${t.id} prepared (${prep.steps.length} step(s), check: ${cutTo(prep.check, 80)})` + (before.state !== 'none' ? `, was ${before.state}` : '') });
@@ -5992,7 +6058,7 @@ function goalTaskOf(projectName) {
 const holdsOf = (t) => Array.isArray(t.holds) ? t.holds : [];
 function writeHolds(t, holds, author) {
   const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
-  appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { holds } }, author));
+  appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { holds } }, author));
   rebuildTaskCache();
 }
 
@@ -6474,7 +6540,7 @@ export function runTaskUpdate(a) {
     // best-effort heuristic they were written under.
     // A privileged change names its author and is signed with the author's key when this machine
     // holds it (docs/signatures.md, the sign-and-warn step).
-    appendTaskEvent(signTaskEvent({ ts: now(), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author));
+    appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author));
     // new text or resources: who must rule is read again, and the verdicts on the old ones stop counting
     const reviewed = (a.text != null || Array.isArray(a.resources)) ? reviewAfterEdit(t, { ...t, ...patch }, origin, author) : null;
     const folded = rebuildTaskCache();

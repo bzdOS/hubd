@@ -5,6 +5,13 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
+  A task added on one node and closed on another within that minute could stay open: the close sorted
+  before the add and was dropped without a word, and a node with a slow clock lost its changes the
+  same way. An event now waits for its task's `add`. A node also stamps a change after the last one
+  it has read, by a minute at most past another node's clock, so the later of two changes wins on
+  every node. The format of the logs is the same; nodes on an older version fold the old way until
+  they are updated.
 - **The owner's queue takes only what the owner decides.** On one hub it had grown to 163 blocks, 101
   of them unread, most of them technical questions a project's head was there to answer. A hub can
   name the owner's classes in `limits.json` (`owner.classes`); a message to an owner role then needs
