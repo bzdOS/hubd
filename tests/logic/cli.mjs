@@ -1,7 +1,7 @@
 // cli.mjs — the CLI: init, help, the argument parser, JSON through a pipe, a wrapper that cannot load
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { REPO, CLI, ok, mktmp, run, cli, done, sourceText, CLI_PARTS } from './_h.mjs';
 
 // ── a bare init scaffolds your hub, not the directory you stand in ──
@@ -280,5 +280,42 @@ const HL = mktmp();
   ok(cli(['report', '-p', 'toproj', '--agent', 'alice', '--to', '-m', 'x'], { env }).code === 1, 'report --to with no role is refused');
 }
 
+
+// Every write a script makes can be read back as one JSON object, and a waiter outside MCP can
+// name the process its hand-outs belong to.
+{
+  const R = mktmp(), env = { HUBD_DIR: R, HUBD_TEAM_DIR: R, HUBD_AGENT: undefined };
+  const json = (...argv) => { const r = cli(argv, { env }); let v = null; try { v = JSON.parse(r.stdout); } catch {} return { ...r, v }; };
+  const rep = json('report', '-p', 'jp', '--agent', 'alice', '-m', 'FACT: the report answers in JSON', '--json');
+  ok(rep.code === 0 && rep.v && rep.v.facts === 1, `report --json: the result as one object (${rep.out.trim()})`);
+  const lock = json('claim', 'jp', 'src/**', '--agent', 'alice', '--json');
+  ok(lock.code === 0 && lock.v && lock.v.claim && lock.v.claim.id, `claim --json: the claim (${lock.out.trim()})`);
+  const held = json('claim', 'check', 'src/a.js', '-p', 'jp', '--agent', 'bob', '--json');
+  ok(held.code === 1 && held.v && held.v.holders.length === 1, `claim check --json: holders, exit 1 as printed (${held.out.trim()})`);
+  const added = cli(['task', 'add', 'a task to start', '-p', 'jp', '--by', 'alice'], { env });
+  const started = json('claim', '--task', String((/#([\w-]+)/.exec(added.stdout) || [])[1]), '--agent', 'alice', '--json');
+  ok(started.code === 0 && started.v && started.v.claim, `claim --task --json: the claim (${started.out.trim()})`);
+  const beat = json('heartbeat', 'alice', '--role', 'jr', '--json');
+  ok(beat.code === 0 && beat.v && beat.v.agent === 'alice', `heartbeat --json: the record (${beat.out.trim()})`);
+
+  cli(['resource', 'set', 'jr', '--type', 'role', '--attr', 'rank=head', '-m', 'a head'], { env: { ...env, HUBD_AGENT: 'owner' } });
+  const roles = json('role', 'list', '--json');
+  ok(roles.code === 0 && roles.v && roles.v.roles.map((x) => x.role + ':' + x.rank + ':' + x.status).join() === 'jr:head:live',
+    `role list --json: the role cards (${roles.out.trim()})`);
+  ok(/^jr {2}head {2}live/m.test(cli(['role', 'list'], { env }).stdout), 'role list: a line per role');
+
+  cli(['queue', 'send', 'jr', '--from', 'alice', 'do the thing'], { env });
+  const gone = spawnSync(process.execPath, ['-e', '0']).pid;
+  const first = json('queue', 'wait', 'jr', '--timeout', '5', '--holder', 'p-' + gone, '--json');
+  ok(first.code === 0 && first.v && first.v.changed && /do the thing/.test(first.v.text), `queue wait --json: the result (${first.out.trim()})`);
+  const again = json('queue', 'wait', 'jr', '--timeout', '5', '--holder', 'p-' + process.pid, '--json');
+  ok(again.code === 0 && /do the thing/.test((again.v || {}).text || ''), `queue wait --holder: a block whose holder is gone is handed out again (${again.out.trim()})`);
+  const none = json('queue', 'wait', 'jr', '--timeout', '1', '--holder', 'p-' + process.pid, '--json');
+  ok(none.code === 2 && none.v && none.v.changed === false, `queue wait --json: nothing new exits 2 (${none.out.trim()})`);
+  for (const argv of [['--holder'], ['--holder', 'me']]) {
+    const bad = cli(['queue', 'wait', 'jr', '--timeout', '1', ...argv], { env });
+    ok(bad.code === 1 && /--holder is p-<pid>/.test(bad.out), `queue wait ${argv.join(' ')} is refused`);
+  }
+}
 
 done();

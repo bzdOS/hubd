@@ -41,7 +41,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`freeze`](#freeze) | stop mesh-sync on THIS node before operating on the hub dir |
 | [`unfreeze`](#unfreeze) | let it sync again |
 | [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, components, ...); one resource + its in/out relationships |
-| [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; switch it back on (its tasks stay with the heir) |
+| [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; the role cards: rank, project, head, status; switch it back on (its tasks stay with the heir) |
 | [`graph`](#graph) | typed relationship graph (runs_on/depends_on/deploys_to/...) |
 | [`harvest`](#harvest) | print the Harvest Protocol prompt (also served as an MCP prompt) |
 | [`prompts`](#prompts) | a role's rules from prompts/meta; --check: exit 1 if the file differs |
@@ -151,7 +151,7 @@ Also: `hub where`
 
 ## report
 
-- `hub report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]` — structured report → card sections (no input prints the template)
+- `hub report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>] [--json]` — structured report → card sections (no input prints the template)
 
   DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn's reflection as checked fields
 
@@ -255,6 +255,7 @@ Also: `hub res`
 ## role
 
 - `hub role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>` — switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
+- `hub role list [--json]` — the role cards: rank, project, head, status
 - `hub role on <role> --by <you>` — switch it back on (its tasks stay with the heir)
 
 ## graph
@@ -271,9 +272,9 @@ Also: `hub res`
 
 ## claim
 
-- `hub claim <proj> <area> [-t min] [--note "<why>"] --agent <you>` — soft lock
-- `hub claim --task <id> [-t min] [--exclusive] --agent <you>` — start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it
-- `hub claim check <path> [-p <proj>] [--agent <you>]` — who holds a claim over this path
+- `hub claim <proj> <area> [-t min] [--note "<why>"] --agent <you> [--json]` — soft lock
+- `hub claim --task <id> [-t min] [--exclusive] --agent <you> [--json]` — start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it
+- `hub claim check <path> [-p <proj>] [--agent <you>] [--json]` — who holds a claim over this path
 
 ## release
 
@@ -281,7 +282,7 @@ Also: `hub res`
 
 ## heartbeat
 
-- `hub heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min]` — record liveness
+- `hub heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min] [--json]` — record liveness
 
 ## presence
 
@@ -355,7 +356,7 @@ Also: `hub res`
 
   prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
 - `hub queue forward <block-id> <role> --from <who> [--note "<why>"]` — pass a block on to the role it is for, whole
-- `hub queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]` — block until real content, then exit 0
+- `hub queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks] [--holder <p-pid[-start]>] [--json]` — block until real content, then exit 0
 - `hub queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]` — the same, again and again
 - `hub queue work <role> [--json]` — the role's ready tasks, as its queue
 - `hub queue status [<role>] [--json]` — per role and node: delivered, pending, read but not handled
@@ -436,11 +437,12 @@ The commands each flag appears with, in their usage lines.
 | `--harness` | [setup](#setup) |
 | `--heir` | [role](#role) |
 | `--here` | [init](#init) |
+| `--holder` | [queue](#queue) |
 | `--hours` | [inbox](#inbox) |
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `-k` | [report](#report) |
 | `--keep` | [role](#role) |
 | `--kind` | [log](#log) |
@@ -495,6 +497,7 @@ The commands each flag appears with, in their usage lines.
 | `--skip-tags` | [now](#now) |
 | `--src` | [section](#section) |
 | `--stale-days` | [recall](#recall) |
+| `-start` | [queue](#queue) |
 | `--stats` | [prep](#prep) |
 | `--status` | [task](#task), [resource](#resource), [heartbeat](#heartbeat) |
 | `--step` | [task](#task) |

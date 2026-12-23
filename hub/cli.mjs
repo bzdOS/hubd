@@ -16,7 +16,7 @@ import {
   runResourceSet, runResourceList, runResourceGet, runGraph, sectionsConfig, ensureProtocol, harvestPrompt,
   runLint, runAudit, runNext, runAgenda, runRules, runOperatorGet, journalTail, cardLogEntries, journalAppend, activeClaims,
   CONFLICT_RE, runHeartbeat, runPresence, ownerWaiting, runWhereAmI, HUB_GITIGNORE, ensureLocalIgnores,
-  trackedNodeLocal, freezeFile, readFreeze, setReadOnly, cardTraceText, sinceToMs, runCardShow, runRoleOff, runRoleOn,
+  trackedNodeLocal, freezeFile, readFreeze, setReadOnly, cardTraceText, sinceToMs, runCardShow, runRoleOff, roleRegistry, runRoleOn,
 } from './lib/core.mjs';
 import { scaffoldTeam } from './lib/scaffold.mjs';
 import { conflictedFiles, resolveQueueConflicts, resolveCardConflicts } from './lib/conflicts.mjs';
@@ -133,7 +133,7 @@ declareFlags(
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--omp', '--claude', '--commandcode', '--node', '--db', '--dry', '--group', '--pending',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
-  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker',
+  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker', '--holder',
 );
 
 function getFlag(name) {
@@ -730,6 +730,7 @@ command('report', () => {
   if (toArg === true || (typeof toArg === 'string' && toArg.startsWith('-'))) die('--to needs a role: hub report --to <role>[,<role>] …');
   try { r = runReport({ project: proj, agent, text, kind, reflect, ...(toArg ? { to: toArg } : {}), private: args.includes('--private'), force: args.includes('--force') }); }
   catch (e) { die(e.message); }   // a strict refusal is a message to read, not a stack trace
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
   const parts = [];
   if (r.nextKept) console.error(`  next step NOT replaced — it is ${r.nextKept.by}'s (${r.nextKept.at || 'undated'}): ${r.nextKept.text}; your NEXT went on the card as a proposal`);
   if (r.nextReplaced) console.error(`  next step replaced — was${r.nextReplaced.by ? ' (' + r.nextReplaced.by + (r.nextReplaced.at ? ', ' + r.nextReplaced.at : '') + ')' : ''}: ${r.nextReplaced.text}`);
@@ -1005,6 +1006,7 @@ command('claim', () => args[1] === 'check', () => {
   let r;
   try { r = runClaimCheck({ path: target, project: typeof pf === 'string' ? pf : undefined, agent: typeof af === 'string' ? af : (process.env.HUBD_AGENT || undefined) }); }
   catch (e) { die(e.message); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(r.holders.length ? 1 : 0); }
   if (!r.project) { console.log(`free (no project resolves for ${target})`); done(0); }
   for (const h of r.holders) console.log(`${h.area} — ${h.agent} since ${h.since}${h.note ? ' (' + h.note + ')' : ''}`);
   if (r.holders.length) { console.error(`  ${r.rel} is inside ${r.holders.length} live claim(s) on ${r.project} — coordinate before editing (soft lock, not enforced)`); done(1); }
@@ -1021,6 +1023,7 @@ command('claim', () => args.includes('--task'), () => {
   const res = runClaim({ task, agent: authorOrDie('--agent'), ttlMin: ttl, note: typeof note === 'string' ? note : undefined,
     exclusive: args.includes('--exclusive') });
   if (res.refused) die(res.error);
+  if (args.includes('--json')) { console.log(JSON.stringify(res)); done(0); }
   if (res.warning) console.warn('⚠  ' + res.warning);
   console.log(`Started #${task}: ${res.claim.id} (until ${new Date(parseTs(res.claim.since).getTime() + ttl * 60000).toISOString().slice(0, 16).replace('T', ' ')})`);
   done(0);
@@ -1029,7 +1032,7 @@ command('claim', () => args.includes('--task'), () => {
 command('claim', () => {
   const CU = 'Usage: hub claim <proj> <area> [-t min] [--note "<why>"] [--exclusive] --agent <you>   |   hub claim --task <id> [--exclusive] --agent <you>   |   hub claim check <path> [-p <proj>]';
   let pos;
-  try { pos = positionals(1, { values: ['-t', '--agent', '--note'] }); } catch (e) { die(e.message + '\n' + CU); }
+  try { pos = positionals(1, { values: ['-t', '--agent', '--note'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + CU); }
   const [proj, area] = pos;
   if (!proj || !area) die(CU);
   if (pos.length > 2) die(`unexpected extra argument ${JSON.stringify(pos[2].slice(0, 40))} — quote the area as one argument.\n${CU}`);
@@ -1039,6 +1042,7 @@ command('claim', () => {
   const res = runClaim({ project: proj, area, agent, ttlMin: ttl, note: typeof note === 'string' ? note : undefined,
     exclusive: args.includes('--exclusive') });
   if (res.refused) die(res.error);
+  if (args.includes('--json')) { console.log(JSON.stringify(res)); done(0); }
   if (res.warning) console.warn('⚠  ' + res.warning);
   console.log(`Lock: ${res.claim.id}` + (res.matchable ? '' : '  (prose area — `hub claim check` cannot match files against it; a glob would)'));
   done(0);
@@ -1068,6 +1072,7 @@ command('heartbeat', () => {
     state: str('--state'), turn: str('--turn'), turn_started: str('--turn-started'),
     empty_count: str('--empty'), silent_count: str('--silent'), exit_reason: str('--exit-reason'),
   }); } catch (e) { die(e.message); }
+  if (args.includes('--json')) { console.log(JSON.stringify(res)); done(0); }
   console.log(`Heartbeat: ${res.agent} -> ${res.presence}`);
   done(0);
 });
@@ -1078,6 +1083,13 @@ command('heartbeat', () => {
 command('role', () => {
   const sub = args[1], role = args[2] && !args[2].startsWith('-') ? args[2] : null;
   const str = (f) => (typeof getFlag(f) === 'string' ? getFlag(f) : undefined);
+  if (sub === 'list') {
+    const roles = [...roleRegistry().values()].sort((a, b) => a.role.localeCompare(b.role));
+    if (args.includes('--json')) { console.log(JSON.stringify({ roles })); done(0); }
+    if (!roles.length) { console.log('(no role cards)'); done(0); }
+    for (const r of roles) console.log(`${r.role}  ${r.rank}  ${r.status}${r.project ? '  ' + r.project : ''}${r.head ? '  head ' + r.head : ''}`);
+    done(0);
+  }
   if (sub === 'off') {
     if (!role) die('Usage: hub role off <role> --heir <role> --why "<the owner\'s word>" [--keep <id,...>] --by <you>');
     const keep = (str('--keep') || '').split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean);
@@ -1094,7 +1106,7 @@ command('role', () => {
     console.log(`role ${res.role} switched on; its former tasks stay with ${res.was.heir || 'whoever holds them'}`);
     done(0);
   }
-  die('Usage: hub role off <role> --heir <role> --why "<the owner\'s word>" --by <you>  |  hub role on <role> --by <you>');
+  die('Usage: hub role list [--json]  |  hub role off <role> --heir <role> --why "<the owner\'s word>" --by <you>  |  hub role on <role> --by <you>');
 });
 
 command('presence', () => {
@@ -2408,7 +2420,12 @@ command('queue', () => {
     // otherwise waits on a queue literally named "--timeout" -- which exists as
     // soon as it is asked for, so it blocks forever and looks like a quiet queue
     // rather than a mistake.
-    if (!role || role.startsWith('-')) die('Usage: hub queue wait <role|*> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]');
+    if (!role || role.startsWith('-')) die('Usage: hub queue wait <role|*> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks] [--holder <p-pid[-start]>] [--json]');
+    const holder = getFlag('--holder');
+    // a holder that cannot be checked would never count as gone, so a mistyped one is refused
+    if (holder !== null && !(typeof holder === 'string' && /^p-\d+(-.+)?$/.test(holder))) die('--holder is p-<pid> or p-<pid>-<start time>: the process the handed-out blocks belong to');
+    if (holder !== null && role === '*') die('--holder does not apply to the wait on every queue');
+    const json = args.includes('--json');
     const timeoutRaw = getFlag('--timeout');
     const timeout = timeoutRaw ? parseInt(String(timeoutRaw), 10) : 540;
     const subscriber = getFlag('--as') || undefined;
@@ -2417,6 +2434,7 @@ command('queue', () => {
       // Subscribe to every role's queue at once — a supervisory tap, own
       // offset namespace, never steals a message from a role's own consumer.
       queueWaitAll({ timeout }).then(result => {
+        if (json) { console.log(JSON.stringify(result)); done(result.changed ? 0 : 2); }
         if (result.changed) {
           for (const e of result.events) console.log(`## from queue ${e.role}${e.node ? '.' + e.node : ''}\n${e.text}`);
           done(0);
@@ -2435,7 +2453,8 @@ command('queue', () => {
       // from the command line -- so the environment notice that says "declare the
       // role and every waiter gets its own cursor" could not actually be acted on
       // by anyone using the CLI, which is every supervisor and every monitor.
-      queueWait(role, { timeout, subscriber, fromNow, work: args.includes('--tasks') }).then(result => {
+      queueWait(role, { timeout, subscriber, fromNow, work: args.includes('--tasks'), holder }).then(result => {
+        if (json) { console.log(JSON.stringify(result)); done(result.changed ? 0 : 2); }
         if (result.changed) {
           if (result.text) console.log(result.text);
           if (result.tasks) console.log(`\n# about task(s): ${result.tasks.map(t => '#' + t).join(' ')} — report against them (DONE:/NOTE:) so the task carries the outcome`);
@@ -2773,7 +2792,7 @@ const HELP = [
   ['reactions [run] [--json]', 'the declared event -> action rules of <hub>/reactions.json: refused or valid, who holds each, how each last went',
     'run: one pass now, as the MCP server does every 30 s'],
   ['recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]', 'ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/<project>/*.md; a note has no date)'],
-  ['report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]', 'structured report → card sections (no input prints the template)',
+  ['report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>] [--json]', 'structured report → card sections (no input prints the template)',
     'DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn\'s reflection as checked fields'],
   ['reflect --project <proj> [--since 7d] [--level turn|head|fleet] [--json]', 'the reflection digest: results and obstacles per role, the latest facts, repeated rules'],
   ['reflect --promote --project <proj> [--since 7d]', "candidates for the project's laws: a rule said by 2 roles"],
@@ -2816,16 +2835,17 @@ const HELP = [
     'component: a crate, a protocol, a CLI shared across projects; --link part_of:<project> ties it to the project that owns it, and a task touching it is reviewed by that project'],
   ['resource list [--type <t>]', 'infra/topology cards (hosts, vms, services, roles, components, ...)'],
   ['role off <role> --heir <role> --why "<the owner\'s word>" [--keep <id,...>] --by <you>', 'switch a role off: its open tasks go to the heir, and nothing more may be addressed to it'],
+  ['role list [--json]', 'the role cards: rank, project, head, status'],
   ['role on <role> --by <you>', 'switch it back on (its tasks stay with the heir)'],
   ['resource get <slug>', 'one resource + its in/out relationships'],
   ['graph [-p <proj>] [--type <t>]', 'typed relationship graph (runs_on/depends_on/deploys_to/...)'],
   ['harvest', 'print the Harvest Protocol prompt (also served as an MCP prompt)'],
   ['prompts render <template> [--vars <json|file>] [--out <file> | --check <file>]', "a role's rules from prompts/meta; --check: exit 1 if the file differs"],
-  ['claim <proj> <area> [-t min] [--note "<why>"] --agent <you>', 'soft lock'],
-  ['claim --task <id> [-t min] [--exclusive] --agent <you>', 'start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it'],
-  ['claim check <path> [-p <proj>] [--agent <you>]', 'who holds a claim over this path'],
+  ['claim <proj> <area> [-t min] [--note "<why>"] --agent <you> [--json]', 'soft lock'],
+  ['claim --task <id> [-t min] [--exclusive] --agent <you> [--json]', 'start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it'],
+  ['claim check <path> [-p <proj>] [--agent <you>] [--json]', 'who holds a claim over this path'],
   ['release <id> | release --task <id> --agent <you>', 'release a lock'],
-  ['heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min]', 'record liveness'],
+  ['heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min] [--json]', 'record liveness'],
   ['presence [--role r] [--alive] [--json]', 'fleet roster (who has heartbeated, alive/stale)'],
   ['usage [--days 7] [-p <proj>] [--json]', 'what the work cost, measured and supplied'],
   ['usage add --agent <you> [--seconds N] [--tokens-in N] [--tokens-out N] [--cost <usd>] [--model m] [-p proj] [--task id]', 'record what a piece of work cost'],
@@ -2848,7 +2868,7 @@ const HELP = [
   ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',
     "prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)"],
   ['queue forward <block-id> <role> --from <who> [--note "<why>"]', 'pass a block on to the role it is for, whole'],
-  ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]', 'block until real content, then exit 0'],
+  ['queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks] [--holder <p-pid[-start]>] [--json]', 'block until real content, then exit 0'],
   ['queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]', 'the same, again and again'],
   ['queue work <role> [--json]', "the role's ready tasks, as its queue"],
   ['queue status [<role>] [--json]', 'per role and node: delivered, pending, read but not handled'],
@@ -2903,6 +2923,7 @@ function readOnlyRun() {
     case 'rules': return !args.includes('--append');
     case 'reflect': return !args.includes('--accept') && !args.includes('--reject');
     case 'resource': case 'res': return sub === 'list' || sub === 'get';
+    case 'role': return sub === 'list';
     case 'task': return sub === 'list' || sub === 'get';
     case 'claim': return sub === 'check';
     case 'card': return sub === 'show';

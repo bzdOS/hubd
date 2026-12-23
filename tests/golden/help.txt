@@ -30,7 +30,7 @@ Usage: hub <command>   (hub <command> --help for its lines)
     run: one pass now, as the MCP server does every 30 s
   recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]
                                    ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/<project>/*.md; a note has no date)
-  report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]
+  report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>] [--json]
                                    structured report → card sections (no input prints the template)
     DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn's reflection as checked fields
   reflect --project <proj> [--since 7d] [--level turn|head|fleet] [--json]
@@ -100,21 +100,22 @@ Usage: hub <command>   (hub <command> --help for its lines)
   resource list [--type <t>]       infra/topology cards (hosts, vms, services, roles, components, ...)
   role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>
                                    switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
+  role list [--json]               the role cards: rank, project, head, status
   role on <role> --by <you>        switch it back on (its tasks stay with the heir)
   resource get <slug>              one resource + its in/out relationships
   graph [-p <proj>] [--type <t>]   typed relationship graph (runs_on/depends_on/deploys_to/...)
   harvest                          print the Harvest Protocol prompt (also served as an MCP prompt)
   prompts render <template> [--vars <json|file>] [--out <file> | --check <file>]
                                    a role's rules from prompts/meta; --check: exit 1 if the file differs
-  claim <proj> <area> [-t min] [--note "<why>"] --agent <you>
+  claim <proj> <area> [-t min] [--note "<why>"] --agent <you> [--json]
                                    soft lock
-  claim --task <id> [-t min] [--exclusive] --agent <you>
+  claim --task <id> [-t min] [--exclusive] --agent <you> [--json]
                                    start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it
-  claim check <path> [-p <proj>] [--agent <you>]
+  claim check <path> [-p <proj>] [--agent <you>] [--json]
                                    who holds a claim over this path
   release <id> | release --task <id> --agent <you>
                                    release a lock
-  heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min]
+  heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min] [--json]
                                    record liveness
   presence [--role r] [--alive] [--json]
                                    fleet roster (who has heartbeated, alive/stale)
@@ -151,7 +152,7 @@ Usage: hub <command>   (hub <command> --help for its lines)
     prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
   queue forward <block-id> <role> --from <who> [--note "<why>"]
                                    pass a block on to the role it is for, whole
-  queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]
+  queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks] [--holder <p-pid[-start]>] [--json]
                                    block until real content, then exit 0
   queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]
                                    the same, again and again
