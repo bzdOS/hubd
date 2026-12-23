@@ -1032,7 +1032,7 @@ command('claim', () => args.includes('--task'), () => {
 command('claim', () => {
   const CU = 'Usage: hub claim <proj> <area> [-t min] [--note "<why>"] [--exclusive] --agent <you>   |   hub claim --task <id> [--exclusive] --agent <you>   |   hub claim check <path> [-p <proj>]';
   let pos;
-  try { pos = positionals(1, { values: ['-t', '--agent', '--note'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + CU); }
+  try { pos = positionals(1, { values: ['-t', '--agent', '--note'], booleans: ['--exclusive', '--json'] }); } catch (e) { die(e.message + '\n' + CU); }
   const [proj, area] = pos;
   if (!proj || !area) die(CU);
   if (pos.length > 2) die(`unexpected extra argument ${JSON.stringify(pos[2].slice(0, 40))} — quote the area as one argument.\n${CU}`);

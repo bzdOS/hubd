@@ -290,6 +290,8 @@ const HL = mktmp();
   ok(rep.code === 0 && rep.v && rep.v.facts === 1, `report --json: the result as one object (${rep.out.trim()})`);
   const lock = json('claim', 'jp', 'src/**', '--agent', 'alice', '--json');
   ok(lock.code === 0 && lock.v && lock.v.claim && lock.v.claim.id, `claim --json: the claim (${lock.out.trim()})`);
+  const taken = cli(['claim', 'jp', 'src/**', '--exclusive', '--agent', 'bob'], { env });
+  ok(taken.code === 1 && !/unknown flag/.test(taken.out), `claim <proj> <area> --exclusive: refused for a held area, not as a flag (${taken.out.trim()})`);
   const held = json('claim', 'check', 'src/a.js', '-p', 'jp', '--agent', 'bob', '--json');
   ok(held.code === 1 && held.v && held.v.holders.length === 1, `claim check --json: holders, exit 1 as printed (${held.out.trim()})`);
   const added = cli(['task', 'add', 'a task to start', '-p', 'jp', '--by', 'alice'], { env });
