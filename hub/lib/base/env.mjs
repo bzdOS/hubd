@@ -143,3 +143,5 @@ export function commonsTenants() {
 export const isCommons = (dir) => !!dir && commonsTenants().has(path.basename(dir));
 /** A string matched literally inside a RegExp. */
 export const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A value as one line: runs of whitespace are one space, nothing is ''. */
+export const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();

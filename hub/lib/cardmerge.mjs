@@ -33,6 +33,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { appendWhole, replaceFile } from './base/fs.mjs';
+import { execGit } from './base/git.mjs';
 
 export const CARD_DRIVER = 'hubd-card';
 export const CARD_ATTR = `projects/*.md merge=${CARD_DRIVER}`;
@@ -196,7 +197,7 @@ export function runDriver([base, ours, theirs]) {
 }
 
 export const shq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
-const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (dir, ...a) => execGit(['-C', dir, ...a]);
 const attrFile = (hub) => path.join(hub, '.git', 'info', 'attributes');
 const ownRepo = (hub) => { try { return fs.statSync(path.join(hub, '.git')).isDirectory(); } catch { return false; } };
 

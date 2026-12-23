@@ -8,6 +8,7 @@
  * writes it today; read, not checked, since refusing a report an older rule asked for would
  * lose the report. Nothing here reads the hub: the caller passes the entries. */
 import { createHash } from 'node:crypto';
+import { oneLine } from './base/env.mjs';
 
 export const RESULTS = ['done', 'partial', 'no'];
 export const OBSTACLES = ['permissions', 'path', 'unclear-dispatch', 'environment', 'model', 'none'];
@@ -76,7 +77,6 @@ function shapeProblems({ result, obstacle, instead, rule }) {
   return out;
 }
 
-const oneLine = (v) => String(v).replace(/\s+/g, ' ').trim();
 const oneOf = (what, v, list) => {
   if (!list.includes(v)) throw new Error(`reflect: ${what} ${JSON.stringify(v ?? null)} is not one of ${list.join(' | ')}`);
   return v;

@@ -25,7 +25,7 @@
 export const HOLD_KINDS = ['machine', 'human', 'none'];
 export const HOLD_LIMITS = { holds: 60, textChars: 300, saidChars: 600, checkChars: 1000, dirChars: 300, humanChars: 300, uncheckedChars: 300 };
 
-const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+import { oneLine } from './base/env.mjs';
 const live = (h) => h && !h.dropped;
 
 /* The shape of a hold, checked when it is written. `prev` is the hold being changed: what the

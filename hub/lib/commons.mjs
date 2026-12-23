@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION } from './base/env.mjs';
+import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION, escRe } from './base/env.mjs';
 import { leakIn } from './base/guard.mjs';
 
 export const COMMONS_URL = 'https://mcp.hubd.net';
@@ -146,7 +146,6 @@ export function publicWords(texts = [], ids = []) {
   return { words, prefixes };
 }
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /* A checker built once from the two: check(text) is null, or { word, source } for the first
  * private name in it. A name matches whole, any case, not inside a longer word. */
@@ -154,7 +153,7 @@ export function makeGuard(vocab, pub = publicWords()) {
   const live = [...vocab.words].filter(([w, v]) => !(v.soft && pub.words.has(w))).map(([w]) => w);
   const pre = [...vocab.prefixes.keys()].filter(p => !pub.prefixes.has(p));
   const longest = (a, b) => b.length - a.length;
-  const alts = [...pre.sort(longest).map(p => esc(p) + '-\\d+'), ...live.sort(longest).map(esc)];
+  const alts = [...pre.sort(longest).map(p => escRe(p) + '-\\d+'), ...live.sort(longest).map(escRe)];
   const re = alts.length ? new RegExp('(?<![\\p{L}\\p{N}])(?:' + alts.join('|') + ')(?![\\p{L}\\p{N}])', 'iu') : null;
   return (text) => {
     const s = String(text ?? '');

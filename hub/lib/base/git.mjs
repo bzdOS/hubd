@@ -3,8 +3,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { HUB } from './env.mjs';
+
+/** git run without a shell: its output as it came; a failure throws. `opts` go to execFileSync (cwd, timeout). */
+export const execGit = (args, opts = {}) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 
 /** A command's output, or '' if it fails or runs past `timeout` ms. The 8 s default is for the
  *  project repositories a sync or whereami reads, where an answer that comes later is no use. */

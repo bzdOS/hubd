@@ -34,7 +34,6 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { HUB, PRESENCE, JOURNAL_NODE, now, parseTs, slugify } from './base/env.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { roleRegistry, ownerRoles } from './core/rules-read.mjs';
@@ -47,6 +46,7 @@ import { staleEnvSessions, envObservations, clearEnvObservation } from './core/e
 import { journalAppend } from './core/journal-write.mjs';
 import { resolveQueueRoot, subscriberRoles, pidAlive, listShards, archiveQueueFile } from './queue/files.mjs';
 import { subscriberNamespaces, archiveStaleSubscribers } from './queue/gc.mjs';
+import { execGit } from './base/git.mjs';
 
 const DAY = 86400000;
 
@@ -161,7 +161,7 @@ export function hubGcPlan({ root, days = 14 } = {}) {
   return { root: r, days, node: JOURNAL_NODE, queues, skipped, waiters, presence: stalePresence, env, tasks, local: localLitter({ root: r }), notes, generated: now() };
 }
 
-const git = (args, cwd) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const git = (args, cwd) => execGit(args, { cwd });
 
 /** Apply the plan: move, never unlink a log; then one commit, when the hub is a git repo. */
 export function runHubGc({ root, days = 14, apply = false, by } = {}) {

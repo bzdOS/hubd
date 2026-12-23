@@ -21,6 +21,7 @@
  * Nothing here reads the hub or the clock: the caller passes the task, its lessons and the
  * limits, so the same inputs give the same state on every node (tests/logic/prep.mjs). */
 import { createHash } from 'node:crypto';
+import { oneLine } from './base/env.mjs';
 
 export const PREP_STATES = ['none', 'fresh', 'stale', 'returned', 'big'];
 /* The obstacle classes that are a fault of the dispatch, not of the turn: what a better prep
@@ -28,7 +29,6 @@ export const PREP_STATES = ['none', 'fresh', 'stale', 'returned', 'big'];
 export const RETURN_CLASSES = ['unclear-dispatch', 'path', 'permissions'];
 export const PREP_LIMITS = { steps: 7, stepChars: 300, files: 12, fileChars: 200, traps: 6, trapChars: 300, checkChars: 1000, bigTurns: 12, windowDays: 7 };
 
-const oneLine = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const asList = (v) => (v == null ? [] : (Array.isArray(v) ? v : [v])).map(oneLine).filter(Boolean);
 
 /** What a prep is bound to: the task's text, trailing space aside. 16 hex digits of its sha256. */

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ruleId } from '../reflect.mjs';
-import { HUB, RESOURCES, slugify } from '../base/env.mjs';
+import { HUB, RESOURCES, slugify, escRe } from '../base/env.mjs';
 import { readJson } from '../base/fs.mjs';
 import { MOVED_MARK, canonProject, extractLinks, parseFront, projectSlugSet, readCard, sectionBody, sectionHeadings } from './cards-read.mjs';
 
@@ -272,8 +272,7 @@ export function projectHeadFor(projectName) {
 }
 
 export const isOwnerRole = (who) => ownerRoles().some(o => sameAuthor(who, o));
-const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** `name` as a whole word of `text`: a hyphen or an underscore joins words, so `ledger-head` does not name `ledger`. */
-export const namesWord = (text, name) => !!name && new RegExp(`(?<![\\w-])${reEscape(name)}(?![\\w-])`, 'i').test(String(text || ''));
+export const namesWord = (text, name) => !!name && new RegExp(`(?<![\\w-])${escRe(name)}(?![\\w-])`, 'i').test(String(text || ''));
 const normTag = (x) => String(x).trim().toLowerCase().replace(/^#/, '');
 export const tagList = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map(normTag).filter(Boolean);

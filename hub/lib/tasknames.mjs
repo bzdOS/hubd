@@ -1,11 +1,11 @@
 /* tasknames.mjs — how a text names a task: "#<id>", and an id with a letter in it also bare
- * ("fir-12"). A bare number in prose is a count far more often than a task. It imports nothing, so
+ * ("fir-12"). A bare number in prose is a count far more often than a task. It imports from base/ only, so
  * both the core (what to hand a role) and the summary (what a verdict is about) read names alike. */
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { escRe } from './base/env.mjs';
 const hasLetter = (id) => /\D/.test(String(id));
 /** The pattern that finds task `id` named in a text. */
 export function namesTask(id) {
-  return new RegExp('(?<![\\p{L}\\p{N}_#-])' + (hasLetter(id) ? '#?' : '#') + esc(String(id)) + '(?![\\p{L}\\p{N}_-])', 'u');
+  return new RegExp('(?<![\\p{L}\\p{N}_#-])' + (hasLetter(id) ? '#?' : '#') + escRe(String(id)) + '(?![\\p{L}\\p{N}_-])', 'u');
 }
 const CANDIDATE = /(?<![\p{L}\p{N}_#-])(#?)([\p{L}\p{N}_][\p{L}\p{N}_-]*)/gu;
 /** The first task a text names, and where: { id, index } or null. */

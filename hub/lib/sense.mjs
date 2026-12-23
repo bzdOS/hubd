@@ -53,6 +53,7 @@ import { recentBlocks } from './queue/views.mjs';
 import { resolveQueueRoot } from './queue/files.mjs';
 import { splitReflect } from './reflect.mjs';
 import { appendWhole } from './base/fs.mjs';
+import { execGit } from './base/git.mjs';
 
 export const SENSE_DEFAULTS = {
   idleMinEmpty: 3,      // consecutive empty polls (about 5 min each) before a worker reads as idle
@@ -124,7 +125,7 @@ function escalate(head, text, nowS) {
 }
 
 const git = (args, cwd, timeout = 120000) => {
-  try { return { rc: 0, out: execFileSync('git', args, { cwd, encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }) }; }
+  try { return { rc: 0, out: execGit(args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024 }) }; }
   catch (e) { return { rc: e.status ?? 99, out: String(e.stdout || ''), err: String(e.stderr || e.message || '') }; }
 };
 const epoch = (ts) => { const ms = parseTs(ts).getTime(); return Number.isFinite(ms) ? ms / 1000 : 0; };
