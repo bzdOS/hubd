@@ -13,6 +13,12 @@ a version here never migrates or deletes data.
   and of a reaction, the check-in and presence records, `rules.json`, `sense.json`, `tasks.json`
   with no event log beside it, this node's task log segments, and, for `hub gc`, the waiter markers
   it removes by and the read marks it drops blocks by.
+- **A hub that is not there is not an empty one.** With a mistyped or unmounted `HUBD_DIR`,
+  `status` and every list answered empty and exited 0. The CLI now asks for the directory before it
+  prints anything, the team directory included, and refuses with
+  `hub dir unreadable: <path>: <code> (chosen via ...)`; a command that writes still makes a hub that
+  does not exist yet. Over MCP it is a tool error. `doctor` reports it and goes on; `help`, `version`,
+  `setup` and `demo` need no hub. An HTTP server no longer remakes a single hub that went away.
 - **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
   A task added on one node and closed on another within that minute could stay open: the close sorted
   before the add and was dropped without a word, and a node with a slow clock lost its changes the

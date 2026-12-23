@@ -20,7 +20,7 @@ import { envChecks, unignoredNodeLocal, gitignoreMissing, trackedNodeLocal, read
 import { runPresence } from './core/presence-presence.mjs';
 import { runGraph } from './core/graph-resources.mjs';
 import { rulesFilePath } from './core/rules-commands.mjs';
-import { readJson } from './base/fs.mjs';
+import { dirProblem, readJson } from './base/fs.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { conflictedFiles } from './conflicts.mjs';
 import { signatureCensus, loadRoleKey } from './keys.mjs';
@@ -171,6 +171,8 @@ export function runDoctor() {
 
   console.log('hub base:');
   console.log('  path:     ' + HUB + '  (via ' + HUB_VIA + ')');
+  const unreadable = dirProblem(HUB);
+  if (unreadable) { warnings++; console.log('WARNING hub dir unreadable: ' + HUB + ': ' + unreadable); }
   console.log('  projects: ' + projFiles.length);
   console.log('  resources:' + resFiles.length);
   console.log('  tasks:    ' + openTasks + ' open' + (overdueTasks ? ', ' + overdueTasks + ' overdue' : ''));

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { HISTORY } from './env.mjs';
+import { HISTORY, HUB, HUB_VIA } from './env.mjs';
 
 /* ── Reading what is about to be written back ──
  * Empty means one thing: the file or directory is not there. Anything else that keeps it from being
@@ -43,6 +43,32 @@ export function readObject(file, fallback) {
   try { value = JSON.parse(text); } catch { throw new HubReadError(file, 'broken JSON'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HubReadError(file, 'not a JSON object');
   return value;
+}
+
+/** Why the hub directory cannot be used, or null. `mayCreate` is a command about to write: a hub
+ * that is not there yet is its to make. */
+export function dirProblem(dir, { mayCreate = false } = {}) {
+  try {
+    if (!fs.statSync(dir).isDirectory()) return 'ENOTDIR';
+    fs.accessSync(dir, fs.constants.R_OK | fs.constants.X_OK);
+    fs.readdirSync(dir);
+  } catch (e) {
+    return e.code === 'ENOENT' && mayCreate ? null : e.code || String(e);
+  }
+  return null;
+}
+
+/* Asked once per command and per tool call, before anything is printed. Without it a wrong or
+ * unmounted hub answers like an empty one: every list is empty and the exit code is 0. The team
+ * directory named by the environment is asked too, since the queues are read from there. */
+export function requireHubDir(opts) {
+  const named = process.env.HUBD_TEAM_DIR || process.env.HUBD_QUEUE_DIR;
+  const dirs = [[HUB, HUB_VIA]];
+  if (opts?.team !== false && named && path.resolve(named) !== path.resolve(HUB)) dirs.push([named, 'env HUBD_TEAM_DIR']);
+  for (const [dir, via] of dirs) {
+    const code = dirProblem(dir, opts);
+    if (code) throw new Error(`hub dir unreadable: ${dir}: ${code} (chosen via ${via})`);
+  }
 }
 
 function sleepMs(ms) {

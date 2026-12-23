@@ -23,6 +23,7 @@ import { runClaim, runClaimCheck, runRelease } from './lib/core/claims-commands.
 import { runOnboarding, runContext } from './lib/core/views-session.mjs';
 import { runHeartbeat, runPresence, refreshPresenceSnapshot } from './lib/core/presence-presence.mjs';
 import { capOutput } from './lib/base/output.mjs';
+import { requireHubDir } from './lib/base/fs.mjs';
 import { runLint } from './lib/core/audit-lint.mjs';
 import { runNext, runAgenda, ownerWaiting } from './lib/core/views-next.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
@@ -502,6 +503,9 @@ async function handleMessage(msg, mode = 'stdio') {
       // (no paths, emails or keys in what is written) are never the caller's to turn off.
       const { public: _ignored, ...given } = params?.arguments || {};
       const argv = { ...withAuthorFloor(given), ...(mode !== 'stdio' ? { local: false } : {}), ...(mode === 'commons' ? { public: true } : {}) };
+      // Onboarding is the manual, not the hub. The server made a missing hub when it started, so one
+      // that is gone at call time is not remade: that would file writes beside the real one.
+      if (name !== 'hub_onboarding') requireHubDir({ team: mode === 'stdio' });
       const missing = missingRequired(name, argv, params?.arguments);
       if (missing) throw new Error(missing);
       if (mode === 'commons' && COMMONS_WRITES.has(name))
@@ -627,7 +631,9 @@ async function serveHttp(port) {
       // keeps hub_queue_wait off this transport), so setHubBase(tenant) here is never
       // at risk of being repointed mid-flight by a concurrent request's own setHubBase.
       setHubBase(tenant);
-      ensureHubDirs();   // a tenant's workspace exists from its first request, as it always has
+      // A tenant's workspace exists from its first request, as it always has. One that cannot be
+      // made is refused by the tool call, not by taking the server down.
+      if (MT) { try { ensureHubDirs(); } catch {} }
       const mode = MT && isCommons(tenant) ? 'commons' : 'http';
       if (Array.isArray(parsed)) {
         const results = await Promise.all(parsed.map((m) => handleMessage(m, mode)));

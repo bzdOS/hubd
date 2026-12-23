@@ -159,4 +159,72 @@ for (const [what, rel] of [
   ok(read(h.at('tasks.n1.events.jsonl')) === events, 'and no event is appended');
 }
 
+// the hub directory itself, asked at the door
+const said = (r, dir, code) => r.code !== 0 && r.stdout === '' && r.stderr.includes(`hub dir unreadable: ${dir}: ${code} (chosen via env HUBD_`);
+const at = (dir) => { const env = { HUBD_DIR: dir, HUBD_TEAM_DIR: dir, HOME: mktmp(), HUBD_AGENT: 'probe-a', HUBD_NODE: 'n1' }; return (...a) => cli(a, { env }); };
+const readers = [['status'], ['task', 'list'], ['queue', 'status'], ['log'], ['brief'], ['claim', 'check', 'p1', 'x']];
+{
+  const gone = path.join(mktmp(), 'no-such-hub');
+  const run = at(gone);
+  for (const a of readers) ok(said(run(...a), gone, 'ENOENT'), `${a.join(' ')} refuses a hub that is not there`);
+  ok(!fs.existsSync(gone), 'and reading does not make it');
+  const d = run('doctor');
+  ok(d.code !== 0 && d.out.includes('hub dir unreadable') && d.out.includes('journal:'), 'doctor reports it and finishes the report');
+  ok(run('version').code === 0 && run('--help').code === 0, 'help and version need no hub');
+  ok(run('task', 'add', 'first', '-p', 'p1').code === 0 && run('task', 'list').out.includes('first'), 'the first write makes the hub');
+}
+{
+  const file = path.join(mktmp(), 'hub');
+  fs.writeFileSync(file, 'not a directory\n');
+  const run = at(file);
+  for (const a of [...readers, ['task', 'add', 'x', '-p', 'p1'], ['queue', 'send', 'r1', 'x']]) {
+    const r = run(...a);
+    ok(said(r, file, 'ENOTDIR') && r.stderr.trim().split('\n').length === 1, `${a.join(' ')} refuses a file in the hub's place, in one line`);
+  }
+  ok(read(file) === 'not a directory\n', 'the file is left as it was');
+  ok(said(at(path.join(file, 'below'))('status'), path.join(file, 'below'), 'ENOTDIR'), 'a path through a file is not a missing hub');
+}
+{
+  const empty = mktmp();
+  const run = at(empty);
+  for (const a of readers.slice(0, 5)) ok(run(...a).code === 0, `${a.join(' ')} answers on a new empty hub`);
+  // the queues come from the team directory: one that is named and missing is not an empty one
+  const team = path.join(mktmp(), 'gone');
+  const r = cli(['queue', 'status'], { env: { HUBD_DIR: empty, HUBD_TEAM_DIR: team, HOME: mktmp() } });
+  ok(said(r, team, 'ENOENT'), 'a missing team directory is refused too');
+}
+// over MCP it is a tool error, and the server answers the next call
+{
+  const file = path.join(mktmp(), 'hub');
+  fs.writeFileSync(file, 'x\n');
+  const call = (id, name, args) => JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+  const r = spawnSync(process.execPath, [path.join(REPO, 'hub/engine.mjs')], {
+    encoding: 'utf8', timeout: 20000, env: { ...process.env, HUBD_DIR: file, HUBD_TEAM_DIR: file, HOME: mktmp(), HUBD_AGENT: 'probe-a' },
+    input: [call(1, 'hub_status', {}), call(2, 'hub_task_add', { text: 't', project: 'p1' })].join('\n') + '\n',
+  });
+  const answers = r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  ok(answers.length === 2 && answers.every((a) => a.result.isError && a.result.content[0].text.includes('hub dir unreadable')), 'each tool call is refused with the reason');
+}
+
+// rights (EACCES). Root reads anything, so the child loads the modules and then gives root up.
+{
+  const dir = mktmp();
+  fs.chmodSync(dir, 0o755);
+  const closed = path.join(dir, 'closed.json'), shut = path.join(dir, 'shut');
+  fs.writeFileSync(closed, '{}\n', { mode: 0o000 });
+  fs.mkdirSync(shut, { mode: 0o000 });
+  const code = `const io = await import(${JSON.stringify(path.join(REPO, 'hub/lib/base/fs.mjs'))});
+    if (process.getuid() === 0) process.setuid(65534);
+    const why = (fn) => { try { return String(fn()); } catch (e) { return e.code || e.message; } };
+    console.log(JSON.stringify([why(() => io.readText(${JSON.stringify(closed)})), why(() => io.readDir(${JSON.stringify(shut)})), why(() => io.requireHubDir())]));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: { ...process.env, HUBD_DIR: shut, HUBD_TEAM_DIR: shut } });
+  if (/EPERM|EINVAL/.test(r.stderr)) console.log('SKIP rights: this root cannot become another user');
+  else {
+    const [text, names, door] = JSON.parse(r.stdout || '["","",""]');
+    ok(text === 'EACCES' && names === 'EACCES', 'a file and a directory closed to this user are errors, not empty ones');
+    ok(door.startsWith(`hub dir unreadable: ${shut}: EACCES`), 'and a closed hub is refused at the door');
+  }
+  fs.chmodSync(shut, 0o755);
+}
+
 done();

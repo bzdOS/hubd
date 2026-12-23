@@ -10,6 +10,7 @@
 import { args, cmd, die, done } from './lib/cli/args.mjs';
 import { COMMANDS, FAMILY_OF } from './lib/cli/registry.mjs';
 import { setReadOnly } from './lib/base/env.mjs';
+import { requireHubDir } from './lib/base/fs.mjs';
 
 /* Commands that only read. They leave the hub byte-for-byte as they found it: no ensureProtocol(),
  * and the engine's read-only switch on, so a read does not rebuild the task cache or record an
@@ -44,9 +45,16 @@ function readOnlyRun() {
   return args.includes('--help');
 }
 
+/* These work without a hub. doctor is here because it reports what is wrong with one. */
+const NEEDS_NO_HUB = new Set(['help', '--help', 'version', '--version', '-v', 'self-update', 'setup', 'demo', 'doctor']);
+const reading = readOnlyRun();
+if (FAMILY_OF.has(cmd) && !NEEDS_NO_HUB.has(cmd) && !args.includes('--help')) {
+  try { requireHubDir({ mayCreate: !reading }); } catch (e) { die(e.message); }
+}
+
 // A writing command keeps the agent-facing protocol (HUBD.md) current — cheap when already current
 // (a stat + version compare), rewritten only after a hubd version change.
-if (readOnlyRun()) setReadOnly(true);
+if (reading) setReadOnly(true);
 else {
   const { ensureProtocol } = await import('./lib/core/env-sync.mjs');
   try { ensureProtocol(); } catch {}

@@ -838,6 +838,7 @@ const AK = mktmp();
 {
   const A = mktmp(), B = mktmp();
   const sync = (from, to) => fs.cpSync(path.join(from, 'queues'), path.join(to, 'queues'), { recursive: true });
+  fs.mkdirSync(path.join(A, 'hub'), { recursive: true });   // a command that only reads wants its hub there
   const asNode = (root, node) => ({ env: { HUBD_DIR: path.join(root, 'hub'), HUBD_TEAM_DIR: root, HUBD_QUEUE_DIR: root, HUBD_NODE: node }, cwd: root });
   const F = 'rm.cedar.queue.md';
   for (let i = 1; i <= 5; i++) queueLib.queueSend('rm', 'order ' + i, { from: 'dev-t', root: A, node: 'cedar' });

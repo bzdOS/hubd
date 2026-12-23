@@ -164,7 +164,7 @@ printf '%s\n' "$J2" | grep 'nobody named' | grep -q '"agent":"owner-floor'
 chk "attribution: a call that named nobody is signed by the floor" $?
 grep -q 'from doc-auditor@proj-29' "$HUBD_DIR2"/queues/attr-role.*.queue.md 2>/dev/null
 chk "attribution: hub_queue_send with agent (no from) is sent from that agent" $?
-rm -rf "$HUBD_DIR2"
+rm -rf "$HUBD_DIR2"; unset HUBD_TEAM_DIR
 printf '\n%d pass, %d fail (attribution)\n' "$P2" "$F2"
 [ "$F2" -eq 0 ] || exit 1
 
