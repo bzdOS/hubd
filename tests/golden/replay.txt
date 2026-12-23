@@ -1,0 +1,906 @@
+$ hub card orchard -m "A small orchard."  [0]
+Card set: orchard → <hub>/projects/orchard.md
+
+$ hub task add "prune the old trees" -p orchard --by alder  [0]
+Task #cedar-1 added: prune the old trees
+
+$ hub task add "water the saplings" -p orchard --by alder  [0]
+Task #cedar-2 added: water the saplings
+
+$ hub report -p orchard --agent alder -m "DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\nCOMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet"  [0]
+Reported to orchard: 1 decision, 1 fact, 1 hypothesis, 1 comm, next set, handoff → ## Handoff alder, new task #cedar-3, note
+
+$ hub report -p orchard --agent alder -m "DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\nCOMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet"  [0]
+Reported to orchard: next set, handoff → ## Handoff alder (replaced the one of <time>), new task #cedar-4, note
+  next step replaced — was (alder, <time>): buy lime
+
+$ hub report -p orchard --agent alder -m "FACT: ten trees stand\nNEXT: spread the lime"  [0]
+Reported to orchard: next set
+  next step replaced — was (alder, <time>): buy lime
+
+$ hub report -p orchard --agent alder -m "FACT: cut and checked by eye\nDONE: cedar-1\nVERDICT: accept #cedar-2 ref=abc1234 saplings watered\nDONE: 999"  [0]
+Reported to orchard: 1 fact, closed #cedar-1, accept #cedar-2
+  warning: NOT closed: #999 (no such task) — check the id with `hub task list`. Write "DONE: <id>[, <id>]" on a line of its own, each id as hub_task_list shows it ("DONE: pine-471"), "#" optional, or the bare number when one task ends in it ("DONE: 471").
+
+$ hub report -p orchard --agent alder -m "#cedar-2 DONE"  [0]
+Reported to orchard: note
+  hint: a note-only report is usually coordination — "I'm on it" is a `hub claim`, not a report (see HUBD.md).
+
+$ hub report -p orchard --agent alder -m "a kept word" --private  [0]
+Reported to orchard: PRIVATE (journal.life.jsonl, local only, never synced), note
+  hint: a note-only report is usually coordination — "I'm on it" is a `hub claim`, not a report (see HUBD.md).
+
+$ hub report -p orchard --agent alder -m "FACT: not private" --private  [1]
+Error: private: only prose lines can be private. DECIDE:/FACT:/HYPO:/COMM:/NEXT:/HANDOFF: write into the project card and VERDICT: into the shared journal, and both are mesh-synced — that would publish what you asked to keep local. Send the private part as its own report, and the shareable part as a normal one.
+
+$ hub report -p orchard --agent alder -m "VERDICT: maybe"  [1]
+Error: report: "VERDICT: maybe" is not a verdict: it does not start with accept or reject. Write "VERDICT: accept|reject #<task> [of=<agent>] [ref=<sha>] [branch=<name>] — why" on a line of its own ("VERDICT: reject #pine-471 of=pine-dev — the test still fails"); ACCEPT: and REJECT: take the same rest ("ACCEPT: #pine-471 — merged"). A verdict on a commit no task names says which: "VERDICT: accept ref=<sha> branch=task/x — why". What a measurement showed is no verdict: file it as "FACT: …".
+
+$ hub claim orchard "north row" --agent alder  [0]
+Lock: <uuid>  (prose area — `hub claim check` cannot match files against it; a glob would)
+
+$ hub reflect --law "no cutting in frost" -p orchard --by alder  [0]
+law of orchard, in its card's Laws section: no cutting in frost
+
+$ hub goal orchard cedar-2 --by alder  [0]
+goal of orchard: #cedar-2 — hub now hands out its parts first
+
+$ hub holds add orchard --text "the trees are pruned" --human "alder, on Mondays" --by alder  [0]
+hold 1 of the goal #cedar-2 added
+   1. [READING] the trees are pruned
+      a reading by alder: not confirmed by the one who decides
+      human: alder, on Mondays
+
+$ hub card link orchard depends_on:mill --by alder  [1]
+Error: unknown link target "mill": there is no project card and no resource card of that slug, so the edge would point at nothing (hub resource list, hub cards)
+Usage: hub card link <project> <rel>:<slug>[,<slug>] [<rel>:<slug> ...] --by <you> [--json]   (e.g. hub card link relay depends_on:ledger --by <you>)
+
+$ hub card mill -m "The mill."  [0]
+Card set: mill → <hub>/projects/mill.md
+
+$ hub card link orchard depends_on:mill --by alder  [0]
+orchard: linked depends_on → mill  (<hub>/projects/orchard.md)
+
+$ hub resource set pump -m "by the well" --type host  [0]
+Resource set: pump → <hub>/resources/pump.md
+
+$ hub section add operator Rhythm mornings --by alder  [0]
+operator → ## Rhythm  (section created — check the name if you expected it to exist)
+
+$ hub decide "lime before rain" --why "it sinks in" -p orchard  [0]
+Decided on orchard: +1 → ## Decisions
+
+$ hub next "fetch the spreader" -p orchard  [0]
+Next step set on orchard
+  replaced — was (alder, <time>): spread the lime
+
+$ hub audit --days 7  [1]
+── AUDIT · <time> · window 7d ──
+  note: gates x calendar checked nothing: no money bets declared (rules.json -> money).
+  note: role-silent-with-work: this hub holds no presence record, so the pass checked nothing
+  note: report-at-end-only: traces are journal lines + task creations + claims + presence records; heartbeats keep no history, so a session is approximated by the calendar day.
+  note: work-without-journal checked nothing: no card records a local `- path:` with a git checkout on this node.
+
+NUMBERS (a thermometer, not a verdict):
+  journal entries: 17 · open tasks: 3
+  attention share: orchard 94% · pump 6%
+  closed by category: none 1
+  closed by assignee: unassigned 1
+
+FINDINGS (2):
+ ! [goal-names-no-work] orchard: its goal #cedar-2 is open and waits on no open task, so nothing is handed out toward it
+     rule: A goal says what the project works toward: an open goal waits on open work, and a reached one is replaced.  ← engine default; declare yours in rules.json → laws
+     fix:  close it if it is reached, or name what is left: hub task update cedar-2 --needs <ids> --by <head>
+   [task-duplicate] #cedar-3 #cedar-4 [orchard] are open with the same text
+     rule: One piece of work is one task; the same text open twice is done twice or by nobody.  ← engine default; declare yours in rules.json → laws
+     fix:  keep one, close the rest with the id of the kept one as the ground
+
+nothing filed. Re-run with --apply --by <you> to turn each finding into an incident task (a key already open is never filed twice).
+
+$ hub lint  [0]
+note: gate-without-date checked nothing: no money bets are declared. List them in rules.json → money ["<slug>", ...] — the gate rule only covers those.
+note: assignee-outside-roster checked nothing: no roles are declared (resource cards of type "role").
+lint: nothing to report  (no rule is enforced — see rules.json → strict)
+
+$ hub status  [0]
+slug                      synced                open  digest
+──────────────────────────────────────────────────────────────────────────────────────────
+mill                      <time> by … 0     The mill.
+orchard                   <time> by … 3     A small orchard.
+
+$ hub recall lime --json  [0]
+{"query":"lime","terms":["lime"],"total":5,"hits":[{"kind":"decision","where":"orchard card / Decisions","project":"orchard","text":"- <time>: lime before rain — it sinks in","asOf":"<time>","ageDays":0,"stale":false,"score":12.5,"matched":["lime"]},{"kind":"decision","where":"journal <time> [orchard/alder]","project":"orchard","text":"lime before rain — it sinks in","asOf":"<time>","ageDays":0,"stale":false,"score":12.5,"matched":["lime"]},{"kind":"section","where":"orchard card / Next step","project":"orchard","text":"- prev (<time>, by alder): spread the lime","asOf":"<time>","ageDays":0,"stale":false,"score":10.5,"matched":["lime"]},{"kind":"journal","where":"journal <time> [orchard/alder]","project":"orchard","text":"stopped at the lime","asOf":"<time>","ageDays":0,"stale":false,"score":8.5,"matched":["lime"]},{"kind":"journal","where":"journal <time> [orchard/alder]","project":"orchard","text":"stopped at the lime","asOf":"<time>","ageDays":0,"stale":false,"score":8.5,"matched":["lime"]}],"stale":0,"generated":"<time>"}
+
+$ hub inbox  [0]
+
+## UNASSIGNED (3)
+  #cedar-2 [orchard] normal — water the saplings
+  #cedar-3 [orchard] normal — fence the north side
+  #cedar-4 [orchard] normal — fence the north side
+
+$ hub board --all --json  [0]
+{"days":7,"journalDays":30,"all":true,"registry":{"roles":0,"heads":0,"fleet":[]},"tracks":[{"project":"orchard","heads":[],"rows":[],"decisions":[],"done":[{"id":"cedar-1","project":"orchard","title":"prune the old trees","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"done":"<time>","acceptance":{"ts":"<time>","agent":"alder","kind":"done","text":"#cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"}}],"next":[{"id":"cedar-2","project":"orchard","title":"water the saplings","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null},{"id":"cedar-3","project":"orchard","title":"fence the north side","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null},{"id":"cedar-4","project":"orchard","title":"fence the north side","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null}],"blocked":[],"sense":[],"counts":{"rows":0,"done":1,"next":3,"blocked":0,"decisions":0}}],"allTracks":[],"waiting":{"queue":[],"tasks":[],"ownerGo":[],"escalations":[],"answered":[]},"unknownAssignees":[],"generated":"<time>"}
+
+$ hub plan orchard  [0]
+── TRAJECTORY · orchard · <time> ──  open 3 · held 0 · review 0 · owner 0 · ready 3 · blocked 0 · depth 1
+
+READY NOW (3):
+  #cedar-2 [orchard] water the saplings
+  #cedar-3 [orchard] fence the north side
+  #cedar-4 [orchard] fence the north side
+
+GOAL #cedar-2: 1 open on the way; ready now: #cedar-2
+
+CRITICAL PATH (1): #cedar-2
+
+$ hub whereami --json  [0]
+{
+ "project": "orchard",
+ "via": "guess",
+ "root": "<work>/orchard",
+ "guessed": true,
+ "hint": "guessed from the folder name — write <work>/orchard/.hubd with one line \"orchard\" to make it certain",
+ "digest": "A small orchard.",
+ "digestSetAt": "<time>",
+ "digestSetBy": "alder",
+ "laws": [
+  "no cutting in frost"
+ ],
+ "digestAgeDays": 0,
+ "openTasks": [
+  {
+   "id": "cedar-2",
+   "project": "orchard",
+   "text": "water the saplings",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-2",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   },
+   "holds": [
+    {
+     "n": 1,
+     "text": "the trees are pruned",
+     "kind": "human",
+     "human": "alder, on Mondays",
+     "by": "alder",
+     "ts": "<time>"
+    }
+   ]
+  },
+  {
+   "id": "cedar-3",
+   "project": "orchard",
+   "text": "fence the north side",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-3",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   }
+  },
+  {
+   "id": "cedar-4",
+   "project": "orchard",
+   "text": "fence the north side",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-4",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   }
+  }
+ ],
+ "activeClaims": [
+  {
+   "id": "<uuid>",
+   "project": "orchard",
+   "area": "north row",
+   "agent": "alder",
+   "since": "<time>",
+   "ttlMin": 240
+  }
+ ],
+ "journalTail": [
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "done",
+   "task": "cedar-1",
+   "why": "cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered",
+   "text": "#cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered",
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "verdict",
+   "task": "cedar-2",
+   "verdict": "accept",
+   "ref": "abc1234",
+   "text": "ACCEPT #cedar-2 ref=abc1234 — saplings watered",
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "note",
+   "text": "#cedar-2 DONE",
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "decision",
+   "law": {
+    "verdict": "accepted",
+    "rule": "no cutting in frost",
+    "dictated": true
+   },
+   "text": "law accepted (dictated): no cutting in frost",
+   "card": {
+    "sections": [
+     "Laws"
+    ],
+    "op": "law",
+    "bytes": 743,
+    "delta": 58
+   },
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "decision",
+   "goal": "cedar-2",
+   "text": "goal of orchard: #cedar-2",
+   "card": {
+    "sections": [
+     "Goal"
+    ],
+    "op": "goal",
+    "bytes": 794,
+    "delta": 51
+   },
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "decision",
+   "text": "hold 1 of the goal #cedar-2 added [reading, human]: the trees are pruned",
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "decision",
+   "text": "lime before rain — it sinks in",
+   "card": {
+    "sections": [
+     "Decisions"
+    ],
+    "op": "report",
+    "bytes": 876,
+    "delta": 53
+   },
+   "v": "<version>"
+  },
+  {
+   "ts": "<time>",
+   "project": "orchard",
+   "agent": "alder",
+   "kind": "note",
+   "text": "a kept word",
+   "private": true
+  }
+ ],
+ "handoffs": [
+  {
+   "agent": "alder",
+   "at": "<time>",
+   "ageHours": 0,
+   "text": "stopped at the lime",
+   "own": true
+  }
+ ],
+ "presenceHere": [],
+ "claimsTouched": {
+  "touched": [],
+  "recentFiles": 1,
+  "capped": false,
+  "minutes": 30
+ },
+ "git": null,
+ "localInventory": null
+}
+
+$ hub brief  [0]
+── HUB BRIEF · <time> ──────────────────
+TASKS (3 open):
+   #cedar-2 [orchard] water the saplings
+   #cedar-3 [orchard] fence the north side
+   #cedar-4 [orchard] fence the north side
+JOURNAL (48h):
+ <time> [orchard/alder] note: a kept word
+ <time> [orchard/alder] decision: lime before rain — it sinks in
+ <time> [pump/alder] resource: resource set: pump
+ <time> [orchard/alder] decision: hold 1 of the goal #cedar-2 added [reading, human]: the tree
+ <time> [orchard/alder] decision: goal of orchard: #cedar-2
+ <time> [orchard/alder] decision: law accepted (dictated): no cutting in frost
+ <time> [orchard/alder] note: #cedar-2 DONE
+ <time> [orchard/alder] verdict: ACCEPT #cedar-2 ref=abc1234 — saplings watered
+ <time> [orchard/alder] done: #cedar-1 prune the old trees — why: cut and checked by eye; 
+ <time> [orchard/alder] handoff: stopped at the lime
+ <time> [orchard/alder] task: + task #cedar-4: fence the north side
+ <time> [orchard/alder] note: a quiet day
+ <time> [orchard/alder] handoff: stopped at the lime
+ <time> [orchard/alder] task: + task #cedar-3: fence the north side
+ <time> [orchard/alder] decision: graft in spring — the frost is over
+ <time> [orchard/alder] task: + task #cedar-2: water the saplings
+ <time> [orchard/alder] task: + task #cedar-1: prune the old trees
+LOCKS:
+ [orchard] north row — alder, 3h 59m left
+RULES BROKEN (2 finding(s) in 2 kind(s); lint 0, audit 2):
+  [high] goal-names-no-work: orchard: its goal #cedar-2 is open and waits on no open task, so nothing is handed out toward it
+     rule: A goal says what the project works toward: an open goal waits on open work, and a reached one is replaced.  ← engine default; declare yours in rules.json → laws
+  [low] task-duplicate: #cedar-3 #cedar-4 [orchard] are open with the same text
+     rule: One piece of work is one task; the same text open twice is done twice or by nobody.  ← engine default; declare yours in rules.json → laws
+
+$ hub sync -m "trees pruned"  [0]
+Synced: orchard → <hub>/projects/orchard.md
+
+$ hub graph  [0]
+orchard
+  └─ depends_on → mill
+
+$ hub rules  [1]
+no AGENTS.md in this hub — run hub init, or write the team rules there. hubd mechanics live in the generated HUBD.md; AGENTS.md is for the rules YOU set.
+
+$ hub operator  [0]
+# operator
+
+- slug: operator
+
+## Digest
+
+<no digest yet — run hub card operator -m "...">
+
+## Next step
+
+<the one next action — who, by when>
+
+## Gates
+
+<kill / scale criteria — name the honest metric to judge by, not vanity>
+
+## Metrics
+
+<current honest readings>
+
+## Market
+
+<who it is for; is paying demand proven?>
+
+## Facts & hypotheses
+
+<what is known (fact) vs what is being tested (hypothesis)>
+
+## Decisions
+
+<append-only log: decision · why · date>
+
+## Communication
+
+<what has gone out externally vs what is still queued>
+
+## Rhythm
+
+- <time>: mornings
+
+$ hub now  [0]
+#cedar-2 [orchard]
+water the saplings
+
+why: on the way to the goal #cedar-2
+(3 ready, 0 blocked; next after it: #cedar-3)
+
+$ hub agenda  [0]
+── AGENDA · <time> ──  ready 3 · held 0 · blocked 0
+
+AGENT WORK, READY NOW (3):
+  #cedar-2 [orchard] water the saplings
+  #cedar-3 [orchard] fence the north side
+  #cedar-4 [orchard] fence the north side
+
+$ hub holds orchard  [0]
+goal of orchard: #cedar-2 — 1 hold(s): 0 ok, 0 red, 0 not run, 0 by a human, 0 unchecked, 1 reading(s)
+   1. [READING] the trees are pruned
+      a reading by alder: not confirmed by the one who decides
+      human: alder, on Mondays
+A reading is the writer's own statement: it waits for the words of the one who decides (said). UNCHECKED is a risk nobody looks at: give it a check, or have it accepted. hub holds run <project> runs the machine checks whose folder is on this node.
+
+$ hub presence --json  [0]
+{"agents":[],"coverage":[{"node":"cedar","self":true,"snapshot":"live","agents":0}],"generated":"<time>"}
+
+$ hub task list --status all --json  [0]
+{"count":4,"total":4,"offset":0,"tasks":[{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"done","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-1","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-3","last":{"ts":"<time>","node":"cedar","file":"cedar"}}},{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-4","last":{"ts":"<time>","node":"cedar","file":"cedar"}}}]}
+
+$ hub task get cedar-2 --json  [0]
+{"task":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},"blockedBy":[],"blocks":[]}
+
+$ hub card show orchard  [0]
+---
+depends_on: [[mill]]
+---
+# orchard
+
+- slug: orchard
+- path: <work>/orchard
+- synced: <time> by alder
+
+## Digest
+
+trees pruned
+
+## Next step
+
+- fetch the spreader — set <time> by alder
+- prev (<time>, by alder): spread the lime
+
+## Gates
+
+<kill / scale criteria — name the honest metric to judge by, not vanity>
+
+## Metrics
+
+<current honest readings>
+
+## Market
+
+<who it is for; is paying demand proven?>
+
+## Facts & hypotheses
+
+- fact: ten trees stand
+- hypothesis: the soil is sour
+- fact: cut and checked by eye
+
+## Decisions
+
+- <time>: graft in spring — the frost is over
+- <time>: lime before rain — it sinks in
+
+## Communication
+
+- <time>: the neighbour was told
+
+## Handoff alder
+
+- <time>: stopped at the lime
+
+## Laws
+
+- <time> (alder): no cutting in frost
+
+## Goal
+
+#cedar-2 (set <time> by alder)
+
+## Facts (auto)
+
+- open tasks: 3
+- no git
+
+$ hub claim check "north row" -p orchard  [0]
+free — north row; 1 prose claim(s) on orchard could not be matched: alder
+
+$ hub reflect -p orchard --json  [0]
+{"project":"orchard","since":"<time>","level":null,"reflections":0,"idle":0,"roles":{},"obstacles":{"permissions":{"count":0,"facts":[]},"path":{"count":0,"facts":[]},"unclear-dispatch":{"count":0,"facts":[]},"environment":{"count":0,"facts":[]},"model":{"count":0,"facts":[]},"none":{"count":0,"facts":[]},"unclassified":{"count":0,"facts":[]}},"rules":[],"exampleRule":{"count":0,"roles":[]},"decisions":[]}
+
+$ hub log orchard  [0]
+<time> [orchard/alder] decision: graft in spring — the frost is over [card Decisions, Facts & hypotheses, Communication, Next step, Handoff alder: 601 B, +62]
+<time> [orchard/alder] task: + task #cedar-3: fence the north side
+<time> [orchard/alder] handoff: stopped at the lime
+<time> [orchard/alder] note: a quiet day
+<time> [orchard/alder] task: + task #cedar-4: fence the north side
+<time> [orchard/alder] handoff: stopped at the lime [card Next step, Handoff alder: 647 B, +46]
+<time> [orchard/alder] done: #cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered
+<time> [orchard/alder] verdict: ACCEPT #cedar-2 ref=abc1234 — saplings watered
+<time> [orchard/alder] note: #cedar-2 DONE
+<time> [orchard/alder] decision: law accepted (dictated): no cutting in frost [card Laws: 743 B, +58]
+<time> [orchard/alder] decision: goal of orchard: #cedar-2 [card Goal: 794 B, +51]
+<time> [orchard/alder] decision: hold 1 of the goal #cedar-2 added [reading, human]: the trees are pruned
+<time> [orchard/alder] decision: lime before rain — it sinks in [card Decisions: 876 B, +53]
+<time> [orchard/alder] sync: synced with digest [card Digest, Facts (auto): 963 B, +77]
+<time> [orchard/alder] note: a kept word
+<time> [orchard/alder] note: card set: A small orchard. [card Digest: 539 B, new]
+<time> [orchard/alder] card: card reported: FACT · NEXT — ten trees stand [card Next step: 654 B, +7]
+<time> [orchard/alder] card: card reported: FACT — cut and checked by eye [card Facts & hypotheses: 685 B, +31]
+<time> [orchard/alder] note: card link: depends_on → mill [card frontmatter: 823 B, +29]
+<time> [orchard/alder] card: card reported: NEXT — fetch the spreader [card Next step: 886 B, +10]
+
+== .gitignore
+.cache/
+journal.life.jsonl
+
+== cards.cedar.jsonl
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"card set: A small orchard.","card":{"sections":["Digest"],"op":"set","bytes":539,"delta":539,"created":true},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"card","card":{"sections":["Next step"],"op":"report","bytes":654,"delta":7},"text":"card reported: FACT · NEXT — ten trees stand","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"card","card":{"sections":["Facts & hypotheses"],"op":"report","bytes":685,"delta":31},"text":"card reported: FACT — cut and checked by eye","v":"<version>"}
+{"ts":"<time>","project":"mill","agent":"alder","kind":"note","text":"card set: The mill.","card":{"sections":["Digest"],"op":"set","bytes":526,"delta":526,"created":true},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"card link: depends_on → mill","card":{"sections":["frontmatter"],"op":"link","bytes":823,"delta":29},"v":"<version>"}
+{"ts":"<time>","project":"operator","agent":"alder","kind":"note","text":"Rhythm: mornings","card":{"sections":["Rhythm"],"op":"section","bytes":582,"delta":582,"created":true},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"card","card":{"sections":["Next step"],"op":"report","bytes":886,"delta":10},"text":"card reported: NEXT — fetch the spreader","v":"<version>"}
+
+== claims.json
+{
+ "claims": [
+  {
+   "id": "<uuid>",
+   "project": "orchard",
+   "area": "north row",
+   "agent": "alder",
+   "since": "<time>",
+   "ttlMin": 240
+  }
+ ]
+}
+
+== journal.cedar.jsonl
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"task","text":"+ task #cedar-1: prune the old trees","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"task","text":"+ task #cedar-2: water the saplings","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","text":"graft in spring — the frost is over","card":{"sections":["Decisions","Facts & hypotheses","Communication","Next step","Handoff alder"],"op":"report","bytes":601,"delta":62},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"task","text":"+ task #cedar-3: fence the north side","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"handoff","text":"stopped at the lime","to":"fleet","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a quiet day","to":"fleet","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"task","text":"+ task #cedar-4: fence the north side","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"handoff","text":"stopped at the lime","to":"fleet","card":{"sections":["Next step","Handoff alder"],"op":"report","bytes":647,"delta":46},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a quiet day","to":"fleet","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"done","task":"cedar-1","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered","text":"#cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"verdict","task":"cedar-2","verdict":"accept","ref":"abc1234","text":"ACCEPT #cedar-2 ref=abc1234 — saplings watered","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"#cedar-2 DONE","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","law":{"verdict":"accepted","rule":"no cutting in frost","dictated":true},"text":"law accepted (dictated): no cutting in frost","card":{"sections":["Laws"],"op":"law","bytes":743,"delta":58},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","goal":"cedar-2","text":"goal of orchard: #cedar-2","card":{"sections":["Goal"],"op":"goal","bytes":794,"delta":51},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","text":"hold 1 of the goal #cedar-2 added [reading, human]: the trees are pruned","v":"<version>"}
+{"ts":"<time>","project":"pump","agent":"alder","kind":"resource","text":"resource set: pump","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","text":"lime before rain — it sinks in","card":{"sections":["Decisions"],"op":"report","bytes":876,"delta":53},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"sync","text":"synced with digest","card":{"sections":["Digest","Facts (auto)"],"op":"sync","bytes":963,"delta":77},"v":"<version>"}
+
+== journal.life.jsonl
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a kept word","private":true}
+
+== projects/history/orchard/<date>.md
+
+---
+### until <time> (sync by alder)
+A small orchard.
+
+== projects/mill.md
+# mill
+
+- slug: mill
+- set: <time> by alder
+
+## Digest
+
+The mill.
+
+## Next step
+
+<the one next action — who, by when>
+
+## Gates
+
+<kill / scale criteria — name the honest metric to judge by, not vanity>
+
+## Metrics
+
+<current honest readings>
+
+## Market
+
+<who it is for; is paying demand proven?>
+
+## Facts & hypotheses
+
+<what is known (fact) vs what is being tested (hypothesis)>
+
+## Decisions
+
+<append-only log: decision · why · date>
+
+## Communication
+
+<what has gone out externally vs what is still queued>
+
+== projects/operator.md
+# operator
+
+- slug: operator
+
+## Digest
+
+<no digest yet — run hub card operator -m "...">
+
+## Next step
+
+<the one next action — who, by when>
+
+## Gates
+
+<kill / scale criteria — name the honest metric to judge by, not vanity>
+
+## Metrics
+
+<current honest readings>
+
+## Market
+
+<who it is for; is paying demand proven?>
+
+## Facts & hypotheses
+
+<what is known (fact) vs what is being tested (hypothesis)>
+
+## Decisions
+
+<append-only log: decision · why · date>
+
+## Communication
+
+<what has gone out externally vs what is still queued>
+
+## Rhythm
+
+- <time>: mornings
+
+== projects/orchard.md
+---
+depends_on: [[mill]]
+---
+# orchard
+
+- slug: orchard
+- path: <work>/orchard
+- synced: <time> by alder
+
+## Digest
+
+trees pruned
+
+## Next step
+
+- fetch the spreader — set <time> by alder
+- prev (<time>, by alder): spread the lime
+
+## Gates
+
+<kill / scale criteria — name the honest metric to judge by, not vanity>
+
+## Metrics
+
+<current honest readings>
+
+## Market
+
+<who it is for; is paying demand proven?>
+
+## Facts & hypotheses
+
+- fact: ten trees stand
+- hypothesis: the soil is sour
+- fact: cut and checked by eye
+
+## Decisions
+
+- <time>: graft in spring — the frost is over
+- <time>: lime before rain — it sinks in
+
+## Communication
+
+- <time>: the neighbour was told
+
+## Handoff alder
+
+- <time>: stopped at the lime
+
+## Laws
+
+- <time> (alder): no cutting in frost
+
+## Goal
+
+#cedar-2 (set <time> by alder)
+
+## Facts (auto)
+
+- open tasks: 3
+- no git
+
+== resources/pump.md
+---
+kind: resource
+type: host
+---
+# pump
+
+- slug: pump
+- set: <time> by alder
+
+## Digest
+
+by the well
+
+== tasks.cedar.events.jsonl
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-1","t":{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-2","t":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-3","t":{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-4","t":{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
+{"ts":"<time>","node":"cedar","ev":"set","id":"cedar-1","keyed":"origin","patch":{"status":"done","done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},"by":"alder"}
+{"ts":"<time>","node":"cedar","ev":"set","id":"cedar-2","keyed":"origin","patch":{"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]}}
+
+== tasks.json
+{
+ "seq": 0,
+ "tasks": [
+  {
+   "id": "cedar-1",
+   "project": "orchard",
+   "text": "prune the old trees",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "done",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-1",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   },
+   "done": "<time>",
+   "why": "cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"
+  },
+  {
+   "id": "cedar-2",
+   "project": "orchard",
+   "text": "water the saplings",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-2",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   },
+   "holds": [
+    {
+     "n": 1,
+     "text": "the trees are pruned",
+     "kind": "human",
+     "human": "alder, on Mondays",
+     "by": "alder",
+     "ts": "<time>"
+    }
+   ]
+  },
+  {
+   "id": "cedar-3",
+   "project": "orchard",
+   "text": "fence the north side",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-3",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   }
+  },
+  {
+   "id": "cedar-4",
+   "project": "orchard",
+   "text": "fence the north side",
+   "importance": "normal",
+   "deadline": null,
+   "cat": null,
+   "tags": [],
+   "assignee": null,
+   "status": "open",
+   "created": "<time>",
+   "by": "alder",
+   "depends_on": [],
+   "resources": [],
+   "_origin": {
+    "node": "cedar",
+    "id": "cedar-4",
+    "last": {
+     "ts": "<time>",
+     "node": "cedar",
+     "file": "cedar"
+    }
+   }
+  }
+ ],
+ "attempts": {},
+ "retros": {},
+ "foldVersion": "<version>"
+}
