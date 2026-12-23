@@ -1,0 +1,236 @@
+== init --help
+  init [path] [--here]             scaffold a team folder (AGENTS.md, INBOX.md, queues/) in the folder you name, in this one with --here, else in your hub base
+== setup --help
+  setup --harness claude|gemini|opencode|omp|dsh --agent <name> [--scope user|project] [--hub <dir>] [--print | --prompt | --verify | --check | --uninstall]
+                                   put hubd into a harness's MCP config, after trying the server; --check reads the config back and tries what it holds
+== version --help
+  version | --version | -v         installed hubd version, and which copy is answering
+== doctor --help
+  doctor                           check hub base, team root, locks, queues and writer versions
+== upgrade --help
+  upgrade                          refresh HUBD.md (the agent protocol) to the installed version
+== self-update --help
+  self-update [<version>|latest] [--prefix <dir>]... [--dry]
+                                   install a release from its GitHub release, sha256-checked
+  self-update --trunk [<branch>|<commit>] [--prefix <dir>]...
+                                   install a commit of the main line, its version marked with the commit
+== status --help
+  status                           project table
+== brief --help
+  brief [-h <hours>]               morning brief; work nobody holds: high tasks with no assignee, waits that end on nobody
+== inbox --help
+  inbox [--hours <N>]              what needs a decision now (blocked/overdue/unassigned/stale locks)
+== now --help
+  now [project] [--assignee <who>] the one next thing to do
+  now [project] --for <role> [--only-tags a,b] [--skip-tags a,b] [--json]
+                                   the first ready task this role may take: its own, else an unassigned one no one has started
+== agenda --help
+  agenda [project]                 the day, split by who can act, and the work nobody holds
+== plan --help
+  plan [project]                   dependency-graph trajectory: ready now · critical path · unlock order · cycles
+== whereami --help
+  whereami [cwd] [--json]          where am I: project, digest age, tasks, claims, who is here, journal tail, git inventory — first command after a compaction
+== log --help
+  log [project|-p <project>] [-n 20] [--since 3h|<time>] [--agent <name>] [--to <role>] [--kind <k>] [--verdict accept|reject] [--ref <sha>] [--json]
+                                   journal tail; --since: all of the window; --kind/--verdict/--ref: entries with that field (a commit by prefix); --json: every field, to included
+== watch --help
+  watch --as <name> [-p <proj>] [--since 1h] [--follow [--interval 5]] [--private] [--json | --exec <cmd>]
+                                   new journal entries, each shown once to the cursor <name>
+    one pass and exit, or --follow; a new cursor starts now unless --since; --json: one entry per line; --exec: each entry to <cmd> on stdin, marked when it exits 0
+== reactions --help
+  reactions [run] [--json]         the declared event -> action rules of <hub>/reactions.json: refused or valid, who holds each, how each last went
+    run: one pass now, as the MCP server does every 30 s
+== recall --help
+  recall "<what do we know about X>" [--project <slug>] [--limit 20] [--stale-days N] [--json]
+                                   ranked, dated hits across cards, tasks, the journal and the project memory notes (memory/<project>/*.md; a note has no date)
+== report --help
+  report [-p <proj>] --agent <you> [-k done|broken|blocked|note] [--to <role>] [--reflect <json|file>]
+                                   structured report → card sections (no input prints the template)
+    DECIDE:/FACT:/HYPO:/COMM:/NEXT:/DONE:/TASK:/NOTE:/HANDOFF:/VERDICT: lines, via stdin (heredoc) or -m; --reflect: the turn's reflection as checked fields
+== reflect --help
+  reflect --project <proj> [--since 7d] [--level turn|head|fleet] [--json]
+                                   the reflection digest: results and obstacles per role, the latest facts, repeated rules
+  reflect --promote --project <proj> [--since 7d]
+                                   candidates for the project's laws: a rule said by 2 roles
+  reflect --retire <id|text> --reason "<why>" --project <proj> --by <head>
+                                   take a law out of the card, into the project's history
+  reflect --accept|--reject <id> --project <proj> --by <head>
+                                   the head's verdict on a candidate; an accepted one is a law, in hub_context
+  reflect --law "<the rule>" --project <proj> --by <head>
+                                   the head dictates a law: no reflection has to have grown it first
+  reflect --laws --project <proj>  the project's laws, one per line
+== decide --help
+  decide "<what>" --why "<why>" -p <proj>
+                                   append a decision to ## Decisions
+== next --help
+  next "<the one next action>" -p <proj>
+                                   set ## Next step
+== task --help
+  task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>
+                                   a new task; --accept: the check that closes it (hub sweep)
+  task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>
+                                   change one task (reassign it)
+    new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting
+  task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>
+                                   a head rules for its project on a task that touches it
+    a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense <head> events says who is waited for
+  task done <id> --why "<ground>" [--force] --by <you>
+                                   close a task on a ground: what was checked, what it showed
+  task list [-p proj] [--status open|done|all] [--json]
+                                   tasks
+  task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>
+                                   make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
+  task get <id> [--json]           one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
+  task retag [--apply --by <you>]  move categories off the fixed list into tags (dry run without --apply)
+== sweep --help
+  sweep [--force] [--dry] [--json] run the open tasks' accept commands here; exit 0 closes the task
+== holds --help
+  holds <project> | holds add|set|drop|run <project> …
+                                   what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here
+== prep --help
+  prep [project] [--stats] [--all] [--limit N] [--json]
+                                   what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought
+== attempt --help
+  attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]
+                                   record what you tried on a task and what came of it
+== card --help
+  card <slug> -m "<digest>"        set a project card without a folder
+  card <slug> --replace "<old>" --with "<new>" [--append-line "<line>"]
+                                   fix lines of a card, leave the rest byte-for-byte
+  card show <slug> [--section <heading|key>] [--json]
+                                   read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it)
+  card link <project> <rel>:<slug>[,<slug>] ... --by <you>
+                                   a typed edge on a project card (depends_on:<project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused
+  card resolve [slug...]           union the list hunks of a conflicted card, name the rest
+  card merge-driver [--remove]     on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time
+== cards --help
+  cards compact [--apply --by <you>]
+                                   move the overflow of over-long card sections into projects/history/ (dry run without --apply)
+  cards merge <duplicate> <canonical> [--apply --by <you>]
+                                   merge two cards for the same project (dry run without --apply)
+  cards merge-sections [--apply --by <you>]
+                                   fold a section a card holds twice (same heading, or two locales) into the live one
+== section --help
+  section add <project> <section> "<text>" --by <you> [--src <where>] [--set]
+                                   write one section of a card
+== sections --help
+  sections                         card section keys → headings (localise via HUB/sections.json)
+== absorb --help
+  absorb <dir> --as <label> [--apply --by <you>]
+                                   fold a hub base written in isolation into this one, as a new node (dry run without --apply)
+== key --help
+  key init|show <role> [--force]   a role's signing key on this machine; show prints what its role card needs
+== freeze --help
+  freeze "<why>" --by <you>        stop mesh-sync on THIS node before operating on the hub dir
+== unfreeze --help
+  unfreeze                         let it sync again
+== resource --help
+  resource set <slug> [-m "<note>"] [--type host|vm|service|endpoint|provider|role|component] [--addr <a>] [--status live] [--link <rel>:<slug>] [--attr <k>=<v>]
+                                   a resource card
+    component: a crate, a protocol, a CLI shared across projects; --link part_of:<project> ties it to the project that owns it, and a task touching it is reviewed by that project
+  resource list [--type <t>]       infra/topology cards (hosts, vms, services, roles, components, ...)
+  resource get <slug>              one resource + its in/out relationships
+== role --help
+  role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>
+                                   switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
+  role on <role> --by <you>        switch it back on (its tasks stay with the heir)
+== graph --help
+  graph [-p <proj>] [--type <t>]   typed relationship graph (runs_on/depends_on/deploys_to/...)
+== harvest --help
+  harvest                          print the Harvest Protocol prompt (also served as an MCP prompt)
+== prompts --help
+  prompts render <template> [--vars <json|file>] [--out <file> | --check <file>]
+                                   a role's rules from prompts/meta; --check: exit 1 if the file differs
+== claim --help
+  claim <proj> <area> [-t min] [--note "<why>"] --agent <you>
+                                   soft lock
+  claim --task <id> [-t min] [--exclusive] --agent <you>
+                                   start a task: a claim on it while you work; --exclusive refuses (exit 1) if another agent holds it
+  claim check <path> [-p <proj>] [--agent <you>]
+                                   who holds a claim over this path
+== release --help
+  release <id> | release --task <id> --agent <you>
+                                   release a lock
+== heartbeat --help
+  heartbeat <agent> [--role r] [--status s] [--task id] [--cwd path] [--ttl min]
+                                   record liveness
+== presence --help
+  presence [--role r] [--alive] [--json]
+                                   fleet roster (who has heartbeated, alive/stale)
+== usage --help
+  usage [--days 7] [-p <proj>] [--json]
+                                   what the work cost, measured and supplied
+  usage add --agent <you> [--seconds N] [--tokens-in N] [--tokens-out N] [--cost <usd>] [--model m] [-p proj] [--task id]
+                                   record what a piece of work cost
+== sessions --help
+  sessions ingest --opencode <db> | --omp <dir> | --claude <dir> | --commandcode <dir> | --rows <file|-> [--role <name>] [--node <n>] [--db <label>] [--dry] [--json]
+                                   a client's sessions into the ledger: tokens, model and orders per session
+    opened read-only; a session already taken in and unchanged is skipped; --rows: the rows as JSONL {"table","row"}, for a Node without node:sqlite
+== price --help
+  price pull [--from <file>] [--dry] | map <model> <OpenRouter id | -> --by <you> | list [--json]
+                                   list prices, to put a notional price on the ledger
+== noise --help
+  noise [--since 24h|7d|<time>] [--json]
+                                   the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions
+== stats --help
+  stats [--group task|model|role|day|attempt] [--since 7d|<date>] [-p <proj>] [--role <name>] [--task <id>] [--check] [-n 20] [--json]
+                                   what the sessions cost per task, model, role or day, and what came of it
+    tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe's
+== rules --help
+  rules [--append "<rule>" --by <you>]
+                                   the team's rules (AGENTS.md), or add one
+== operator --help
+  operator                         the operator's card
+== lint --help
+  lint                             the hub against its rules; exit 1 on findings
+== audit --help
+  audit [--days 7] [--apply --by <you>]
+                                   declarations vs behaviour; --apply files each finding as an incident
+== sync --help
+  sync [path] [-m "<digest>"]      sync a project (-m = non-interactive)
+== install-hook --help
+  install-hook [path]              git post-commit hook
+== gc --help
+  gc [--days 14] [--json]          what has piled up, by class — dry: touches nothing
+  gc --apply --by <you>            archive it (moved, never deleted) and clear this node's litter
+== secret --help
+  secret set|get|path|list|rm|backup|restore|verify <name>
+                                   values kept outside the replicated hub
+== goal --help
+  goal <project> [<task-id> | --clear] --by <head>
+                                   the task the project works toward; hub now hands out its parts first
+== queue --help
+  queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]
+                                   address work to a role; a queue nobody reads is refused
+    prints the block's id (--json: the whole result, `id` in it): ack, forward or quote the message by it. --replaces: your own earlier blocks to this role that this one cancels; acked once it is written, a block that is not yours or not there refuses the whole send (exit 6). A send --task notes your earlier orders to the role on that task that are still unacked (--json: `openSameTask`)
+  queue forward <block-id> <role> --from <who> [--note "<why>"]
+                                   pass a block on to the role it is for, whole
+  queue wait <role> [--timeout <N>] [--as <subscriber>] [--from-now] [--tasks]
+                                   block until real content, then exit 0
+  queue monitor <role> [--timeout <N>] [--once] [--as <sub>] [--from-now]
+                                   the same, again and again
+  queue work <role> [--json]       the role's ready tasks, as its queue
+  queue status [<role>] [--json]   per role and node: delivered, pending, read but not handled
+  queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]
+                                   the blocks, each pending or read; moves no cursor
+  queue resolve [file...]          a conflicted queue file: ours in place, theirs appended
+  queue gc [--days 30] [--apply]   archive queue files nobody ever read
+  queue ack <role> <id>...         a block is carried out; without an id, the role's open blocks
+  queue defer <role> <id>... --until <time>
+                                   a block that cannot be carried out yet: handed out again at that time, not open until then
+    the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before <time> holds a block from the start
+  queue repair [--apply] [--json]  dead waiter markers, readers of a dead process, cursors this node cannot write
+    judged by the pid, not by age; --apply removes the markers and moves the readers to .qstate/_archive/; exit 1 while a cursor cannot be written
+  queue dedupe <role> [--min 5] [--apply] [--json]
+                                   fold one message said --min times or more about one task into its newest copy
+    copies a reader's watermark stands on stay; only a shard this node may rewrite; the dropped copies go to queues/archive/
+== board --help
+  board [<project>] [--days 7] [--limit 8] [--all] [--json]
+                                   every track: roles, done, next, blocked, and what waits for you
+== sense --help
+  sense <head> [events|check <branch>|verdict <branch> accept|reject <text>|brief|status]
+                                   a head's sensor: exit 0 = wake with this text, 1 = nothing
+== serve --help
+  serve [-p 7777]                  read-only dashboard: summary, tracks, kanban, history
+== demo --help
+  demo [dir]                       write a demo hub into a new folder (default: the temp dir) to look at first; your hub is untouched
