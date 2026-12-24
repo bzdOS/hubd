@@ -52,7 +52,6 @@ const AUDIT_DEFAULTS = {
   'button-stale': 'A package waiting on the owner is either decided or withdrawn — an unanswered button is a decision made by default.',
   'card-behind-journal': 'A card that stopped following its own project misinforms every session that reads it next.',
   'task-without-project': 'Work with no project cannot be prioritised against anything.',
-  'task-status-unknown': 'A task is open or done; any other status is a task neither list shows.',
   'task-project-without-card': 'A task belongs to a project that has a card; a project that is only a word on tasks has no head, no goal and no reader.',
   'task-duplicate': 'One piece of work is one task; the same text open twice is done twice or by nobody.',
   'goal-names-no-work': 'A goal says what the project works toward: an open goal waits on open work, and a reached one is replaced.',
@@ -175,17 +174,11 @@ export function runAudit(a = {}) {
   }
 
   /* (5a) The ledger against itself. An audit by hand (17.12) found what no pass here looked at:
-   * five tasks in statuses the hub does not have (closed, in_progress), so neither the open list
-   * nor the closed one showed them; tasks filed under "projects" that were a role's or a node's
+   * tasks filed under "projects" that were a role's or a node's
    * name; the same order open twice; a goal whose 47 dependencies were all closed while the three
    * open defects of the track depended ON the goal; thirteen roles switched off in the fleet and
    * still live on their cards, holding tasks. Each is computable from the ledger alone. */
   // START_LEDGER_INTEGRITY
-  for (const t of tasks.filter(t => t.status !== 'open' && t.status !== 'done')) {
-    findings.push({ id: 'task-status-unknown', key: `task-status-unknown:${t.id}`, severity: 'med', project: t.project, task: t.id,
-      what: `#${t.id} [${t.project || 'no project'}] has status "${t.status}": neither open nor done, so no list shows it`,
-      fix: `hub task done ${t.id} --why "<ground>" --by <you>, or hub task update ${t.id} --status open --by <you>` });
-  }
   const cardSlugs = new Set(projectCards({ includeReserved: true }).map(c => c.slug));
   const strays = new Map();
   for (const t of open) {

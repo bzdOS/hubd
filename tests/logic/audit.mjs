@@ -240,21 +240,14 @@ core.setHubBase(TL); core.ensureHubDirs();
   card('shop');
   const add = (project, text, extra = {}) => core.runTaskAdd({ project, text, by: 'dev-t', ...extra }).task;
   const quiet = core.runAudit({}).findings.map(f => f.id);
-  ok(!['task-status-unknown', 'task-project-without-card', 'task-duplicate', 'goal-names-no-work', 'goal-edge-reversed', 'role-silent-with-work'].some(i => quiet.includes(i)),
+  ok(!['task-project-without-card', 'task-duplicate', 'goal-names-no-work', 'goal-edge-reversed', 'role-silent-with-work'].some(i => quiet.includes(i)),
     'audit ledger: an empty ledger raises none of the ledger findings');
   const a1 = add('shop', 'ship the checkout page to the first buyers');
   let refused = '';
   try { core.runTaskUpdate({ id: a1.id, status: 'closed', by: 'dev-t' }); } catch (e) { refused = e.message; }
   ok(/open or done/.test(refused) && core.runTaskGet({ id: a1.id }).task.status === 'open',
     'task update: a status the hub does not have is refused, and the task stays open');
-  // one written by an older install, as the five real ones were
-  fs.appendFileSync(path.join(LG, `tasks.${core.JOURNAL_NODE}.events.jsonl`),
-    JSON.stringify({ ts: core.now(), node: core.JOURNAL_NODE, ev: 'set', id: a1._origin ? a1._origin.id : a1.id, patch: { status: 'closed' } }) + '\n');
-  const f1 = core.runAudit({}).findings;
-  ok(f1.some(f => f.id === 'task-status-unknown' && String(f.task) === String(a1.id)),
-    'audit ledger: a task in a status that is neither open nor done is a finding');
   core.runTaskUpdate({ id: a1.id, status: 'done', why: 'shipped, the buyers paid', by: 'dev-t' });
-  ok(!core.runAudit({}).findings.some(f => f.id === 'task-status-unknown'), 'audit ledger: closing it properly clears the finding');
 
   const s1 = add('some-role-name', 'a stub the spawner filed under the name of a role');
   const s2 = add('some-role-name', 'another stub under the same name of a role');

@@ -195,6 +195,23 @@ function sawEvent(t, e) {
   else if (ts === last.ts && e._node === last.node && e._file !== last.file) last.file = null;
 }
 
+/* CONTRACT: a folded task is open or done, whatever word its writer used. A device's board has more
+ * columns (in_progress, blocked, closed) and writes them as the status; every list here asks for
+ * open or done, so such a task was in none of them. The writer's word is kept in `state`, and a
+ * task closed without a time of closing was closed when the event was written. */
+function settleStatus(t, e) {
+  delete t.state;
+  if (t.status !== 'open' && t.status !== 'done') {
+    t.state = t.status;
+    t.status = t.status === 'closed' ? 'done' : 'open';
+  }
+  if (t.status === 'done') t.done ||= e.ts;
+  // A reopen ends the closure: the close time it leaves behind made `hub task get` print
+  // "closed" on an open task and gave it that date in recall. Dropped in the fold, so the
+  // tasks reopened before this fix read right too, with no event rewritten.
+  else delete t.done;
+}
+
 // CONTRACT: whether the event names the (node,id) its task was added under, not a final id
 // (the two conventions of these logs: see the `set` branch of foldTasks).
 function originKeyed(e) { return e.keyed === 'origin' || (!!e.node && e.node !== e._file); }
@@ -232,6 +249,7 @@ export function foldTasks() {
       // collided on fid (the cross-node mis-close bug). Derived every fold; NOT an event →
       // lazy migration, zero history rewrite.
       const t = { ...(e.t || {}), id: fid, _origin: { node: e._node, id: e.id } };
+      if (t.status) settleStatus(t, e);
       sawEvent(t, e);
       tasks.set(fid, t);
       seen.add(fid);
@@ -266,11 +284,8 @@ export function foldTasks() {
         const t = tasks.get(fid);
         if (t) {
           Object.assign(t, e.patch || {});
+          if (e.patch && e.patch.status) settleStatus(t, e);
           sawEvent(t, e);
-          // A reopen ends the closure: the close time it leaves behind made `hub task get` print
-          // "closed" on an open task and gave it that date in recall. Dropped in the fold, so the
-          // tasks reopened before this fix read right too, with no event rewritten.
-          if (e.patch && e.patch.status && e.patch.status !== 'done') delete t.done;
         }
       } else tasks.delete(fid);
     } else if (e.ev === 'attempt') {

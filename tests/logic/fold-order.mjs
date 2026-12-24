@@ -35,6 +35,21 @@ ok(state() === 'pine-1=open' && core.foldTasks().attempts['pine-1'].length === 1
 hub({ pine: [add('pine-1', 'pine'), { ts: '2026-01-01 10:01', node: 'pine', ev: 'del', id: 'pine-1' }], zz: [close('pine-1', 'zz', '2026-01-01 10:02'), close('nobody-9', 'zz')] });
 ok(state() === '', `a change of a deleted task and of one nobody added makes no task (${state()})`);
 
+// ── a device's board has more columns than open and done: no list loses its task ──
+const says = (status, ts = T) => ({ ts, node: 'bc-dev00001', ev: 'set', id: 'pine-1', patch: { status } });
+const seen = () => { const t = core.foldTasks().tasks[0]; return [t.status, t.state || '-', t.done || '-'].join(' '); };
+for (const [word, want] of [['in_progress', 'open in_progress -'], ['blocked', 'open blocked -'],
+  ['closed', `done closed ${T}`], ['done', `done - ${T}`], ['open', 'open - -']]) {
+  hub({ pine: [add('pine-1', 'pine')], 'bc-dev00001': [says(word)] });
+  ok(seen() === want, `a task a device calls "${word}" is read as ${want} (${seen()})`);
+}
+hub({ pine: [add('pine-1', 'pine')], 'bc-dev00001': [says('closed'), says('in_progress', '2026-01-01 10:05')] });
+ok(seen() === 'open in_progress -', `reopened on the device: open, with no time of closing (${seen()})`);
+hub({ pine: [add('pine-1', 'pine'), close('pine-1', 'pine', '2026-01-01 10:05')], 'bc-dev00001': [says('blocked')] });
+ok(seen() === 'done - 2026-01-01 10:05', `closed here after the device called it blocked: done, the device's word is gone (${seen()})`);
+hub({ pine: [add('pine-1', 'pine')], 'bc-dev00001': [says('blocked', core.now())] });
+ok(!(core.runPresence({}).coverage || []).some(c => c.node === 'bc-dev00001'), 'a device is not a node whose registry is missing');
+
 // ── the write side: this node changes what it has read, and the change wins on every node ──
 const later = (last, clock) => core.stampAfter({ _origin: { node: 'pine', id: 'pine-1', last } }, clock);
 ok(later({ ts: T, node: 'pine', file: 'pine' }, '2026-01-01 10:05') === '2026-01-01 10:05', 'a later clock is written as it is');

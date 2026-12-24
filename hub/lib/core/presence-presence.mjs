@@ -381,6 +381,9 @@ export function runPresence(a = {}) {
   // and it was nearly all of what a hub_context cost.
   const members = new Set(Object.entries(lastWriteByNode())
     .filter(([node]) => node && node !== 'legacy' && node !== 'life')
+    // A device (bc- and eight characters, the form its join gives it) runs no roles and publishes
+    // no registry: its silence hides nothing.
+    .filter(([node]) => !/^bc-[a-z0-9]{8}$/.test(node))
     .filter(([, ts]) => { const ms = parseTs(ts).getTime(); return Number.isFinite(ms) && ms >= cutoff; })
     .map(([node]) => node));
   members.add(JOURNAL_NODE);

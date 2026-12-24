@@ -37,7 +37,7 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
   `hub audit --json`; `hub sessions ingest --commandcode`; `hub stats --group attempt` and `--role`;
   `hub holds run --all` for a timer.
 - **A task can move to another project:** `hub task update <id> -p <project>`.
-- **The audit checks the ledger against itself:** unknown statuses, tasks under a project with no card,
+- **The audit checks the ledger against itself:** tasks under a project with no card,
   duplicate tasks, a goal turned the wrong way, roles switched off that still hold work.
 
 ### Fixed
@@ -50,6 +50,9 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
   that swallowed the next one.
 - **A task change is no longer lost between machines** when it sorted before the task's creation, or
   came from a node with a slow clock.
+- **A task set to "in progress", "blocked" or "closed" on a device stays in the lists.** It was in neither
+  the open list nor the done one. The first two are read as open, the last as done; the device's word is
+  kept in the task's `state`.
 - **Sync recovers by itself** from lock files and an unreadable `ORIG_HEAD` left by a killed git; they are
   moved to `.git/hubd-quarantine/`.
 - **Queues:** a message acked before delivery stays closed; two messages can no longer get one id on a
