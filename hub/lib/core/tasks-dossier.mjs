@@ -24,7 +24,6 @@ export function loopLimits() {
   };
 }
 export function taskRetros(db, id) { return (db.retros || {})[id] || (db.retros || {})[String(id)] || []; }
-function dossierLine(label, text, max) { const v = cutTo(text, max); return { line: `${label}: ${v}`, bytes: v.length }; }
 export function taskDossier(t, db) {
   if (!db) db = loadTasks();
   const lim = loopLimits();

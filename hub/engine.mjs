@@ -25,7 +25,7 @@ import { runHeartbeat, runPresence, refreshPresenceSnapshot } from './lib/core/p
 import { capOutput } from './lib/base/output.mjs';
 import { requireHubDir } from './lib/base/fs.mjs';
 import { runLint } from './lib/core/audit-lint.mjs';
-import { runNext, runAgenda, ownerWaiting } from './lib/core/views-next.mjs';
+import { runNext, runAgenda } from './lib/core/views-next.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
 import { runStats } from './lib/stats.mjs';
 import { runRecall } from './lib/recall.mjs';

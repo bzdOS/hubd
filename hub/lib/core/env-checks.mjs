@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { HUB, HUB_VIA, PRESENCE, PROJ, READ_ONLY, RESOURCES, VERSION, escRe } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
-import { appendWhole, atomicWrite, readJson, readObject, readText } from '../base/fs.mjs';
+import { appendWhole, atomicWrite, readObject, readText } from '../base/fs.mjs';
 import { hubGit } from '../base/git.mjs';
 
 // Materialise the agent-facing protocol (prompts/protocol.md, shipped with the code) into

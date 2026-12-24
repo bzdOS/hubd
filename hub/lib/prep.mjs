@@ -23,7 +23,6 @@
 import { createHash } from 'node:crypto';
 import { oneLine } from './base/env.mjs';
 
-export const PREP_STATES = ['none', 'fresh', 'stale', 'returned', 'big'];
 /* The obstacle classes that are a fault of the dispatch, not of the turn: what a better prep
  * removes. `environment` (a red base, a busy device) and `model` are not the task's to fix. */
 export const RETURN_CLASSES = ['unclear-dispatch', 'path', 'permissions'];

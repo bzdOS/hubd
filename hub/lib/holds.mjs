@@ -22,7 +22,6 @@
  * Nothing here reads the hub or the clock: the caller passes the holds and the results, so the
  * same inputs give the same answer on every node (tests/logic/holds.mjs). */
 
-export const HOLD_KINDS = ['machine', 'human', 'none'];
 export const HOLD_LIMITS = { holds: 60, textChars: 300, saidChars: 600, checkChars: 1000, dirChars: 300, humanChars: 300, uncheckedChars: 300 };
 
 import { oneLine } from './base/env.mjs';

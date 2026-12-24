@@ -24,7 +24,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HISTORY, parseTs, slugify } from './base/env.mjs';
+import { parseTs, slugify } from './base/env.mjs';
 import { historyFiles, readText } from './base/fs.mjs';
 import { readCard, sectionBody, sectionHeadings, liveHeading, hasHeading } from './core/cards-read.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
