@@ -54,6 +54,12 @@ function sse(port, q = '') {
       await sleep(15);
     }
   };
+  // One write can reach the stream as two events: a look taken while the writer was still at work,
+  // then one after it. A check that nothing is sent starts once the stream has been still.
+  c.still = async (ms = 1000) => {
+    for (let seen = -1; seen !== c.events.length;) { seen = c.events.length; await sleep(ms); }
+    return c.events.length;
+  };
   c.close = () => c.req.destroy();
   return c;
 }
@@ -126,9 +132,9 @@ const get = async (port, p) => { const r = await fetch(`http://127.0.0.1:${port}
   ok(await a.wait(e => e.kanban && e.kanban.queued.some(t => t.text === 'After a reader left'), 4000, n), 'events: one reader leaving leaves the others fed');
 
   // nothing moved: nothing is sent (the kanban stamps a new minute on its own, and that is not news)
-  n = a.events.length;
+  n = await a.still();
   await sleep(1500);
-  ok(a.events.length === n, `events: while nothing changes, nothing is sent (got ${a.events.length - n} events)`);
+  ok(a.events.length === n, `events: while nothing changes, nothing is sent (got ${JSON.stringify(a.events.slice(n).map(e => e.scopes))})`);
 
   // presence: a first beat is news, the same beat again is not, a change of state is
   n = a.events.length;
@@ -136,10 +142,10 @@ const get = async (port, p) => { const r = await fetch(`http://127.0.0.1:${port}
   const p1 = await a.wait(e => e.scopes.includes('presence'), 4000, n);
   const me = p1 && (p1.presence || []).find(r => r.agent === 'dev-atlas');
   ok(me && me.state === 'turn' && me.alive === true && me.status === 'wiring the flag', 'events: a first heartbeat arrives as presence, with its state and status');
-  n = a.events.length;
+  n = await a.still();
   hub('heartbeat', 'dev-atlas', '--role', 'dev', '--status', 'wiring the flag', '--state', 'turn');
   await sleep(1200);
-  ok(a.events.length === n, `events: the same heartbeat again is not news (got ${a.events.length - n} events)`);
+  ok(a.events.length === n, `events: the same heartbeat again is not news (got ${JSON.stringify(a.events.slice(n).map(e => e.scopes))})`);
   hub('heartbeat', 'dev-atlas', '--role', 'dev', '--status', 'waiting on review', '--state', 'waiting');
   const p2 = await a.wait(e => e.scopes.includes('presence'), 4000, n);
   const me2 = p2 && (p2.presence || []).find(r => r.agent === 'dev-atlas');
