@@ -21,8 +21,8 @@ import { HUB, JOURNAL_NODE, TASK_ID_PREFIX, VERSION, escRe } from './base/env.mj
 import { leakIn } from './base/guard.mjs';
 import { readDir, readText } from './base/fs.mjs';
 
-export const COMMONS_URL = 'https://mcp.hubd.net';
-export const COMMONS_KEY = 'hubd-commons-public';
+const COMMONS_URL = 'https://mcp.hubd.net';
+const COMMONS_KEY = 'hubd-commons-public';
 
 const MIN = 4;
 // Names that say nothing about who uses them: harness and model names, and the words every team
@@ -38,7 +38,7 @@ const PUBLIC_HOSTS = ['github.com', 'gitlab.com', 'bitbucket.org', 'npmjs.com', 
   'google.com', 'cloudflare.com', 'x.com', 'twitter.com', 'youtube.com', 'example.com', 'example.org'];
 const FILE_EXT = new Set('py sh js mjs ts txt tsv csv md json jsonl yml yaml toml ini cfg conf log plist html css xml lock patch diff c h rs go'.split(' '));
 
-export const privateWordsFile = (hub = HUB) => path.join(hub, 'private-words');
+const privateWordsFile = (hub = HUB) => path.join(hub, 'private-words');
 
 const read = (f) => readText(f) ?? '';
 const list = (d) => readDir(d);

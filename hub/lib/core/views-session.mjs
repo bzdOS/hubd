@@ -236,7 +236,7 @@ export function runBrief(a = {}) {
 }
 
 /** The most lines of unheld work a brief lists. Past it the brief gives counts, and hub_agenda the list. */
-export const BRIEF_NOBODY_MAX = 20;
+const BRIEF_NOBODY_MAX = 20;
 function briefNobody({ unowned, deadlocks, offRoles }) {
   const over = unowned.length + deadlocks.length > BRIEF_NOBODY_MAX;
   return {

@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { tempDir, dropTemp } from './base/temp.mjs';
 
 export const PKG = '@bzdos/hubd';
-export const releasesBase = () => (process.env.HUBD_RELEASES_URL || 'https://github.com/bzdOS/hubd/releases').replace(/\/+$/, '');
+const releasesBase = () => (process.env.HUBD_RELEASES_URL || 'https://github.com/bzdOS/hubd/releases').replace(/\/+$/, '');
 const ASSET_RE = /^bzdos-hubd-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/;
 
 /** The npm prefix a file of an installed hubd sits under, or null (a checkout, a bundled copy). */
@@ -81,7 +81,7 @@ export function pickAsset(sums, want) {
  * HUBD_INSTALL_ROOTS (":"-separated) or the usual roots, a few folders deep, past node_modules. */
 const DEFAULT_ROOTS = ['/usr/local', '/usr', '/opt', '/srv', '/root', '/home', os.homedir()];
 const SKIP_DIR = new Set(['node_modules', '.git', 'proc', 'sys', 'dev', '.cache', '.npm', 'tmp']);
-export function otherInstalls(targets = [], { roots = process.env.HUBD_INSTALL_ROOTS ? process.env.HUBD_INSTALL_ROOTS.split(':').filter(Boolean) : DEFAULT_ROOTS, depth = 4, budget = 20000 } = {}) {
+function otherInstalls(targets = [], { roots = process.env.HUBD_INSTALL_ROOTS ? process.env.HUBD_INSTALL_ROOTS.split(':').filter(Boolean) : DEFAULT_ROOTS, depth = 4, budget = 20000 } = {}) {
   const skip = new Set(targets.map(t => path.resolve(t)));
   const found = new Map();
   let left = budget;
@@ -158,7 +158,7 @@ function installInto(tgz, version, targets, { dry, force, npm, keepNewer = false
   return rows;
 }
 
-export const trunkBase = () => (process.env.HUBD_TRUNK_URL || 'https://codeload.github.com/bzdOS/hubd/tar.gz').replace(/\/+$/, '');
+const trunkBase = () => (process.env.HUBD_TRUNK_URL || 'https://codeload.github.com/bzdOS/hubd/tar.gz').replace(/\/+$/, '');
 const trunkApi = () => (process.env.HUBD_TRUNK_API || 'https://api.github.com/repos/bzdOS/hubd/commits').replace(/\/+$/, '');
 /** The version a trunk commit installs as: the tree's own, marked with the commit. */
 export const trunkVersion = (base, commit) => `${base}${String(base).includes('-') ? '.' : '-trunk.'}g${String(commit).slice(0, 7)}`;

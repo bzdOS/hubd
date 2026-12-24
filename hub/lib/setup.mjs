@@ -126,7 +126,7 @@ export function serverEnv({ agent, hub, env = process.env }) {
 /* Refused here rather than at the first write, a day later, in a session that cannot fix it: a
  * model's name and an empty one, as every write refuses them, and also what a pasted line still
  * holds when its placeholder was not filled in (`dev-<project>`). */
-export function checkAgent(v) {
+function checkAgent(v) {
   const a = requireAuthor(v);
   if (/[<>{}\s]|^-/.test(a)) throw new Error(`agent "${a}" is a placeholder, or has a space in it: give the name itself, e.g. dev-shop`);
   return a;
@@ -289,7 +289,7 @@ const probeLine = (p) => p.ok
   : `  probe:   FAILED, ${p.error}`;
 
 // The block a client's rules file gets, as prompts/<client>.md holds it.
-export function rulesBlock(file) {
+function rulesBlock(file) {
   const src = fs.readFileSync(path.join(ROOT, 'prompts', file), 'utf8');
   const m = src.match(/^```markdown\n([\s\S]*?)^```/m);
   return m ? m[1].trimEnd() : '';
@@ -298,7 +298,7 @@ export function rulesBlock(file) {
 /* For a harness hub setup has no row for, or an agent asked to do it from inside one: what to
  * add, where, and how to tell it worked. Not the main path, since a model editing a config is
  * neither repeatable nor tested, but the only one for a harness nobody has written a row for. */
-export function bootstrapPrompt({ harness, scope, spec }) {
+function bootstrapPrompt({ harness, scope, spec }) {
   const h = HARNESSES[harness];
   const label = h ? h.label : harness;
   const [prompt, rules] = h ? h.rules : ['agents-md.md', 'AGENTS.md'];

@@ -7,7 +7,7 @@ import path from 'node:path';
 import * as S from './sign.mjs';
 import { readObject, replaceFile } from './base/fs.mjs';
 
-export const keyDir = () => process.env.HUBD_KEY_DIR || path.join(os.homedir(), '.config', 'hubd', 'keys');
+const keyDir = () => process.env.HUBD_KEY_DIR || path.join(os.homedir(), '.config', 'hubd', 'keys');
 const keyFile = (role) => path.join(keyDir(), `${role}.json`);
 const ROLE_RE = /^[a-z0-9][a-z0-9._-]*$/;
 
@@ -59,7 +59,7 @@ export function signTaskEvent(evt, author) {
 }
 
 /** The public key a role card holds (attrs key_ed, key_pq), or null. */
-export function cardKey(attrs) {
+function cardKey(attrs) {
   if (!attrs || !attrs.key_ed) return null;
   return { ed: attrs.key_ed, ...(attrs.key_pq ? { pq: attrs.key_pq } : {}) };
 }

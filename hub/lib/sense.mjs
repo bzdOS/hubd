@@ -77,7 +77,7 @@ export const SENSE_DEFAULTS = {
 /* Statuses a task is still open in. The hub itself writes open|done, but task events are data and
  * carry what their writers used (todo, in_progress...): a worker's in-progress task is still its
  * open work, and leaving it out made an idle report say "nothing open" about a busy worker. */
-export const OPEN_STATUSES = new Set(['open', 'doing', 'in_progress', 'active']);
+const OPEN_STATUSES = new Set(['open', 'doing', 'in_progress', 'active']);
 const BUILD_RE = /(^|\/)(build|out|obj|target|node_modules)\/|\.(o|a|so|dylib|dSYM|pyc)$/;
 
 export function senseConfig() {
@@ -92,7 +92,7 @@ const regexList = (list) => (Array.isArray(list) ? list : list ? [list] : []).ma
 
 /** The private patterns for one head: the hub-wide list in sense.json plus the head's own
  *  (`private` attribute on its role card — a project's names are that project's data). */
-export function privatePatterns(conf, cfg = senseConfig()) {
+function privatePatterns(conf, cfg = senseConfig()) {
   return [...(cfg.privateRe || []), ...regexList(conf && conf.private)];
 }
 
@@ -423,7 +423,7 @@ export function duplicateBranches(ids, inBase = new Set()) {
 /** Patch-ids of the task branches in the head's review clone (fetched by the caller). One edit
  *  handed in again under a new name is the same patch-id: a canon once held one change under
  *  six names, all already in its base. → { ids, inBase } */
-export function branchPatchIds(conf, names) {
+function branchPatchIds(conf, names) {
   const rv = conf.review, bb = `origin/${conf.base}`, ids = {}, inBase = new Set();
   if (!rv || !fs.existsSync(rv)) return { ids, inBase };
   for (const br of names) {
@@ -483,7 +483,7 @@ export function checkBranch(conf, branch, { fetch = true, cfg = senseConfig() } 
  *  (three workers in worktrees of one repo, and the merge order went to the wrong one twice).
  *  The only worker → the worker whose tree has this branch checked out → the last worker in the
  *  journal to name the branch or its sha. Undetermined → nobody: the head decides, no guessing. */
-export function branchOwner(conf, branch, sha, ents) {
+function branchOwner(conf, branch, sha, ents) {
   const ws = conf.workers;
   if (ws.length === 1) return [ws[0], 'the only worker'];
   for (const w of ws) {

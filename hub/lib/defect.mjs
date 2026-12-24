@@ -29,7 +29,7 @@ export const DEFECT_FIELDS_396 = [
   { key: 'refactor', labels: ['refactor', 'refactoring', '\u0440\u0435\u0444\u0430\u043a\u0442\u043e\u0440\u0438\u043d\u0433'] },
   { key: 'guard', labels: ['guard', '\u0441\u0442\u0440\u0430\u0436'] },
 ];
-export const DEFECT_FIELDS = [
+const DEFECT_FIELDS = [
   { key: 'class', labels: ['class', '\u043a\u043b\u0430\u0441\u0441'] },
   { key: 'sites', labels: ['sites', 'places', '\u043c\u0435\u0441\u0442\u0430'] },
   // the owner's word (task 402): what went red is refactored in the code and in the tests both
@@ -39,7 +39,7 @@ export const DEFECT_FIELDS = [
 ];
 
 /** A tag that makes a task a defect. `defect-candidate` and `defect-prevention` are not one. */
-export const isDefectTag = (g) => /^(defect|defects|bug|bugfix|regression)$/.test(g) || (g !== 'not-defect' && /^[a-z0-9]+-defect$/.test(g));
+const isDefectTag = (g) => /^(defect|defects|bug|bugfix|regression)$/.test(g) || (g !== 'not-defect' && /^[a-z0-9]+-defect$/.test(g));
 export const isDefectTask = (t) => Array.isArray(t && t.tags) && t.tags.some(g => isDefectTag(String(g).toLowerCase()));
 
 const SHA_OR_BRANCH = /\b[0-9a-f]{7,40}\b|[\w.-]+\/[\w./-]+/i;

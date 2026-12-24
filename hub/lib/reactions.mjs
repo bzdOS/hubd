@@ -52,20 +52,20 @@ import { pidAlive } from './queue/files.mjs';
 import { watchExec, execEntry } from './watch.mjs';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.mjs');
-export const reactionsFile = () => path.join(HUB, 'reactions.json');
-export const reactionsDir = () => path.join(HUB, '.reactions');
+const reactionsFile = () => path.join(HUB, 'reactions.json');
+const reactionsDir = () => path.join(HUB, '.reactions');
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 const OUT_MAX = 8000;
-export const RUN_TIMEOUT_S = 300;
+const RUN_TIMEOUT_S = 300;
 
 /** "30s" | "10m" | "24h" | "1d" → ms, or NaN. */
-export function everyMs(s) {
+function everyMs(s) {
   const m = /^(\d+)\s*([smhd])$/.exec(String(s ?? '').trim());
   return m ? Number(m[1]) * { s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2]] : NaN;
 }
 
 /** The declared rules, each with `problem` set when it cannot run (and why). Never throws. */
-export function loadReactions() {
+function loadReactions() {
   const file = reactionsFile();
   if (!fs.existsSync(file)) return { file, exists: false, rules: [], commands: {}, problems: [] };
   let o;
@@ -103,7 +103,7 @@ export function loadReactions() {
 }
 
 /** Does a journal entry trigger a rule's `on`? Pure. */
-export function matchesOn(on, e) {
+function matchesOn(on, e) {
   if (!e || e.kind === 'reaction') return false;
   if (on.kind && e.kind !== on.kind) return false;
   if (on.project && slugify(e.project || '') !== slugify(on.project)) return false;
@@ -125,7 +125,7 @@ function ensureDir() {
 
 /** Take or renew the lease on one rule for this node. true when this process holds it.
  *  `ttlMs` is how long the lease stands without a renewal. */
-export function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.now(), holder = '' } = {}) {
+function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.now(), holder = '' } = {}) {
   ensureDir();
   const f = leaseFile(id);
   return withLock(f, () => {
@@ -138,7 +138,7 @@ export function takeLease(id, { pid = process.pid, ttlMs = 90000, nowMs = Date.n
     return true;
   });
 }
-export function readLease(id) { return readObject(leaseFile(id), null); }
+function readLease(id) { return readObject(leaseFile(id), null); }
 export function releaseLeases(pid = process.pid) {
   let files = [];
   files = readDir(reactionsDir()).filter(f => f.endsWith('.lease'));

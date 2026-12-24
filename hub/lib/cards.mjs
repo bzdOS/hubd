@@ -100,7 +100,7 @@ export function cardSectionIssues(text) {
 /** Fold every doubled section into one. Lists concatenate in file order at the position of the
  *  live section (the one writers reach); for "next", which is SET rather than appended, the live
  *  step stays and the dead variants go to history — two current steps is the defect, not a fix. */
-export function mergeCardSections(text, slug, by) {
+function mergeCardSections(text, slug, by) {
   const merged = [];
   if (!text || CONFLICT_RE.test(text)) return { text, merged };
   const parts = String(text).split(/(?=^## )/m).map(p => {

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { HUB_GITIGNORE } from './core/env-checks.mjs';
 
 
-export const AGENTS_MD = `# AGENTS.md — Team Constitution
+const AGENTS_MD = `# AGENTS.md — Team Constitution
 
 Your team's rules: roles, project policy, who decides what. This file is YOURS to
 write and own. hubd MECHANICS — how to report, claim, queue, the card sections,
@@ -34,14 +34,14 @@ per the rules you write in this section. (Full org template: hubd-company/ in th
 hubd repository.)
 `;
 
-export const INBOX_MD = `# INBOX — notes between people
+const INBOX_MD = `# INBOX — notes between people
 
 Newest on top: prepend yours. One line each: the date, who, what is left and for whom.
 Agents read the top on wake-up and report to the hub (\`hub report\`, \`HANDOFF:\` for
 where their work stands), not here.
 `;
 
-export const QUEUES_README_MD = `# queues/
+const QUEUES_README_MD = `# queues/
 
 One file per role PER HOST: \`<role>.<node>.queue.md\` — created on first send.
 Each machine appends only to its own file, so mesh-synced nodes never conflict.
@@ -75,7 +75,7 @@ per-subscriber cursors under \`.qstate/<subscriber>/\`.
 Do not commit \`.qstate/\` — it is local consumer state.
 `;
 
-export const SPEC_TEMPLATE = `# SPEC_<name> — <one-line goal>
+const SPEC_TEMPLATE = `# SPEC_<name> — <one-line goal>
 
 *Assignment for <role>. The executor appends "## Report" (what was done,
 deviations, test output); the cto appends "## Acceptance".*
@@ -101,7 +101,7 @@ deviations, test output); the cto appends "## Acceptance".*
 `;
 
 
-export const GITIGNORE_ENTRY = HUB_GITIGNORE.join('\n') + '\n';
+const GITIGNORE_ENTRY = HUB_GITIGNORE.join('\n') + '\n';
 
 // the team files, each written only where none is; log(line) says what was done
 export function scaffoldTeam(dir, { log = () => {} } = {}) {

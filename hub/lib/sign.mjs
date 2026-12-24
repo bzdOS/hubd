@@ -2,8 +2,8 @@
 // grants and owner approvals. Pure functions over node:crypto; nothing here reads or writes the hub.
 import crypto from 'node:crypto';
 
-export const DOMAIN = 'hubd-sig-v1\n';
-export const ED = 'ed25519';
+const DOMAIN = 'hubd-sig-v1\n';
+const ED = 'ed25519';
 export const PQ = 'slh-dsa-sha2-128s';
 export const HYBRID = `${ED}+${PQ}`;
 

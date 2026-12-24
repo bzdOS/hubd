@@ -54,7 +54,7 @@ import { coldReady, coldPlan, coldMove } from './cold.mjs';
 const DAY = 86400000;
 
 /** This node's own litter (see the header). Read-only. */
-export function localLitter({ root } = {}) {
+function localLitter({ root } = {}) {
   const r = root ?? resolveQueueRoot();
   const nowMs = Date.now();
   const out = { locks: [], backups: [], tmp: [], readers: [], sessions: 0 };

@@ -37,7 +37,7 @@ const KEY_RE = /(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) · from ([^\n·]+?) · id ((?:[a
 const ENTRY_RE = /^[-*+] (\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?::|\s·)\s/;
 const HISTORY_BLOCK_RE = /\n---\n(?=### until )/;
 
-export const escalationKey = (b) => `${b.ts} · from ${b.from} · id ${b.id}`;
+const escalationKey = (b) => `${b.ts} · from ${b.from} · id ${b.id}`;
 
 /** The entries of a section body: { ts, text } each, in the order written. */
 function entriesOf(body) {

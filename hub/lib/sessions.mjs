@@ -36,7 +36,7 @@ import { coldDir, coldMissing } from './cold.mjs';
  * of a sync for a few hundred kilobytes of change.
  *
  * Closed segments can be moved into HUB/cold (cold.mjs); the ledger is both directories. */
-export const LEDGER_RE = /^ledger\..+\.jsonl$/;
+const LEDGER_RE = /^ledger\..+\.jsonl$/;
 /* The reader's version: a line read by an older reader lacks what a newer one keeps (2: the
  * branches and commits a step touched, the role from the loop's marker, orders read from a queue
  * call; 3: those orders read from the JSON the hub's server answers with; 4: the tasks a step's hub
@@ -74,7 +74,7 @@ const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 1
 /* A queue block's header as queueSend writes it, wherever it sits in a message: a role's loop
  * hands the block over with its header, and several blocks can arrive in one message. */
 const HEADER_RE = /^## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from ([^\n·]+?)(?: · id ((?:[a-z0-9_-]+-)?\d+))?((?: · task #[^\s·]+)+)?\s*$/gm;
-export function ordersIn(text) {
+function ordersIn(text) {
   const out = [];
   for (const m of String(text || '').matchAll(HEADER_RE)) {
     if (!m[3]) continue;
@@ -96,7 +96,7 @@ const BRANCH_RE = /(?:^|[^\w/.-])(task\/[A-Za-z0-9._-]*[A-Za-z0-9])/g;
 const COMMIT_RE = /^\[([^\]\s]+)(?: \(root-commit\))? ([0-9a-f]{7,40})\]/gm;     // git commit
 const PUSH_RE = /\b[0-9a-f]{7,40}\.\.\.?([0-9a-f]{7,40})\s+(\S+)\s+->/g;          // git push
 const CAP = 8;
-export function workOf(input, output) {
+function workOf(input, output) {
   const br = new Set(), sha = new Set();
   const inp = typeof input === 'string' ? input : JSON.stringify(input ?? null);
   for (const m of inp.matchAll(BRANCH_RE)) if (br.size < CAP) br.add(m[1]);
@@ -107,7 +107,7 @@ export function workOf(input, output) {
 }
 
 /** One part, down to what the ledger needs. */
-export function thinPart(row) {
+function thinPart(row) {
   const d = json(row.data);
   const p = { id: String(row.id), msg: String(row.message_id), at: num(row.time_created), type: d.type };
   if (d.type === 'step-finish') {
@@ -122,7 +122,7 @@ export function thinPart(row) {
 }
 
 /* What every client's tool call and text come down to; each client's reader fills these in. */
-export function thinTool(p, { tool, input, output, ok, end }) {
+function thinTool(p, { tool, input, output, ok, end }) {
   p.type = 'tool';
   p.tool = String(tool || '');
   const out = typeof output === 'string' ? output : JSON.stringify(output ?? null);
@@ -165,7 +165,7 @@ const stringsIn = (v, out = []) => {
   else if (v && typeof v === 'object') for (const x of Object.values(v)) stringsIn(x, out);
   return out;
 };
-export function thinText(p, text) {
+function thinText(p, text) {
   p.type = 'text';
   const o = ordersIn(text);
   if (o.length) p.orders = o;
@@ -177,12 +177,12 @@ export function thinText(p, text) {
 /* The role a fleet loop names at the head of a session's first message: "[role: <name>" (or the
  * Russian word the fleet's loops write). A database several roles share is told apart by it. */
 const ROLE_RE = /^\s*\[(?:role|\u0440\u043e\u043b\u044c):\s*([A-Za-z0-9][\w.-]*)/iu;
-export const roleMarker = (text) => { const m = ROLE_RE.exec(String(text || '')); return m ? m[1] : null; };
+const roleMarker = (text) => { const m = ROLE_RE.exec(String(text || '')); return m ? m[1] : null; };
 // the agents a client runs when no role named its own: they say nothing about whose work it is
 const GENERIC_AGENTS = new Set(['build', 'plan', 'general', 'explore', 'default', 'main']);
 
 /** One message, down to what the ledger needs. */
-export function thinMessage(row) {
+function thinMessage(row) {
   const d = json(row.data);
   const model = d.role === 'assistant' ? [d.providerID, d.modelID] : [d.model && d.model.providerID, d.model && d.model.modelID];
   return {
@@ -194,7 +194,7 @@ export function thinMessage(row) {
 const byAt = (a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** A session's ledger line, from its session row and its thinned messages and parts. */
-export function summarizeSession(s, msgs, parts, { node, db, role: given = null }) {
+function summarizeSession(s, msgs, parts, { node, db, role: given = null }) {
   msgs = msgs.slice().sort(byAt);
   const partsOf = new Map();
   for (const p of parts) { if (!partsOf.has(p.msg)) partsOf.set(p.msg, []); partsOf.get(p.msg).push(p); }
@@ -385,7 +385,7 @@ const argsOf = (v) => { if (typeof v !== 'string') return v ?? null; try { retur
 const emptyTotals = { tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, tokens_cache_write: 0, cost: 0 };
 
 /** omp: <role dir>/sessions/<cwd>/<time>_<id>.jsonl. The role is the directory above sessions/. */
-export function ompSession(file, mtime) {
+function ompSession(file, mtime) {
   const m = /[\\/]([^\\/]+)[\\/]sessions[\\/]/.exec(file);
   let head = null, n = 0, t0 = 0, last = 0;
   const msgs = [], parts = [], calls = new Map();
@@ -427,7 +427,7 @@ export function ompSession(file, mtime) {
 }
 
 /** Claude Code: <projects>/<cwd>/<session>.jsonl, and its subagents' files under <session>/subagents/. */
-export function claudeSession(file, mtime) {
+function claudeSession(file, mtime) {
   const sub = /[\\/]([^\\/]+)[\\/]subagents[\\/]([^\\/]+)\.jsonl$/.exec(file);
   // an answer is written as several lines, one per block, under one message id; its usage grows
   const answers = new Map(), order = [], calls = new Map();
@@ -487,7 +487,7 @@ export function claudeSession(file, mtime) {
 /** Command Code: <projects>/<cwd>/<session>.jsonl, lines {type: session|message}; an answer is one
  * line with its model and usage beside the message, a tool's answer comes back in the next user line.
  * The .checkpoints.jsonl beside it is the client's undo log, not a session. */
-export function commandcodeSession(file, mtime) {
+function commandcodeSession(file, mtime) {
   let head = null, n = 0, t0 = 0, last = 0;
   const msgs = [], parts = [], calls = new Map();
   eachLine(file, (o) => {

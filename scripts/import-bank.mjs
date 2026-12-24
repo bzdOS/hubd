@@ -21,7 +21,7 @@ const ATTRIB = /V3R1T4S target bank, id ([a-z0-9][a-z0-9._-]*),/;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /** The hub_task_add arguments for every target of a parsed bank file. */
-export function bankTasks(bank, commit, by = 'commons-seed') {
+function bankTasks(bank, commit, by = 'commons-seed') {
   if (!bank || !Array.isArray(bank.targets)) throw new Error('not a V3R1T4S bank: no targets array');
   if (!/^v3r1t4s\.bank\//.test(String(bank.schema || ''))) throw new Error(`unknown bank schema "${bank.schema}"`);
   const sha = one(commit);

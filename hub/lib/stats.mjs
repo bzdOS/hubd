@@ -38,7 +38,7 @@ import { appendWhole } from './base/fs.mjs';
  * An attempt is one role on one task: from the order that first gave it the task to the close.
  * A verdict judges the attempt of its `of` role, else the latest attempt on the task that began
  * before it; an attempt's outcome is its last verdict, a task's the last verdict on it. */
-export const STATS_RULE = 'v1';
+const STATS_RULE = 'v1';
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // an attempt that ended without a head's accept or reject: closed by its own role, dropped for
@@ -55,13 +55,13 @@ const total = (t) => t[0] + t[1] + t[2] + t[3] + t[4];
  * prices.<node>.jsonl, append-only: a rate row {date, model, in, out, cacheRead, cacheWrite} (USD
  * per token, an OpenRouter model id) when `hub price pull` sees a rate change, and a map row
  * {ts, map, to, by} when `hub price map` says which listing prices one of our models. */
-export const PRICES_RE = /^prices\..+\.jsonl$/;
-export const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
-export function pricesFile() { return path.join(HUB, `prices.${JOURNAL_NODE}.jsonl`); }
+const PRICES_RE = /^prices\..+\.jsonl$/;
+const OPENROUTER_MODELS = 'https://openrouter.ai/api/v1/models';
+function pricesFile() { return path.join(HUB, `prices.${JOURNAL_NODE}.jsonl`); }
 function pricesFiles() {
   return readDir(HUB).filter(f => PRICES_RE.test(f)).sort().map(f => path.join(HUB, f));
 }
-export function readPrices() {
+function readPrices() {
   const rates = new Map(), maps = new Map();
   for (const f of pricesFiles()) {
     const raw = readText(f) ?? '';
@@ -88,7 +88,7 @@ export function readPrices() {
 /** Which listing prices one of our models ("provider/model" as the client names it): the map
  *  first; else a listing of the same id, with or without the provider; else the one listing whose
  *  name after its vendor is the model's. Free tiers and renamed models need the map. */
-export function priceSource(ours, P) {
+function priceSource(ours, P) {
   const m = P.maps.get(ours);
   if (m) return { to: m.to, via: 'map' };
   const bare = ours.includes('/') ? ours.slice(ours.indexOf('/') + 1) : ours;

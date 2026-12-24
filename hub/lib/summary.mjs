@@ -65,7 +65,7 @@ const CLOSED_HOURS = 24;
 const DEFAULT_WORDS = { accept: ['ACCEPT', 'ACCEPTED'], reject: ['REJECT', 'REJECTED'] };
 
 /** Every verdict word and what it says, 'accept' or 'reject': the defaults, then <hub>/verdicts.json. */
-export function verdictWords() {
+function verdictWords() {
   const o = readObject(path.join(HUB, 'verdicts.json'), {});
   const words = new Map();
   for (const v of ['accept', 'reject']) {

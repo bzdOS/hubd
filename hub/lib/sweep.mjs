@@ -33,7 +33,7 @@ import { atomicWrite, readObject } from './base/fs.mjs';
 import { ensureLocalIgnores, ensureGitignored } from './core/env-checks.mjs';
 
 export const SWEEP_MIN_S = 600;
-export const ACCEPT_TIMEOUT_S = 60;
+const ACCEPT_TIMEOUT_S = 60;
 const stampFile = () => path.join(HUB, '.sweep', `${JOURNAL_NODE}.json`);
 
 /** One sweep. Returns what it looked at: closed, failed (kept open), skipped (and why), or that it

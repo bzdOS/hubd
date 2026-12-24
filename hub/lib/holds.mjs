@@ -64,7 +64,7 @@ export function checkHold(a = {}, prev = null, lim = HOLD_LIMITS) {
 }
 
 /** A hold with no words of the one who decides is the writer's reading of them. */
-export const isReading = (h) => !oneLine(h && h.said);
+const isReading = (h) => !oneLine(h && h.said);
 
 /* Where a hold stands:
  *   reading    the writer's own statement, not confirmed

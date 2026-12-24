@@ -32,7 +32,7 @@ export const coldDir = () => path.join(HUB, 'cold');
 export const coldReady = () => fs.existsSync(path.join(coldDir(), '.git'));
 /* Tracked in the main repository, so it travels with the removal: a node that reads it and has no
  * cold clone knows its own past is elsewhere (see coldMissing). */
-export const coldMarker = () => path.join(HUB, 'cold.json');
+const coldMarker = () => path.join(HUB, 'cold.json');
 
 const SEGMENT_RE = /^ledger\.[a-z0-9_-]+-(\d{4})-(\d{2})(\.\d+)?\.jsonl$/;
 const DAY = 86400000;
@@ -142,7 +142,7 @@ function newestRows(parts) {
   return best;
 }
 
-export const stubFile = () => path.join(HUB, `ledger.${JOURNAL_NODE}._moved.jsonl`);
+const stubFile = () => path.join(HUB, `ledger.${JOURNAL_NODE}._moved.jsonl`);
 
 /* A stub for every session that leaves and that no file staying in the hub speaks of as newly. */
 function leaveStubs(leaving, staying) {

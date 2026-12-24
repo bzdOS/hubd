@@ -25,7 +25,7 @@ import { oneLine } from './base/env.mjs';
 
 /* The obstacle classes that are a fault of the dispatch, not of the turn: what a better prep
  * removes. `environment` (a red base, a busy device) and `model` are not the task's to fix. */
-export const RETURN_CLASSES = ['unclear-dispatch', 'path', 'permissions'];
+const RETURN_CLASSES = ['unclear-dispatch', 'path', 'permissions'];
 export const PREP_LIMITS = { steps: 7, stepChars: 300, files: 12, fileChars: 200, traps: 6, trapChars: 300, checkChars: 1000, bigTurns: 12, windowDays: 7 };
 
 const asList = (v) => (v == null ? [] : (Array.isArray(v) ? v : [v])).map(oneLine).filter(Boolean);

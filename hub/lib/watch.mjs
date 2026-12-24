@@ -38,7 +38,7 @@ const START_MARGIN_MS = 10 * 60000;
 const HOUR = 3600000;
 
 const cleanName = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-export const watchDir = () => path.join(HUB, '.watch');
+const watchDir = () => path.join(HUB, '.watch');
 export const watchFile = (name) => path.join(watchDir(), cleanName(name) + '.json');
 const hashOf = (family, line) => crypto.createHash('sha1').update(family + '\n' + line).digest('hex').slice(0, 12);
 const bucketOf = (ms) => new Date(ms).toISOString().slice(0, 13);
@@ -148,7 +148,7 @@ export function watchPass({ name, project = null, since = null, includePrivate =
  *     then hand over the same entries.
  * HUBD_WATCH_KEY is the entry's hash, the same on every attempt: a receiver that drops a repeat by
  * it (a Matrix transaction id) shows a retried entry once. */
-export const EXEC_TIMEOUT_S = 20;
+const EXEC_TIMEOUT_S = 20;
 const CAPTURE_MAX = 16384;
 
 /** Runs `cmd` with sh on one entry, the entry as one JSON line on stdin. Resolves to null when it

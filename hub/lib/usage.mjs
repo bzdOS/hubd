@@ -25,8 +25,8 @@ import { appendWhole } from './base/fs.mjs';
  * append-only (usage.<node>.jsonl), same shape as the journal and the task log, so several
  * machines can report into one hub without conflicting — and it IS mesh-synced, because
  * "what did the fleet cost" is a fleet-wide question. */
-export function usageFile() { return path.join(HUB, `usage.${JOURNAL_NODE}.jsonl`); }
-export function usageFiles() {
+function usageFile() { return path.join(HUB, `usage.${JOURNAL_NODE}.jsonl`); }
+function usageFiles() {
   return readDir(HUB).filter(f => /^usage\..+\.jsonl$/.test(f)).sort().map(f => path.join(HUB, f));
 }
 
