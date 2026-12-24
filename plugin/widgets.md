@@ -12,3 +12,4 @@ naming the view role it serves.
 - `WhatsNew` — whatsnew
 - `TempoLine` — tempo
 - `MachinesPlate` — machines
+- `ResourceMap` — resources

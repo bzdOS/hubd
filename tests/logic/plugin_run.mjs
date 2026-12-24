@@ -88,6 +88,7 @@ function hub_tasks() return CASE.events end
 function hub_journal_tail() return CASE.tail end
 function hub_presence() return CASE.presence end
 function hub_laws() return CASE.laws end
+if CASE.resources then function hub_resources() return CASE.resources end end
 function hub_now() return "2027-01-03 10:00" end
 function hub_task_cards()
   local open = 0
@@ -108,6 +109,7 @@ for _, w in ipairs(view.widgets) do
   end
   if w.role == "tempo" then print("tempo", d.closed .. "/" .. d.total .. " " .. d.per_day .. " " .. d.span .. " " .. table.concat(d.days, ",") .. " " .. d.blocked) end
   if w.role == "machines" then print("machines", d.n) end
+  if w.role == "resources" then print("resources", d.total .. " " .. #d.items .. " " .. #d.edges) end
   print("widget", w.role, w.type, column, d.edges and #d.edges or 0, d.items and #d.items or 0, work, tostring(d.collapsed))
 end
 print("actions", #view.actions)
@@ -157,6 +159,12 @@ if (lua) {
   ok(cut.value('machines') === '1', 'one machine');
   const hours = run('hours', CASES.hours);
   ok(hours.value('tempo') === undefined, 'under a day of events there is no tempo');
+
+  const mapped = run('mapped', { ...CASES.unlinked, resources: { total: 2, items: [{ slug: 'relay', type: 'service' }, { slug: 'edge', type: 'host' }], edges: [{ from: 'relay', rel: 'runs_on', to: 'edge' }] } });
+  ok(mapped.value('resources') === '2 2 1' && mapped.widgets.some((w) => w.role === 'resources' && w.type === 'ResourceMap'), 'the resources of the host are drawn by their widget');
+  const bare = run('bare', { ...CASES.empty, resources: { total: 0, items: [], edges: [] } });
+  ok(bare.value('resources') === '0 0 0', 'no resource cards: the part says so');
+  ok(!unlinked.widgets.some((w) => w.role === 'resources'), 'a host without the call: no resources part');
 
   const linked = run('linked', CASES.linked);
   const graph = linked.widgets.find((w) => w.role === 'graph');
