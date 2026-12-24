@@ -13,6 +13,10 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
 
 ### New
 
+- **The hub plugin lives here (`plugin/`).** The Lua package an application runs to show and change
+  the hub, moved from the mrgd repository with its history; the earlier draft in `plugin/` is removed.
+  An application ships with a copy, and a newer version in the hub's `plugins/hub/` is picked up at
+  run time. `tests/logic/plugin.mjs` checks the package.
 - **Holds: what must be true for a goal.** Once a project has a goal (`hub goal <project> <task> --by <head>`),
   `hub holds add <project>` records one statement of it with the single way it is checked: a command in a folder, a person, or "nobody", with the reason.
   `hub holds run` runs the commands and writes only a first result or a change. A check that exits 75
@@ -302,14 +306,9 @@ No data is converted and nothing has to be migrated.
   protocol. A folder that holds anything is never touched; without git the hub begins unsynced and
   says why on stderr. `HUBD_EMBED=1` with `HUBD_DIR` is the same. The team files `hub init` writes
   now live in one place (`hub/lib/scaffold.mjs`) for both.
-- **The hub view as a plugin (`plugin/`).** The hub's "whole hub" screen as a Remote Flutter
-  Widgets description a client draws with its own widget set: board, dependency graph with the
-  critical path, presence, laws, journal, the morning report, on desktop and phone. Its data is a
-  read-only projection of the hub through the MCP tools it already has (`plugin/project.mjs`); the
-  widgets it asks of a client are listed in `plugin/widgets.json`; `plugin/manifest.json` is a draft
-  of the package. `node plugin/project.mjs --demo` prints the view's data over the demo hub, and
-  `tests/logic/plugin.mjs` checks that the description parses, asks only for listed widgets and
-  reads only data the projection makes, and that the projection writes nothing.
+- **A draft of the hub view as a plugin (`plugin/`).** A Remote Flutter Widgets description of the
+  "whole hub" screen over a read-only projection through the MCP tools. No application used it; 0.9.94
+  replaces it with the plugin applications run.
 - **The session ledger and the queues are segments too.** A day of the fleet's sync was 9 GB of new
   blobs: the ledger, one file of 129 MB appended to after every role's turn, was a new blob of
   the whole file 78 times a day (7.3 GB), and a role's queue file of 2.8 MB, sent to a hundred
