@@ -24,6 +24,11 @@ export const CORE_PARTS = ['hub/lib/core.mjs', 'hub/lib/core', 'hub/lib/base'];
 export const SERVER_PARTS = ['hub/engine.mjs', 'hub/lib/mcp'];
 export const CLI_PARTS = ['hub/cli.mjs', 'hub/lib/cli'];
 
+// Each request on its own connection. A suite starved of processor for longer than a server's
+// keep-alive sends on a socket the server has just closed, and fetch fails with UND_ERR_SOCKET.
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = (url, opts = {}) => nativeFetch(url, { ...opts, headers: { ...opts.headers, connection: 'close' } });
+
 let pass = 0, fail = 0;
 export const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 
