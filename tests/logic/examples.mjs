@@ -28,4 +28,5 @@ for (const f of files) {
   ok(line.startsWith('PASS '), `run.sh: ${line}`);
 }
 ok(r.status === 0, `run.sh exits 0 (${r.status})`);
+ok(!fs.readdirSync(tmp).length, `run.sh leaves nothing in its temporary directory (${fs.readdirSync(tmp).join(' ')})`);
 done();

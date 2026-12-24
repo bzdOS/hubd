@@ -23,11 +23,11 @@
 // `npm root -g` finds this checkout, `claude` is a stand-in that does nothing, HOME is a throwaway
 // folder, and TZ is UTC.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpDir } from './_tmp.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), '..');
@@ -103,7 +103,7 @@ for (const page of Object.keys(CALLS)) {
 }
 
 // ── the stand-ins, and the environment every run starts from
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-docs-'));
+const TMP = tmpDir('hubd-docs');
 const BIN = path.join(TMP, 'bin'), HOME = path.join(TMP, 'home'), GLOBAL = path.join(TMP, 'lib/node_modules');
 for (const d of [BIN, HOME, path.join(GLOBAL, '@bzdos')]) fs.mkdirSync(d, { recursive: true });
 fs.symlinkSync(REPO, path.join(GLOBAL, '@bzdos/hubd'));
@@ -118,7 +118,6 @@ const ENV = {
   GIT_AUTHOR_NAME: 'oak', GIT_AUTHOR_EMAIL: 'oak@example.com', GIT_COMMITTER_NAME: 'oak', GIT_COMMITTER_EMAIL: 'oak@example.com',
 };
 for (const k of Object.keys(ENV)) if (k.startsWith('HUBD_') || k === 'PROJECT_HUB_DIR') delete ENV[k];
-process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // ── one run: a shell script of the unit's blocks, with a marker before each
 const q = (s) => "'" + String(s).replaceAll("'", "'\\''") + "'";

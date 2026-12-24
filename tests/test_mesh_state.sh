@@ -3,15 +3,16 @@
 # rewrites about itself travel on refs/state/<node> instead of the branch.
 set -u
 for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
+. "$(dirname "$0")/_tmp.sh"
 cd "$(dirname "$0")/.." || exit 1
 SCRIPT="$PWD/scripts/mesh-sync.sh"
 pass=0; fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass+1)); echo "PASS $2"; else fail=$((fail+1)); echo "FAIL $2"; fi; }
 is() { if "$@"; then echo 1; else echo 0; fi; }
 
-TMP="$(mktemp -d)"
+mktmp TMP
 HOLD=""
-trap '[ -z "$HOLD" ] || kill "$HOLD" 2>/dev/null; rm -rf "$TMP"' EXIT
+T_END='[ -z "$HOLD" ] || kill "$HOLD" 2>/dev/null'
 export GIT_CONFIG_NOSYSTEM=1 HOME="$TMP/home"
 mkdir -p "$HOME"
 

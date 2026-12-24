@@ -5,10 +5,9 @@
 // Needs a Lua 5.3+ (lua5.4, lua5.3, lua or texlua; or LUA=/path). Without one the suite is red,
 // not skipped. HUB_PLUGIN_DIR points the test at another copy of the package.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ok, REPO, done } from './_h.mjs';
+import { ok, REPO, done, mktmp } from './_h.mjs';
 
 const dir = process.env.HUB_PLUGIN_DIR || path.join(REPO, 'plugin');
 const lua = [process.env.LUA, 'lua5.4', 'lua5.3', 'lua', 'texlua'].filter(Boolean)
@@ -122,10 +121,9 @@ if CASE.cards[1] then
   print("history", table.concat(told, ","))
 end
 `;
-  const file = path.join(os.tmpdir(), `hub-plugin-${process.pid}-${name}.lua`);
+  const file = path.join(mktmp(), `${name}.lua`);
   fs.writeFileSync(file, script);
   const r = spawnSync(lua, [file], { encoding: 'utf8', timeout: 60000 });
-  fs.rmSync(file, { force: true });
   ok(r.status === 0, `${name}: the view and the read actions run${r.status === 0 ? '' : ': ' + ((r.stderr || '') + (r.stdout || '')).split('\n').find((l) => /error|attempt to/i.test(l))}`);
   const lines = (r.stdout || '').trim().split('\n').map((l) => l.split('\t'));
   return {

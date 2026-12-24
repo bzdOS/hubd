@@ -7,9 +7,9 @@ set -u
 # A shell that points at a live hub (HUBD_TEAM_DIR, PROJECT_HUB_DIR, HUBD_AGENT ...) must not carry
 # it into this suite: the CLI runs below inherit it and wrote into that hub.
 for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
+. "$(dirname "$0")/_tmp.sh"
 cd "$(git rev-parse --show-toplevel)" || exit 1
-HUBD_DIR="$(mktemp -d)"; export HUBD_DIR
-trap 'rm -rf "$HUBD_DIR"' EXIT
+mktmp HUBD_DIR; export HUBD_DIR
 
 # A >64KB single line stress-tests stdin chunking (readline must not split it). A task that big is
 # refused (a message is prose, not cargo), and the refusal counting all 70000 bytes is the proof the
@@ -140,7 +140,7 @@ process.exit(fail ? 1 : 0);
 # ── Attribution: one explicit author under ANY of agent/by/from beats the HUBD_AGENT floor ──
 # hub_report({agent: X}) used to be journaled under the floor because it reads `by ?? agent`
 # and the floor had filled `by` (task maple-75). Every write path, one author.
-HUBD_DIR2="$(mktemp -d)"; HUBD_TEAM_DIR="$HUBD_DIR2"; export HUBD_TEAM_DIR
+mktmp HUBD_DIR2; HUBD_TEAM_DIR="$HUBD_DIR2"; export HUBD_TEAM_DIR
 REQS2=$(cat <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -171,7 +171,7 @@ printf '\n%d pass, %d fail (attribution)\n' "$P2" "$F2"
 # ── a send reports depth, and knows what that depth can mean on THIS node ──
 # A role whose reader left no read mark (a hubd from before them, on another machine) reads as
 # permanently unconsumed here. Warning about that as if nothing consumed it would be wrong.
-D4="$(mktemp -d)"
+mktmp D4
 REQS4=$(cat <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
@@ -199,7 +199,7 @@ printf '\n%d pass, %d fail (send depth)\n' "$P4" "$F4"
 # ── One directory: a server declared with HUBD_TEAM_DIR alone writes EVERYTHING there ──
 # Presence, journal and queues. Until 0.9.17 the queues went to HUB (the server ignored the
 # variable) and the base itself stayed ~/.hubd (task maple-88).
-D3="$(mktemp -d)"
+mktmp D3
 REQS3=$(cat <<EOF
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}

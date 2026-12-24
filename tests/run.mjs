@@ -2,7 +2,7 @@
 //   node tests/run.mjs              # all of them (npm test)
 //   node tests/run.mjs queue cards  # only the suites whose name contains one of these
 // One line per suite; a failing suite prints its FAIL lines and the tail of its output.
-// Exit 1 if any suite failed.
+// Exit 1 if any suite failed, or if anything is left in the temporary directory of the run.
 // Half the cores at a time (HUBD_TEST_JOBS sets it), at nice 10, which every process a suite
 // starts inherits. The suites run on the machine their author works on, and one suite per core,
 // each with its own git and node children, stalled it while they ran. On an eight-thread laptop
@@ -40,16 +40,26 @@ const cores = os.availableParallelism ? os.availableParallelism() : os.cpus().le
 const jobs = Math.max(1, parseInt(process.env.HUBD_TEST_JOBS || '', 10) || Math.max(2, Math.floor(cores / 2)));
 try { os.setPriority(Math.max(os.getPriority(), 10)); } catch {}   // never raises it; a platform that refuses runs as is
 const t0 = Date.now();
+// every suite gets this as its temporary directory: what is in it at the end was left behind
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-run-'));
+// each suite leads its own process group, so a stopped run takes what the suites started
+const running = new Set();
+const signalAll = (signal) => { for (const p of running) { try { process.kill(-p.pid, signal); } catch { p.kill(signal); } } };
+let stopped = null;
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => { stopped = signal; queue.length = 0; signalAll(signal); });
 let failed = 0, passTotal = 0;
 
 function runOne(s) {
   return new Promise((resolve) => {
     const start = Date.now();
-    const p = spawn(s.cmd, s.args, { cwd: path.dirname(TESTS), stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(s.cmd, s.args, { cwd: path.dirname(TESTS), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', env: { ...process.env, TMPDIR: TMP, TEMP: TMP, TMP } });
+    const child = p;
+    running.add(child);
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { out += d; });
     p.on('close', (code) => {
+      running.delete(child);
       // a suite can print several "N pass, M fail" lines, one per part
       const parts = [...out.matchAll(/^(\d+) pass, (\d+) fail/gm)];
       const p = parts.reduce((n, m) => n + Number(m[1]), 0), f = parts.reduce((n, m) => n + Number(m[2]), 0);
@@ -73,5 +83,13 @@ const queue = [...todo];
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
   while (queue.length) await runOne(queue.shift());
 }));
+const left = fs.readdirSync(TMP).sort();
+fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 3 });
+if (stopped) {
+  process.removeAllListeners(stopped);
+  process.kill(process.pid, stopped);
+  await new Promise(() => {});
+}
+if (left.length) console.log(`\nFAIL the suites left ${left.length} in their temporary directory:\n  ${left.join('\n  ')}`);
 console.log(`\n${todo.length - failed}/${todo.length} suites passed, ${passTotal} checks, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-process.exit(failed ? 1 : 0);
+process.exit(failed || left.length ? 1 : 0);

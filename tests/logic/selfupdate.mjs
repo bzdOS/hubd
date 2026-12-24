@@ -8,6 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { ok, mktmp, cli, done } from './_h.mjs';
 import { selfUpdate, selfUpdateTrunk, trunkVersion, prefixOf, pickAsset, installedAt, cmpSemver } from '../../hub/lib/selfupdate.mjs';
 
+process.env.npm_config_cache = mktmp();   // not the cache in the home of who runs the suite
+
 // a release tree as GitHub serves it: download/v<ver>/<asset>, latest/download/<asset>
 const R = mktmp();
 const pack = (ver) => {

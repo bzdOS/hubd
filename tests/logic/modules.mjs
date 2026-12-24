@@ -45,13 +45,11 @@ const DIRECT = {
   'hub/lib/absorb.mjs': [1, 'new files only, all removed if one fails'],
   'hub/lib/cardmerge.mjs': [1, 'scratch files in a temporary directory'],
   'hub/lib/demo.mjs': [1, 'a demo hub made from nothing'],
-  'hub/lib/keys.mjs': [1, 'written aside and renamed'],
   'hub/lib/queue/send.mjs': [1, 'the id counter, recounted from the files'],
   'hub/lib/queue/wait.mjs': [4, 'an empty own file, the offset and the waiter marks, all made again'],
   'hub/lib/queue/gc.mjs': [2, 'fold writing new files'],
   'hub/lib/scaffold.mjs': [3, 'a new team directory'],
   'hub/lib/selfupdate.mjs': [3, 'an archive unpacked in a temporary directory'],
-  'hub/lib/setup.mjs': [1, 'written aside and renamed'],
 };
 const wrong = [];
 for (const f of files.filter((f) => f !== 'hub/lib/base/fs.mjs')) {

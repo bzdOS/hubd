@@ -2,11 +2,11 @@
 // the CLI runner, ok(), and temp dirs and background processes, gone when the file exits, pass or fail.
 // A file runs alone (node tests/logic/queue.mjs) or with the rest (node tests/run.mjs).
 import fs from 'node:fs';
-import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tmpDir, beforeClean } from '../_tmp.mjs';
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const CLI = `node ${REPO}/hub/cli.mjs`;
@@ -32,17 +32,13 @@ globalThis.fetch = (url, opts = {}) => nativeFetch(url, { ...opts, headers: { ..
 let pass = 0, fail = 0;
 export const ok = (c, m) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 
-const temps = [];
-export const mktmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-t-')); temps.push(d); return d; };
+export const mktmp = () => tmpDir();
 // A process a file starts in the background (a server, a follower) is ended when the file exits,
 // pass or fail, before its temp dirs go: one that outlived a failed run kept polling a hub that
 // was gone, for hours.
 const kids = [];
 export const reap = (child) => { kids.push(child); return child; };
-process.on('exit', () => {
-  for (const c of kids) if (c.exitCode === null && c.signalCode === null) c.kill('SIGTERM');
-  for (const d of temps) fs.rmSync(d, { recursive: true, force: true });
-});
+beforeClean(() => { for (const c of kids) if (c.exitCode === null && c.signalCode === null) c.kill('SIGTERM'); });
 
 // run the CLI, never throw — capture non-zero exits (doctor exits 1 on warnings)
 export function run(args, env) {

@@ -10,6 +10,7 @@ set -u
 # it into this suite: the CLI runs below inherit it and wrote into that hub.
 for v in $(env | cut -d= -f1 | grep -E '^(HUBD_|PROJECT_HUB_DIR$)' | grep -v '^HUBD_TEST_'); do unset "$v"; done
 
+. "$(dirname "$0")/_tmp.sh"
 REPO="$(cd "$(dirname "$0")/.." && git rev-parse --show-toplevel)" || exit 1
 CLI="node $REPO/hub/cli.mjs"
 
@@ -35,14 +36,9 @@ check() {
   fi
 }
 
-TMP=$(mktemp -d)
+mktmp TMP
 export HUBD_DIR="$TMP/hub"
 mkdir -p "$TMP/hub/projects" "$TMP/proj/widget" "$TMP/proj/plain"
-
-cleanup() {
-  rm -rf "$TMP"
-}
-trap cleanup EXIT
 
 CARD="$TMP/hub/projects/widget.md"
 HIST="$TMP/hub/projects/history/widget"   # a file a day (task 397)

@@ -17,8 +17,8 @@ SCRIPT="$PWD/scripts/mesh-sync.sh"
 pass=0; fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass+1)); echo "PASS $2"; else fail=$((fail+1)); echo "FAIL $2"; fi; }
 
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+. "$(dirname "$0")/_tmp.sh"
+mktmp TMP
 export GIT_CONFIG_NOSYSTEM=1 HOME="$TMP/home"
 mkdir -p "$HOME"
 
