@@ -51,4 +51,18 @@ for (const id of [deep, mid, side]) core.runTaskUpdate({ id, status: 'done', why
 ok(core.runNext({ project: 'chat', assignee: 'chat-dev' }).task.id === old, 'now: once the goal\'s parts are done, the rest by importance again');
 ok(core.runGoal({ project: 'chat', clear: true, by: 'chat-head' }).goal === null && core.projectGoal('chat') === null, 'goal: cleared by the head');
 
+// a role switched off holds nothing: "ready now" of the goal, agenda and plan leaves its tasks out
+core.runResourceSet({ slug: 'chat-off', type: 'role', attrs: { rank: 'worker', project: 'chat', head: '[[chat-head]]' }, by: 'owner' });
+const parked = add('the push token is renewed', { assignee: 'chat-off', deadline: '2020-01-01' });
+core.runTaskUpdate({ id: epic, depends_on: [parked], status: 'open', by: 'chat-head' });
+core.runGoal({ project: 'chat', task: epic, by: 'chat-head' });
+ok(core.runGoal({ project: 'chat' }).ready.includes(parked), 'off: a live role\'s task is ready work');
+core.runResourceSet({ slug: 'chat-off', type: 'role', attrs: { status: 'off' }, by: 'owner' });
+const g2 = core.runGoal({ project: 'chat' }), ag = core.runAgenda({ project: 'chat' }), tr = core.runTrajectory({ project: 'chat' });
+ok(!g2.ready.includes(parked) && g2.off.join() === String(parked), `off: the goal names it apart, not as ready (${g2.ready} / ${g2.off})`);
+ok(ag.offRoles.some(r => r.role === 'chat-off') && !ag.agentReady.some(t => t.id === parked) && ag.overdue.some(t => t.id === parked),
+  'off: agenda does not offer it as ready work, and its date still shows');
+ok(!tr.ready.some(t => t.id === parked) && !tr.goal.ready.includes(parked) && tr.goal.off.join() === String(parked), 'off: plan agrees');
+ok(/ready now: .*; on a role switched off: #/.test(cli(['goal', 'chat'], { env }).out), 'off: the CLI says it');
+
 done();

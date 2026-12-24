@@ -5,6 +5,9 @@ The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
 ## 0.9.94 — unreleased
+- "Ready now" no longer lists a task held by a role that is switched off or retired: `goal`,
+  `agenda`, `plan`, `next` and the boards read one filter, and `goal` and `plan` name such tasks
+  apart. An overdue or due-soon task stays listed as such.
 - A task on a role switched off or retired is held by nobody, and so is what waits on it: it is
   listed with that reason, `task get` and `task list` say it beside the assignee (`assigneeOff`),
   `brief` and `agenda` count the open tasks left on each such role, and past 20 lines `brief` gives

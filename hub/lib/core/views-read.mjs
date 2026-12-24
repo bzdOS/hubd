@@ -12,7 +12,7 @@ import { activeClaims, loadClaims } from './claims-store.mjs';
 import { digestLag, journalEntries, journalSince, journalTail, lastJournalByProject } from './journal-read.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { isReviewHeld, reviewState } from './tasks-review-state.mjs';
-import { HOLD_TAGS, byUrgency, isOwnerTask } from './views-next.mjs';
+import { HOLD_TAGS, byUrgency, isOwnerTask, switchedOffHolder } from './views-next.mjs';
 
 export function runStatus(a = {}) {
   const staleDays = a.staleDays ?? 7;
@@ -173,7 +173,10 @@ export function runTrajectory(a = {}) {
   const heldIds = new Set([...open.filter(isHeld).map(t => String(t.id)), ...reviewIds]);
   const held = open.filter(isHeld);
   const graphable = open.filter(t => !isHeld(t) && !reviewIds.has(String(t.id)) && !isOwnerOnly(t));
-  const ready = graphable.filter(t => openDeps(t).length === 0);
+  const startable = graphable.filter(t => openDeps(t).length === 0);
+  const off = switchedOffHolder();   // the same filter as agenda's ready list (eligibleOpen)
+  const ready = startable.filter(t => !off(t));
+  const offHeld = startable.filter(off);
   const blocked = graphable.filter(t => openDeps(t).length > 0)
     .map(t => ({ ...short(t), waitingOn: openDeps(t) }));
 
@@ -237,8 +240,10 @@ export function runTrajectory(a = {}) {
     const closure = goalClosure(all, gid);
     const pathTo = [];
     if (depth.has(String(gid))) for (let x = String(gid); x != null; x = parent.get(x)) pathTo.unshift(x);
+    const onWay = (l) => l.filter(t => closure.has(String(t.id))).map(t => t.id);
+    const offOnWay = onWay(offHeld);
     goal = { id: gid, open: closure.size, done: byId.get(String(gid))?.status === 'done',
-      ready: ready.filter(t => closure.has(String(t.id))).map(t => t.id), path: pathTo };
+      ready: onWay(ready), path: pathTo, ...(offOnWay.length ? { off: offOnWay } : {}) };
   }
 
   return {
@@ -247,6 +252,7 @@ export function runTrajectory(a = {}) {
               ownerOnly: ownerOnly.length, cyclic: cyclic.length, depth: layers.length,
               criticalMinutes: Math.round(max) },
     ready: ready.map(short),
+    ...(offHeld.length ? { offHeld: offHeld.map(short) } : {}),
     held: held.map(short),
     awaitingReview: awaitingReview.map(short),
     ownerOnly: ownerOnly.map(short),

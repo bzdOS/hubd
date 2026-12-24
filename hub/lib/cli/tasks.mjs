@@ -20,10 +20,12 @@ command(['plan', 'trajectory'], () => {
   if (r.held && r.held.length) console.log('  HELD by the owner (not ready): ' + r.held.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING CROSS-PROJECT REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
+  if (r.offHeld) console.log('  ON A ROLE SWITCHED OFF (nobody holds, not ready): ' + r.offHeld.map(x => '#' + x.id).slice(0, 12).join(', '));
   console.log(`\nREADY NOW (${r.ready.length}):`);
   for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
   if (r.goal) console.log(r.goal.done ? `\nGOAL #${r.goal.id}: done` : `\nGOAL #${r.goal.id}: ${r.goal.open} open on the way` +
     (r.goal.ready.length ? `; ready now: ${r.goal.ready.map(id => '#' + id).join(' ')}` : '; nothing of it is ready') +
+    (r.goal.off ? `; on a role switched off: ${r.goal.off.map(id => '#' + id).join(' ')}` : '') +
     (r.goal.path.length > 1 ? `\n  path: ${r.goal.path.map(id => '#' + id).join(' → ')}` : ''));
   if (r.criticalPath.length) console.log(`\nCRITICAL PATH (${r.criticalPath.length}): ` + r.criticalPath.map(id => '#' + id).join(' → '));
   if (r.layers.length > 1) { console.log('\nUNLOCK ORDER (topo layers):'); r.layers.forEach((l, i) => console.log(`  L${i}: ${l.map(id => '#' + id).join(' ')}`)); }
@@ -256,7 +258,8 @@ command('goal', () => {
   if (r.ok) { console.log(r.goal ? `goal of ${r.project}: #${r.goal} — hub now hands out its parts first` : `goal of ${r.project} cleared`); done(0); }
   if (!r.goal) { console.log(`${r.project} has no goal: hub goal ${r.project} <task-id> --by <head>`); done(0); }
   console.log(`goal of ${r.project}: #${r.goal}${r.status ? ' (' + r.status + ')' : ''} ${r.text ? String(r.text).slice(0, 100) : ''}`);
-  console.log(`  ${r.open} open on the way; ready now: ${r.ready.length ? r.ready.map(x => '#' + x).join(' ') : 'none'}`);
+  console.log(`  ${r.open} open on the way; ready now: ${r.ready.length ? r.ready.map(x => '#' + x).join(' ') : 'none'}` +
+    (r.off ? `; on a role switched off: ${r.off.map(x => '#' + x).join(' ')}` : ''));
   done(0);
 });
 
@@ -399,6 +402,6 @@ command('agenda', () => {
   P('AGENT WORK, READY NOW', r.agentReady, line);
   P('HELD BY THE OWNER (not ready)', r.held, line);
   P('BLOCKED', r.blocked, x => line(x) + '  \u2190 waits on #' + x.waitingOn.join(' #'));
-  if (!r.counts.eligible && !r.counts.held && !r.counts.blocked) console.log('\nnothing open');
+  if (!r.counts.eligible && !r.counts.held && !r.counts.blocked && !r.offRoles) console.log('\nnothing open');
   done(0);
 });

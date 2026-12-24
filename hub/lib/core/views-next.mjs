@@ -36,12 +36,18 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
   // dropped from every column, a held task fell off the agenda altogether.
   // A task the projects it touches have not all agreed to is not ready work either (cross-project
   // review): it is returned in `reviewing`, so a caller can show it apart and not as work to take.
-  let list = open.filter(t => !blocked(t) && !isHeldTask(t) && !isReviewHeld(t));
+  // A task left on a role switched off is nobody's (nobodysWork lists it so), and "ready now" is
+  // work somebody can be expected to start: the two read one filter. An owner's button stays one.
+  const off = switchedOffHolder(), isOwner = isOwnerTask(new Set(ownerRoles()));
+  const nobodyStarts = (t) => !isOwner(t) && off(t);
+  const free = open.filter(t => !blocked(t) && !isHeldTask(t) && !isReviewHeld(t));
+  let list = free.filter(t => !nobodyStarts(t));
+  let offHeld = free.filter(nobodyStarts);
   let held = open.filter(t => !blocked(t) && isHeldTask(t));
   let reviewing = open.filter(t => !blocked(t) && !isHeldTask(t) && isReviewHeld(t));
-  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); reviewing = reviewing.filter(t => set.has(t.project)); }
-  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); reviewing = reviewing.filter(t => t.assignee === assignee); }
-  return { list, held, reviewing, blocked: open.filter(blocked), openIds };
+  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); reviewing = reviewing.filter(t => set.has(t.project)); offHeld = offHeld.filter(t => set.has(t.project)); }
+  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); reviewing = reviewing.filter(t => t.assignee === assignee); offHeld = offHeld.filter(t => t.assignee === assignee); }
+  return { list, held, reviewing, offHeld, blocked: open.filter(blocked), openIds };
 }
 
 /** Ids of the tasks an agent has started: a live claim on task:<id>. */
@@ -289,10 +295,11 @@ export function runNext(a = {}) {
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length };
   }
-  const { list, blocked, reviewing } = eligibleOpen(loadTasks().tasks, a);
+  const { list, blocked, reviewing, offHeld } = eligibleOpen(loadTasks().tasks, a);
   if (!list.length) {
     return { task: null, why: blocked.length
       ? `nothing is ready: all ${blocked.length} open task(s) here wait on something still open (hub plan shows the chain)`
+      : offHeld.length ? `nothing is ready: ${offHeld.length} open task(s) here are ${OFF_HOLDER} (hub agenda lists them)`
       : reviewing.length ? `nothing is ready: ${reviewing.length} open task(s) here wait for another project's review (hub agenda lists them)` : 'nothing open here',
       blockedCount: blocked.length, ...(reviewing.length ? { reviewingCount: reviewing.length } : {}) };
   }
@@ -367,8 +374,10 @@ export function ownerWaiting(tasks, { today = new Date().toISOString().slice(0, 
 export function runAgenda(a = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const { list, held, blocked, reviewing } = eligibleOpen(loadTasks().tasks, a);
+  const { list, held, blocked, reviewing, offHeld } = eligibleOpen(loadTasks().tasks, a);
   const sorted = [...list].sort(byUrgency(today3));
+  // a date does not stop running because the role holding the task was switched off
+  const dated = [...list, ...offHeld].sort(byUrgency(today3));
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance, deadline: t.deadline || null,
     assignee: t.assignee || null, text: (t.text || '').slice(0, 100),
     overdue: !!(t.deadline && t.deadline < today) });
@@ -376,8 +385,8 @@ export function runAgenda(a = {}) {
   const nobody = nobodysWork(loadTasks().tasks, { project: a.project ? projectSlugSet(a.project) : undefined, claimed: claimedTaskIds() });
   return {
     unowned: nobody.unowned, deadlocks: nobody.deadlocks, offRoles: nobody.offRoles,
-    overdue: sorted.filter(t => t.deadline && t.deadline < today).map(short),
-    dueSoon: sorted.filter(t => t.deadline && t.deadline >= today && t.deadline <= today3).map(short),
+    overdue: dated.filter(t => t.deadline && t.deadline < today).map(short),
+    dueSoon: dated.filter(t => t.deadline && t.deadline >= today && t.deadline <= today3).map(short),
     agentReady: sorted.filter(t => !isOwner(t)).map(short),
     ownerButtons: sorted.filter(isOwner).map(short),
     held: held.map(short),

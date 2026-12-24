@@ -211,9 +211,11 @@ export function runGoal(a = {}) {
     const tasks = loadTasks().tasks;
     const t = id ? tasks.find(x => String(x.id) === String(id)) : null;
     const closure = id ? goalClosure(tasks, id) : new Set();
-    const { list } = eligibleOpen(tasks, { project });
+    const { list, offHeld } = eligibleOpen(tasks, { project });
+    const onWay = (l) => l.filter(x => closure.has(String(x.id))).map(x => x.id);
+    const off = onWay(offHeld);
     return { project, goal: id, text: t ? t.text : null, status: t ? t.status : null, open: closure.size,
-      ready: list.filter(x => closure.has(String(x.id))).map(x => x.id) };
+      ready: onWay(list), ...(off.length ? { off } : {}) };
   }
   const by = requireAuthor(a.by, 'by');
   lawRuler(a.project, by);

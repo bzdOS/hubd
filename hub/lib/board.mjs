@@ -71,7 +71,7 @@ export function runBoard(a = {}) {
   const owners = new Set(ownerRoles());
   const tasks = loadTasks().tasks;
   const byId = new Map(tasks.map(t => [String(t.id), t]));
-  const { list: ready, blocked } = eligibleOpen(tasks);
+  const { list: ready, offHeld, blocked } = eligibleOpen(tasks);
   const readyIds = new Set(ready.map(t => String(t.id)));
   const known = (who) => !roles.size || !who || roles.has(slugify(who)) || owners.has(who);
   const isOwner = isOwnerTask(owners);
@@ -159,7 +159,8 @@ export function runBoard(a = {}) {
         const { text, ...v } = taskView(t);   // a done task is read by its title and its acceptance
         return { ...v, done: t.done, acceptance: line ? { ts: line.ts, agent: line.agent || null, kind: line.kind || null, text: firstLine(line.text, 240) } : null };
       });
-    const next = ready.filter(t => set.has(t.project)).sort(byUrgency(today3)).map(t => ({ ...taskView(t), owner: isOwner(t) }));
+    // a switched-off role's task stays on the board, marked (assigneeOff); no role row calls it ready
+    const next = [...ready, ...offHeld].filter(t => set.has(t.project)).sort(byUrgency(today3)).map(t => ({ ...taskView(t), owner: isOwner(t) }));
     const stuck = blocked.filter(t => set.has(t.project)).sort(byUrgency(today3)).map(t => ({
       ...taskView(t),
       waitingOn: (t.depends_on || []).map(String).filter(d => byId.get(d) && byId.get(d).status === 'open')
