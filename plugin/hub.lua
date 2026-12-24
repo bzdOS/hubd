@@ -126,7 +126,12 @@ local function kanban_column(kanban, column)
     if #cards == 0 then
         return nil
     end
-    return { tasks = kanban.tasks, columns = { [column] = cards } }
+    local part = { tasks = kanban.tasks, columns = { [column] = cards } }
+    -- the board shows what is done; an older client folds the column as before
+    if column == "closed" then
+        part.collapsed = false
+    end
+    return part
 end
 
 -- graph_data:start
@@ -219,6 +224,12 @@ local function graph_data(cards)
         end
     end
     return { nodes = nodes, edges = edges, critical_path = critical, items = items, critical = chain }
+end
+
+-- The graph is in the view only when some task waits for another.
+local function graph_part(cards)
+    local graph = graph_data(cards)
+    return filled(graph.edges, graph)
 end
 
 -- journal_rows:start
@@ -499,7 +510,7 @@ function hub_widget_view(room_id)
     local data = {
         open = kanban_column(kanban, "open"),
         closed = kanban_column(kanban, "closed"),
-        graph = filled(cards.items, graph_data(cards.items)),
+        graph = graph_part(cards.items),
         presence = filled(people, { people = people }),
         laws = filled(laws, { laws = laws }),
         journal = filled(tail, journal_data(tail)),
