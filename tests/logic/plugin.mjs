@@ -1,6 +1,6 @@
 // plugin.mjs — the hub plugin package (plugin/): the manifest reads and carries a version, the
 // vocabulary names widgets, and every action the view offers is one hub.lua defines. Text checks
-// only: a machine that runs the suite need not have Lua.
+// only; plugin_run.mjs runs the code.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ok, REPO, done } from './_h.mjs';
