@@ -13,7 +13,8 @@ import { ok, REPO, done } from './_h.mjs';
 const dir = process.env.HUB_PLUGIN_DIR || path.join(REPO, 'plugin');
 const lua = [process.env.LUA, 'lua5.4', 'lua5.3', 'lua', 'texlua'].filter(Boolean)
   .find((name) => spawnSync(name, ['-v']).status === 0);
-ok(!!lua, 'a Lua 5.3+ interpreter is there (apt install lua5.4, or set LUA)');
+ok(!!lua, lua ? 'a Lua 5.3+ interpreter is there'
+  : 'missing: Lua 5.4, needed to run plugin/hub.lua (apt install lua5.4 or brew install lua; or set LUA=/path)');
 
 // The vocabulary of the package, as the host hands it over.
 const roles = {};

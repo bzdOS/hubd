@@ -11,7 +11,9 @@ is welcome.
 
 ## Running it
 
-No dependencies, no build step. Node 20+.
+No npm dependencies, no build step. Node 20+, and Lua 5.4 for the suite that runs the hub
+plugin (`apt install lua5.4`, `brew install lua`; another 5.3+ interpreter works too, or set
+`LUA=/path`).
 
 ```bash
 git clone https://github.com/bzdOS/hubd && cd hubd
