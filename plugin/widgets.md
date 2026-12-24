@@ -7,3 +7,4 @@ naming the view role it serves.
 - `JournalRow` — journal
 - `PresenceStrip` — presence
 - `LawsCard` — laws
+- `GraphView` — graph

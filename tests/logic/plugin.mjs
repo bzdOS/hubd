@@ -20,6 +20,10 @@ const defined = new Set([...lua.matchAll(/^function ACTIONS\.(\w+)\(/gm)].map((m
 ok(offered.length > 0, 'the view offers actions');
 for (const id of offered) ok(defined.has(id), `the offered action ${id} is defined in hub.lua`);
 ok(/^function hub_call\(/m.test(lua), 'hub.lua has the hub_call entry');
+const get = lua.match(/^function ACTIONS\.task_get\(args\)[\s\S]*?^end$/m)?.[0] || '';
+ok(/ev\.cut == true or \(ev\.cut == nil and chars\(of\[key\]\) == OLD_HOST_CUT_CHARS\)/.test(get)
+  && /^local OLD_HOST_CUT_CHARS = 400$/m.test(lua) && /out\.complete = not \(cut\.title or cut\.text\)/.test(get),
+  'task_get is not complete for a text the host cut: marked cut, or 400 characters unmarked');
 ok(Buffer.byteLength(manifest) <= 64 * 1024 && Buffer.byteLength(lua) <= 512 * 1024, 'the package is within the size limits');
 
 done();

@@ -86,7 +86,8 @@ end
 --   input:   hub_task_cards(room_id) -> { total, items }, hub_presence() rows
 --   output:  table { tasks, columns: { open: {card...}, closed: {card...} } },
 --            card = { id, title, status, updated?, priority?, assignee?, dep?,
---            live? }; live = a fresh presence row works on the task
+--            live?, column? }; live = a fresh presence row works on the task,
+--            column = "work" for an open card with a live worker or in progress
 --   sideEffects: none
 -- kanban_data:end
 local function kanban_data(cards, present)
@@ -108,6 +109,7 @@ local function kanban_data(cards, present)
             status = c.status,
             updated = c.updated,
             live = busy[c.id],
+            column = not c.closed and (busy[c.id] or c.status == "in_progress") and "work" or nil,
         }
     end
     return { tasks = cards.total, columns = columns }
@@ -131,9 +133,11 @@ end
 --   purpose: Task graph of the room: a node per task id and an edge for every
 --            dependency a task event declares (depends_on), plus the length of
 --            the longest dependency chain (critical path; 0 without edges).
---            Cycles are cut by a visiting set.
+--            Cycles are cut by a visiting set. "items" describes the nodes an
+--            edge touches and "critical" names the tasks of the longest chain.
 --   input:   task cards from hub_task_cards(room_id).items
---   output:  table { nodes: {id...}, edges: {{from, to}...}, critical_path: number }
+--   output:  table { nodes: {id...}, edges: {{from, to}...}, critical_path: number,
+--            items: {{id, title?, state}...}, critical: {id...} }
 --   sideEffects: none
 -- graph_data:end
 local function graph_data(cards)
@@ -176,10 +180,45 @@ local function graph_data(cards)
             critical = d
         end
     end
+    local chain, items = {}, {}
     if #edges == 0 then
         critical = 0
+    else
+        local from, left = nodes, critical
+        while left > 0 do
+            local at
+            for _, n in ipairs(from) do
+                if longest(n) == left then
+                    at = n
+                    break
+                end
+            end
+            if not at then
+                break
+            end
+            chain[#chain + 1] = at
+            from, left = adj[at] or {}, left - 1
+        end
+        local known = {}
+        for _, card in ipairs(cards) do
+            known[card.id] = card
+        end
+        local seen = {}
+        for _, e in ipairs(edges) do
+            for _, id in ipairs({ e.from, e.to }) do
+                if not seen[id] then
+                    seen[id] = true
+                    local c = known[id]
+                    items[#items + 1] = {
+                        id = id,
+                        title = c and c.title or nil,
+                        state = c and (c.closed and "done" or c.status == "in_progress" and "work") or "open",
+                    }
+                end
+            end
+        end
     end
-    return { nodes = nodes, edges = edges, critical_path = critical }
+    return { nodes = nodes, edges = edges, critical_path = critical, items = items, critical = chain }
 end
 
 -- journal_rows:start
@@ -609,14 +648,22 @@ end
 --            Folds the raw events of hub_tasks (the newest ones of the scope,
 --            oldest first), so what they say is the current text. A task none
 --            of them gives a text for answers with its card's title and
---            complete = false when that title is at the card's limit.
+--            complete = false when that title is at the card's limit. A text the
+--            host cut (cut = true on its event; an older host marks nothing and
+--            cuts at 400 characters) is not complete either.
 --   input:   id, project (optional slug or room id; narrows the events read)
 --   output:  { id, title?, text?, status?, assignee?, complete }
 --   sideEffects: none (reads only)
 -- task_get:end
 local CARD_TITLE_CHARS = 160
+local OLD_HOST_CUT_CHARS = 400
 local TASK_FIELDS = { "title", "text" }
 local NOT_FIELDS = { attempt = true, review = true, retro = true, del = true }
+
+local function chars(s)
+    local _, n = s:gsub("[^\128-\191]", "")
+    return n
+end
 
 function ACTIONS.task_get(args)
     local id = required(args, "id")
@@ -624,7 +671,7 @@ function ACTIONS.task_get(args)
     if not card then
         error("unknown task " .. id, 0)
     end
-    local out = { id = id }
+    local out, cut = { id = id }, {}
     for _, ev in ipairs(hub_tasks(named_project(args) or "!hubd-hub:hubd")) do
         if (ev.id or ev.task) == id and not NOT_FIELDS[ev.ev] then
             local of = type(ev.t) == "table" and ev.t
@@ -633,15 +680,15 @@ function ACTIONS.task_get(args)
             for _, key in ipairs(TASK_FIELDS) do
                 if type(of[key]) == "string" and of[key] ~= "" then
                     out[key] = of[key]
+                    cut[key] = ev.cut == true or (ev.cut == nil and chars(of[key]) == OLD_HOST_CUT_CHARS)
                 end
             end
         end
     end
-    out.complete = true
+    out.complete = not (cut.title or cut.text)
     if not (out.title or out.text) then
         out.title = card.title
-        local _, chars = card.title:gsub("[^\128-\191]", "")
-        out.complete = chars < CARD_TITLE_CHARS
+        out.complete = chars(card.title) < CARD_TITLE_CHARS
     end
     out.status = card.status
     out.assignee = card.assignee
