@@ -4,149 +4,87 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
-## 0.9.94 — unreleased
-- "Ready now" no longer lists a task held by a role that is switched off or retired: `goal`,
-  `agenda`, `plan`, `next` and the boards read one filter, and `goal` and `plan` name such tasks
-  apart. An overdue or due-soon task stays listed as such.
-- A task on a role switched off or retired is held by nobody, and so is what waits on it: it is
-  listed with that reason, `task get` and `task list` say it beside the assignee (`assigneeOff`),
-  `brief` and `agenda` count the open tasks left on each such role, and past 20 lines `brief` gives
-  counts instead of the list.
-- `hub presence` and `hub doctor` age a node by what it last exchanged with the hub (beat, state
-  refs, sync commit), not by its role registry: a node with its roles switched off no longer reads
-  as STALE. `coverage` gains `exchangeAgeMin`.
-- A task that waits, down the chain, on a task someone holds is no longer listed as held by nobody.
-- **Node state can travel outside the branch.** Files a node rewrites about itself made most of the
-  commits and merges of a busy hub. A `state-refs` file in the hub names the families that move to
-  `refs/state/<node>`, one commit per node with no history; peers lay them at the same paths. Off by
-  default, and held while any node seen in the last `HUBD_SYNC_STATE_WAIT_DAYS` days has not
-  published its ref: an older `mesh-sync.sh` would lose the others' files.
-- **A sync no longer stays broken on what a killed git left.** Abandoned `*.lock` files and an empty
-  or unreadable `ORIG_HEAD` are moved to `.git/hubd-quarantine/`; a lock a running git may hold stays.
-  The same holds for locks in a bare mirror in a local folder, where one stops every node.
-- **A queue block acked before it was handed out is closed.** `queue ack` answered "acked", the
-  block stayed pending and the next `wait` handed it out. What lies past a reader's cursor now
-  counts and is handed out only if it is not acked, wherever the ack was made: `wait`, `list`,
-  `status`, the brief and audit counts, the sender's unread limit, `doctor` and the owner's items.
-  A broadcast role is the exception: one reader's ack says nothing about another, so each still
-  reads the block.
-- **A file that cannot be read is no longer written over as an empty one.** A broken `claims.json`
-  read as no claims, and the next claim erased every other one. The same held for the project alias
-  map, a reader's marks and cursor, and the files a block number is counted from. Only a file that is
-  not there is empty now; a command that would write after any other failed read refuses, names the
-  file and leaves it as it was. So do a watch cursor, the stamp of a sweep, the state of a sensor
-  and of a reaction, the check-in and presence records, `rules.json`, `sense.json`, `tasks.json`
-  with no event log beside it, this node's task log segments, and, for `hub gc`, the waiter markers
-  it removes by and the read marks it drops blocks by.
-- **A hub that is not there is not an empty one.** With a mistyped or unmounted `HUBD_DIR`,
-  `status` and every list answered empty and exited 0. The CLI now asks for the directory before it
-  prints anything, the team directory included, and refuses with
-  `hub dir unreadable: <path>: <code> (chosen via ...)`; a command that writes still makes a hub that
-  does not exist yet. Over MCP it is a tool error. `doctor` reports it and goes on; `help`, `version`,
-  `setup` and `demo` need no hub. An HTTP server no longer remakes a single hub that went away.
-- **A view does not answer with part of the hub.** A card, a queue, a journal, a memory note or a
-  settings file that could not be read was skipped, and the list came out shorter with nothing said.
-  Every read of a hub file now says what it could not read. A command that only reads prints its
-  whole answer or none of it, over MCP it is a tool error, `log`-style followers print the reason
-  once and try again, and `doctor` names each such file and finishes its report.
-- **A change of a task is not lost to the clock.** Task logs are folded by minute, then by node name.
-  A task added on one node and closed on another within that minute could stay open: the close sorted
-  before the add and was dropped without a word, and a node with a slow clock lost its changes the
-  same way. An event now waits for its task's `add`. A node also stamps a change after the last one
-  it has read, by a minute at most past another node's clock, so the later of two changes wins on
-  every node. The format of the logs is the same; nodes on an older version fold the old way until
-  they are updated.
-- **The owner's queue takes only what the owner decides.** On one hub it had grown to 163 blocks, 101
-  of them unread, most of them technical questions a project's head was there to answer. A hub can
-  name the owner's classes in `limits.json` (`owner.classes`); a message to an owner role then needs
-  `--class` (`owner_class`) and the open task it is about. Without them it is refused (code
-  `owner-class`, exit 7) and the refusal names the role that decides. The message is withdrawn by
-  itself when its task closes. A hub that names no classes takes every message, as before.
-- **Reading one task no longer replays the whole ledger.** `hub task get` and `hub_task_get` ended with
-  the task's cost, and to print that one line they bound every session of the hub to its task: on a
-  hub with 60 MB of journal a read took 7.3 s of processor, and the MCP server answered nobody
-  meanwhile. The cost is `hub stats --task <id>` (`hub_stats {task}`); the read takes 0.2 s. A task
-  reference is resolved from an index instead of a scan of every task, which halves `hub stats`.
-- **A goal says what must be true for it, and how each statement is checked.** A goal was one task
-  and the tasks under it; what it meant lived in the words of whoever set it. On one hub a product's
-  schema had 259 interface elements and no scenario touched 210 of them, and a feature its owner
-  had asked for was missed because no check named it: the work list was written from breakages.
-  `hub holds <project>` (`hub_holds`, `hub_hold_set`, `hub_holds_run`) keeps the holds of the goal
-  on the goal task: one statement each, with exactly one way it is checked: a command and its
-  folder, a human (who, when), or nobody, with the reason. A hold is refused with none. A hold
-  written without the deciding words (`said`) is recorded as the writer's reading and listed apart
-  until it is confirmed. `hub holds run` runs the commands whose folder is on the node and writes
-  only a first result or a change (`--all`: every goal, for a timer). Numbers are never reused; a dropped hold keeps its reason.
-- **A task is made ready before a plain executor takes it.** A task had a memory (lessons, a dossier)
-  and no step where a strong role turned it into work a weak one can do: on one hub not one of 278
-  open tasks carried a check, the median task was two to four thousand characters of prose, and a
-  seventh of the workers' turns ended on the dispatch itself. `hub task prep <id>` (`hub_task_prep`),
-  the head's or a fleet role's, writes the prep on the task: up to seven steps, the files, one
-  check command, the traps. It reaches the worker with the task (`hub task get`, the dossier at
-  claim, `hub now --for`), and prepared work is handed out first among equally urgent tasks.
-  `hub prep [project]` (`hub_prep`) lists what to go over, worst first: a prep a later turn sent back
-  (it ended on permissions, a path, an unclear order), a task that outgrew its prep, a prep whose
-  text changed, then the unprepared; `--stats` counts turns on prepared and unprepared tasks apart.
-- **An order can wait for a time.** A worker was told to do nothing before a given hour. The queue
-  had no place for that, so the order stayed unacked, was handed out again after every turn, and
-  thirteen turns in an hour ended in "not yet", each of them waking the sender. `hub queue send
-  --not-before <time>` (`hub_queue_send` `not_before`) holds a block from the start; `hub queue defer
-  <role> <id> --until <time>` (`hub_queue_ack` `defer_until`) puts off one already handed out. Until
-  then it is neither delivered nor counted as unacked (`hub queue status --json` lists it under
-  `deferred`); then the role's next wait hands it out. The time is `2026-12-18T08:41:22Z` or a delay,
-  `90m`, `12h`, `2d`, 30 days at most; a broadcast role's messages cannot be held.
-- **A task a role reported blocked is not handed to it again until something happens on it.** A
-  worker got the same task, waiting on somebody else, some eighteen times in a day. `hub now --for`
-  passes over a task the role's newest blocked report is about, until another agent writes an entry
-  about it or the task itself changes; the count is `skipped.stood`. After a day it is asked again.
-- **A refused `VERDICT:` line says where a measurement goes.** An agent wrote what a measurement
-  showed as a verdict, was refused, and dropped the result. The refusal now names `FACT:`.
-- **A report names the orders its author left open.** A worker carried out one order in four turns,
-  filed a report each time and never acked the block, so the order was handed out again: the answer
-  said "ok" and nothing else. `hub_report` and `hub report` now name the blocks the author was
-  handed within a day and has not acked (`openBlocks`), with the call that acks them, also when the
-  report is a repeat. `hub queue ack <role>` without an id lists them.
-- **A block id is never taken outside the counter's lock.** On a node whose disk stalled, senders
-  stood in line for the id counter past the two seconds a lock waited, and each then dropped the
-  counter and numbered its block from a scan: 150 sends at once got 140 distinct ids. The counter's
-  line is now waited out (past the 30 s after which an abandoned lock is taken over), and a send
-  that still cannot have the lock is refused with "hub busy, retry".
-- **A `TASK:` line that names a task opens none.** A report line `TASK: <id> …` whose first word is
-  the id of an existing task was filed as a new task with that text, and its author then closed the
-  stub. The report now says so (`taskNamesExisting`) and opens nothing.
-- **The audit reads the ledger against itself.** A hand audit found what no pass looked at: tasks in
-  statuses the hub does not have ("closed", "in_progress"), open tasks under a project with no card,
-  the same text open twice, a goal its own open defects depended on, roles switched off in the
-  fleet and live on their cards with tasks. New findings: `task-status-unknown`,
-  `task-project-without-card`, `task-duplicate`, `goal-names-no-work`, `goal-edge-reversed`,
-  `role-silent-with-work`. `hub task update` refuses a status other than open or done.
-  `hub audit --json` prints the findings as data.
-- **A task can move to another project.** `hub task update <id> -p <project>` (MCP: `project`): a task
-  filed under a name that is no project had no way out. The target must have a card; the old
-  project stays on the task as previousProject.
-- **Ids with signs between them, or a branch name alone, are not a task.** "#pine-1208 (+ #mac-503)"
-  passed the id-only check and was filed, then closed by its own author as empty; a bare
-  `task/<branch>` was filed twice. Both are refused with what to write instead.
-- **A report's fields are not a law candidate.** The reflection block read a key as letters only, so
-  `result_ref: …` continued the rule before it, and `hub reflect --promote` listed
-  "none · result_ref: …" as candidates (×4, ×3, ×2 in one day, two of them back after the head
-  rejected them). A key now takes `_`; a rule line of "no" is no rule, as "none" is (12 candidates "no").
-- **A role card does not read a queue.** The check that refuses a send to a queue nobody reads let
-  through any role with a card: a stub card written once with no status kept a queue taking orders
-  three months after its last reader left, and a head whose card said `live` was 47 blocks deep, 53
-  days after its last read. A card still lets a role that never read take its first blocks (it is
-  about to start); a queue whose role stopped reading over `queue-reader-stale` days ago is refused
-  like any other, and the refusal says to switch the role off if it no longer runs. `--new-reader`
-  still sends.
-- **A retired role is a role gone.** A card with `status: retired` (the resource word for a role
-  replaced for good) was read as a running role: tasks went to it and its queue took blocks, fifty
-  of them for a head replaced two weeks before. It is now refused like a role switched off, toward
-  the role its card names in `heir` or `replaced_by`.
-- **A card line is written once.** Only a report sent again word for word was taken back; a worker
-  whose `DONE:` was refused sent its report again with one line added, and every `DECIDE:`, `FACT:`
-  and `COMM:` line of it landed on the card, and the decision in the journal, a second time (fifteen
-  cards held such pairs). A line already in its live section, the minute it was written aside, is
-  not written again; the response counts it as `repeated` and says to send only what is new.
+## 0.9.94 — 2026-12-24
+
+hubd keeps a team of people and AI agents on one set of plain files: a card per project, a journal,
+tasks, a queue per role, and git between machines. This release lets you write down what "done"
+means and check it, prepares work before a weaker model takes it, keeps a large hub usable on many
+machines and on devices, and closes a set of ways an answer could be shorter or older than the truth.
+
+### New
+
+- **Holds: what must be true for a goal.** `hub holds add <project>` records one statement of the goal
+  with the single way it is checked: a command in a folder, a person, or "nobody", with the reason.
+  `hub holds run` runs the commands and writes only a first result or a change. A check that exits 75
+  means "cannot measure now" and keeps the last result; one killed by its timeout reads `TIMED OUT`.
+  MCP: `hub_holds`, `hub_hold_set`, `hub_holds_run`.
+- **Task preparation.** A head writes up to seven steps, the files, one check command and the traps on
+  a task with `hub task prep`; the worker gets them with the task, and prepared work is handed out
+  first among equally urgent tasks. `hub prep` lists what to prepare next.
+- **Orders that wait for a time.** `hub queue send --not-before 12h` and `hub queue defer` hold a
+  message until it can be acted on.
+- **The owner's queue can be limited to what the owner decides.** Name the classes in `limits.json`
+  (`owner.classes`); a message to an owner then needs `--class` and an open task, and is withdrawn when
+  the task closes. Off until you name classes.
+- **A second repository for old history.** `hub cold` moves closed session-ledger segments into
+  `HUB/cold`, counted and checked, so that a fresh clone of the hub stays small
+  ([self-hosting](docs/self-hosting.md)).
+- **Per-node state outside the branch.** A `state-refs` file in the hub sends files that a node rewrites
+  all day to `refs/state/<node>`, with no history. Off until you write the file.
+- **A device can carry its own copy of the hub.** `scripts/device-gate.sh` gives a device an ssh key
+  that reads the hub and writes only its own ref and files, checked at push.
+- **For scripts:** `--json` on `queue wait`, `claim`, `report` and `heartbeat`; `hub role list`;
+  `hub audit --json`; `hub sessions ingest --commandcode`; `hub stats --group attempt` and `--role`;
+  `hub holds run --all` for a timer.
+- **A task can move to another project:** `hub task update <id> -p <project>`.
+- **The audit checks the ledger against itself:** unknown statuses, tasks under a project with no card,
+  duplicate tasks, a goal turned the wrong way, roles switched off that still hold work.
+
+### Fixed
+
+- **A file that cannot be read is no longer taken for empty** and written over. A broken `claims.json`
+  used to let the next claim erase all others.
+- **A missing hub is an error.** A mistyped or unmounted `HUBD_DIR` used to answer empty lists and exit 0;
+  it now says `hub dir unreadable`. A view that cannot read one of its files says which.
+- **Interrupted writes keep the old file.** A full disk could empty a queue cursor or leave half a line
+  that swallowed the next one.
+- **A task change is no longer lost between machines** when it sorted before the task's creation, or
+  came from a node with a slow clock.
+- **Sync recovers by itself** from lock files and an unreadable `ORIG_HEAD` left by a killed git; they are
+  moved to `.git/hubd-quarantine/`.
+- **Queues:** a message acked before delivery stays closed; two messages can no longer get one id on a
+  stalled disk; a role whose reader stopped long ago is refused even if its card says it runs; a retired
+  role takes no tasks or messages; in an owner's list a newer message about a task replaces the older.
+- **Work nobody can do is no longer offered as ready.** Tasks of a role that is switched off are listed
+  as held by nobody, with the reason; a task a role reported blocked is not handed to it again until
+  there is news.
+- **A node is not `STALE` while it still syncs,** whatever its roles are doing.
+- **Reading one task is fast again** on a large journal (seconds to a fraction of a second).
+- **Reports:** the answer names your messages still unacked; a card line is not written twice; a report
+  field is not mistaken for a team rule; a worker's `NEXT:` or `DECIDE:` no longer replaces its head's,
+  it is kept as a proposal; an obstacle without a measure is recorded as "not measured" instead of
+  refusing the report.
+
+### When you upgrade
+
+1. Install on every machine: `hub self-update` or `npm i -g @bzdos/hubd@0.9.94`. Then restart the MCP
+   clients, and whatever runs `hubd --http`: a running server keeps the old code. `hub upgrade` rewrites
+   `HUBD.md`.
+2. Make sure your sync runs the new `scripts/mesh-sync.sh` on every machine. Older nodes still read the
+   logs, but order a same-minute change the old way until they are updated.
+3. Check scripts for these changes of behaviour:
+   - `hub task get` no longer ends with the task's cost; use `hub stats --task <id>`.
+   - A task status is `open` or `done`; anything else is refused.
+   - A missing or unreadable hub now exits non-zero.
+   - A value flag followed by another flag (`--by --json`) is refused.
+   - A check command (`--accept`, prep, hold) that needs bash and does not call it is refused, since
+     `sh` runs it.
+   - A report line `TASK: <existing id> …` opens no new task; a task made only of ids or of a bare
+     branch name is refused.
+4. `hub cold` and `state-refs` change what the repository carries: read their order of switching in
+   [self-hosting](docs/self-hosting.md) before turning either on.
+
+No data is converted and nothing has to be migrated.
 
 ## 0.9.93 — 2026-12-16
 - **The board is live: `hub serve` pushes each change over Server-Sent Events.** The Live view re-read

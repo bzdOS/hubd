@@ -224,6 +224,23 @@ ref; the log names it. One that comes back after longer loses those files for a 
 the others see its beat and put theirs back into the branch. A client that fetches only the branch
 does not get the moved files. Emptying `state-refs` puts everything back.
 
+## A device that carries its own hub
+
+An application on a phone or a laptop can keep a copy of the hub without the rights of a node. On
+the machine that holds the common bare repository:
+
+```bash
+sh scripts/device-gate.sh add <common.git> <ssh url> <host key file> <authorized_keys> device.json
+sh scripts/device-gate.sh revoke <authorized_keys> <node>
+```
+
+`add` makes a node name and an ssh key, limits the key to git on that one repository, writes what the
+device needs to connect to `device.json` (mode 600; the private key is kept nowhere else) and prints
+the name. The host key must be `ssh-ed25519`. The device reads everything and pushes to
+`refs/nodes/<node>` only: the push is accepted when it changed nothing but the files written under its
+own name, or added the card of a new project, and its logs only grew. Every node's `mesh-sync.sh`
+then merges that ref like any node's commits.
+
 ## When mesh-sync stops
 
 A node whose sync fails says so in three places: its own log, which nobody reads on time; the line
