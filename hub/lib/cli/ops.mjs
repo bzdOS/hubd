@@ -336,7 +336,8 @@ command('install-hook', () => {
 });
 
 command('_commit-hook', () => {
-  // Hidden command: invoked from the post-commit hook. Must never break a commit.
+  // A service verb, run by the post-commit hook: the leading underscore is what keeps it out of
+  // `hub help`, and scripts/gen-reference.mjs asks no help line of such a name. Must never break a commit.
   try {
     const repoPath = args[1];
     if (!repoPath) done(0);
