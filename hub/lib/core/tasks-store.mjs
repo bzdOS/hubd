@@ -391,7 +391,7 @@ export function loadTasks() {
 function loadTasksFromDisk() {
   let cacheMtime = 0;
   try { cacheMtime = fs.statSync(TASKS).mtimeMs; } catch {}
-  if (cacheMtime < newestEventMtime()) return rebuildTaskCache();
+  if (cacheMtime <= newestEventMtime()) return rebuildTaskCache();   // equal: written within one tick of the file system's clock
   try {
     const db = JSON.parse(fs.readFileSync(TASKS, 'utf8'));
     if (db.foldVersion !== VERSION) return rebuildTaskCache();
