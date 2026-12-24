@@ -107,6 +107,37 @@ declareFlags(
   '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker', '--holder',
 );
 
+/* Every flag of the CLI that takes a value. A test holds this list to what the families read. */
+export const VALUE_FLAGS = new Set([
+  '--accept', '--addr', '--address', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--attr',
+  '--builds-on', '--by', '--cat', '--check', '--class', '--claude', '--commandcode', '--commitment', '--cost', '--covered',
+  '--cwd', '-d', '--days', '--db', '--digest', '--dir', '--empty', '--exec', '--exit-reason', '--file', '--for', '--from',
+  '--group', '-h', '--harness', '--heir', '--holder', '--hours', '--hub', '--human', '-i', '--interval', '-k', '--keep',
+  '--kind', '--law', '--lens', '--level', '--limit', '--link', '-m', '--min', '--model', '-n', '--needs', '--next',
+  '--node', '--not-before', '--note', '-o', '--of', '--omp', '--only-tags', '--opencode', '--os', '--out', '-p', '--port',
+  '--prefix', '--project', '--provider', '-q', '--reason', '--ref', '--reflect', '--reject', '--replace', '--replaces',
+  '--resource', '--result', '--retire', '--role', '--rows', '--said', '--scope', '--seconds', '--section', '--silent',
+  '--since', '--skip-tags', '--src', '--stale-days', '--state', '--status', '--step', '-t', '--tag', '--task', '--text',
+  '--timeout', '--to', '--tokens-in', '--tokens-out', '--trap', '--tried', '--ttl', '--turn', '--turn-started',
+  '--type', '--unchecked', '--until', '--vars', '--verdict', '--why', '--with', '--worker',
+]);
+// the same words as plain switches of these commands
+const SWITCH_IN = { '--replace': ['task'], '--check': ['setup', 'stats'] };
+
+/* A value flag followed by another flag of the CLI took that flag as its value: `task add "x" -p web
+ * --by --json` filed a task written by "--json". Asked once, before any command runs.
+ * -> [flag, the flag that stands where its value should] or null. */
+export function swallowedFlag() {
+  const takes = (a) => VALUE_FLAGS.has(a) && !(SWITCH_IN[a] || []).includes(cmd);
+  for (let i = 1; i < args.length - 1; i++) {
+    if (!takes(args[i])) continue;
+    const next = args[i + 1];
+    if (knownFlags.has(next) || VALUE_FLAGS.has(next)) return [args[i], next];
+    i++;
+  }
+  return null;
+}
+
 export function getFlag(name) {
   const i = args.indexOf(name);
   if (i !== -1) knownFlags.add(name);

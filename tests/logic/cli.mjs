@@ -321,4 +321,37 @@ const HL = mktmp();
   }
 }
 
+// ── a value flag never takes the flag after it, whatever the verb ──
+{
+  const SW = mktmp();
+  const env = { HUBD_DIR: SW, HUBD_TEAM_DIR: SW, HUBD_AGENT: 'dev-t' };
+  cli(['init', SW], { env });
+  cli(['task', 'add', 'the one task', '-p', 'web'], { env });
+  const before = () => fs.readdirSync(SW).filter(f => f.endsWith('.jsonl')).map(f => f + ':' + fs.readFileSync(path.join(SW, f), 'utf8')).join();
+  const was = before();
+  for (const argv of [
+    ['task', 'add', 'x', '-p', 'web', '--by', '--json'],
+    ['task', 'update', '1', '--text', '--replace', '--by', 'dev-t'],
+    ['report', '-p', 'web', '-m', 'hi', '--agent', '--json'],
+    ['next', 'go', '-p', '--json'],
+    ['heartbeat', 'dev-t', '--status', '--json'],
+    ['log', '--since', '--json'],
+  ]) {
+    const r = cli(argv, { env });
+    ok(r.code === 1 && /needs a value, but the next word is the flag/.test(r.out), `${argv.join(' ')} is refused (got ${r.out.slice(0, 90)})`);
+  }
+  ok(before() === was, 'and none of the refused commands wrote a line');
+  const sw = cli(['stats', '--check', '--json'], { env });
+  ok(!/needs a value/.test(sw.out), `stats --check is a switch there (got ${sw.out.slice(0, 90)})`);
+
+  // the guard knows the flags by a list: every flag a family reads as a value is on it
+  const { VALUE_FLAGS } = await import('../../hub/lib/cli/args.mjs');
+  const src = sourceText(...CLI_PARTS);
+  const read = [...src.matchAll(/\b(?:getFlag|getFlags|flag|str|val|each)\('(-[^']+)'\)/g)].map(m => m[1]);
+  for (const m of src.matchAll(/values: \[([^\]]*)\]/g)) read.push(...[...m[1].matchAll(/'(-[^']+)'/g)].map(x => x[1]));
+  const switches = new Set(['--json', '--apply', '--force', '--dry', '--private', '--alive', '--print', '--prompt', '--verify', '--uninstall']);
+  const off = [...new Set(read)].filter(f => !VALUE_FLAGS.has(f) && !switches.has(f));
+  ok(read.length > 100 && !off.length, `every value flag the families read is guarded (${read.length} reads, missing: ${off.join(' ') || 'none'})`);
+}
+
 done();

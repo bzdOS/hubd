@@ -13,8 +13,8 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
 
 ### New
 
-- **Holds: what must be true for a goal.** `hub holds add <project>` records one statement of the goal
-  with the single way it is checked: a command in a folder, a person, or "nobody", with the reason.
+- **Holds: what must be true for a goal.** Once a project has a goal (`hub goal <project> <task> --by <head>`),
+  `hub holds add <project>` records one statement of it with the single way it is checked: a command in a folder, a person, or "nobody", with the reason.
   `hub holds run` runs the commands and writes only a first result or a change. A check that exits 75
   means "cannot measure now" and keeps the last result; one killed by its timeout reads `TIMED OUT`.
   MCP: `hub_holds`, `hub_hold_set`, `hub_holds_run`.
@@ -24,28 +24,31 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
 - **Orders that wait for a time.** `hub queue send --not-before 12h` and `hub queue defer` hold a
   message until it can be acted on.
 - **The owner's queue can be limited to what the owner decides.** Name the classes in `limits.json`
-  (`owner.classes`); a message to an owner then needs `--class` and an open task, and is withdrawn when
-  the task closes. Off until you name classes.
+  (`owner.classes`); a message to a role listed in `owner-roles.json` or `owner.roles` then needs `--class`
+  and an open task, and is withdrawn when the task closes. Off until you name classes.
 - **A second repository for old history.** `hub cold` moves closed session-ledger segments into
-  `HUB/cold`, counted and checked, so that a fresh clone of the hub stays small
-  ([self-hosting](docs/self-hosting.md)).
+  `HUB/cold`, counted and checked, so that a clone of depth 1 is smaller. The history of the hub itself
+  keeps what it had ([self-hosting](docs/self-hosting.md)).
 - **Per-node state outside the branch.** A `state-refs` file in the hub sends files that a node rewrites
-  all day to `refs/state/<node>`, with no history. Off until you write the file.
+  all day to `refs/state/<node>`, with no history. Off until you write the file; an updated node pushes
+  an empty `refs/state/<node>` before that, which is how the others know it is ready.
 - **A device can carry its own copy of the hub.** `scripts/device-gate.sh` gives a device an ssh key
-  that reads the hub and writes only its own ref and files, checked at push.
+  that reads the hub and pushes one ref of its own, with its own files and at most the card of a new
+  project, checked at push.
 - **For scripts:** `--json` on `queue wait`, `claim`, `report` and `heartbeat`; `hub role list`;
   `hub audit --json`; `hub sessions ingest --commandcode`; `hub stats --group attempt` and `--role`;
   `hub holds run --all` for a timer.
 - **A task can move to another project:** `hub task update <id> -p <project>`.
 - **The audit checks the ledger against itself:** tasks under a project with no card,
-  duplicate tasks, a goal turned the wrong way, roles switched off that still hold work.
+  duplicate tasks, a goal turned the wrong way, roles that hold open tasks and have been silent for long.
 
 ### Fixed
 
 - **A file that cannot be read is no longer taken for empty** and written over. A broken `claims.json`
   used to let the next claim erase all others.
-- **A missing hub is an error.** A mistyped or unmounted `HUBD_DIR` used to answer empty lists and exit 0;
-  it now says `hub dir unreadable`. A view that cannot read one of its files says which.
+- **A missing hub is not an empty one.** With a mistyped or unmounted `HUBD_DIR` the commands that only
+  read used to answer empty lists and exit 0; they now say `hub dir unreadable`. A command that writes
+  still creates a hub that does not exist yet. A view that cannot read one of its files says which.
 - **Interrupted writes keep the old file.** A full disk could empty a queue cursor or leave half a line
   that swallowed the next one.
 - **A task change is no longer lost between machines** when it sorted before the task's creation, or
@@ -78,13 +81,19 @@ machines and on devices, and closes a set of ways an answer could be shorter or 
 3. Check scripts for these changes of behaviour:
    - `hub task get` no longer ends with the task's cost; use `hub stats --task <id>`.
    - A task status is `open` or `done`; anything else is refused.
-   - A missing or unreadable hub now exits non-zero.
+   - A command that only reads exits non-zero when the hub is missing or unreadable; on a new machine
+     run `hub init` before `hub status`.
+   - A send to a role whose reader stopped long ago is refused, even if its card says it runs
+     (`--new-reader` sends anyway).
+   - A worker's `DECIDE:` under a live head, and its `NEXT:` over its head's step, are filed as proposals.
    - A value flag followed by another flag (`--by --json`) is refused.
    - A check command (`--accept`, prep, hold) that needs bash and does not call it is refused, since
      `sh` runs it.
    - A report line `TASK: <existing id> …` opens no new task; a task made only of ids or of a bare
      branch name is refused.
-4. `hub cold` and `state-refs` change what the repository carries: read their order of switching in
+4. The role templates in `prompts/meta/` changed: render your roles' rules again and compare
+   (`hub prompts render <template> --vars … --check <file>`).
+5. `hub cold` and `state-refs` change what the repository carries: read their order of switching in
    [self-hosting](docs/self-hosting.md) before turning either on.
 
 No data is converted and nothing has to be migrated.

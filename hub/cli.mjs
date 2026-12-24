@@ -7,7 +7,7 @@
  * This file is the entry alone: it takes the command word, loads the one family of lib/cli/ that registers
  * it, and runs it. The loading is by family and happens here only; inside a module imports are static.
  */
-import { args, cmd, die, done, holdOutput } from './lib/cli/args.mjs';
+import { args, cmd, die, done, holdOutput, swallowedFlag } from './lib/cli/args.mjs';
 import { COMMANDS, FAMILY_OF } from './lib/cli/registry.mjs';
 import { setReadOnly } from './lib/base/env.mjs';
 import { requireHubDir } from './lib/base/fs.mjs';
@@ -49,6 +49,8 @@ function readOnlyRun() {
 /* These work without a hub. doctor is here because it reports what is wrong with one. */
 const NEEDS_NO_HUB = new Set(['help', '--help', 'version', '--version', '-v', 'self-update', 'setup', 'demo', 'doctor']);
 const reading = readOnlyRun();
+const swallowed = FAMILY_OF.has(cmd) && !args.includes('--help') && swallowedFlag();
+if (swallowed) die(`flag ${swallowed[0]} needs a value, but the next word is the flag ${swallowed[1]}`);
 if (FAMILY_OF.has(cmd) && !NEEDS_NO_HUB.has(cmd) && !args.includes('--help')) {
   try { requireHubDir({ mayCreate: !reading }); } catch (e) { die(e.message); }
 }

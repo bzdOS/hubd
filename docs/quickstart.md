@@ -18,12 +18,13 @@ lives where: [Concepts](concepts.md).
 
 ```bash
 npm i -g @bzdos/hubd
+hub init
 hub doctor
 ```
 
-It needs Node 18 or newer. One-off, without installing: `npx -p @bzdos/hubd hub doctor`.
-The first run creates the hub and writes `HUBD.md`, the manual for agents, from the
-installed version.
+It needs Node 18 or newer. One-off, without installing: `npx -p @bzdos/hubd hub init`.
+`hub init` creates the hub and writes `HUBD.md`, the manual for agents, from the
+installed version. A command that only reads refuses a hub that does not exist yet.
 
 On Windows, PowerShell's default execution policy refuses the `hub.ps1` shim npm puts
 on the PATH ("running scripts is disabled on this system"). Type `hub.cmd` there, run

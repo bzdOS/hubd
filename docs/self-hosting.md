@@ -273,6 +273,7 @@ On the stuck node, read the exit code and the lines above it:
 | 7 | a write was left out of the commit | a commit hook in `.git/hooks` unstaged it: remove the hook |
 | 8 | this node's beat could not be written (the exchange went through) | `mesh/` or the beat file belongs to another user: make it writable by the user the sync runs as |
 | 9 | the cold repository did not sync (the hub itself did) | read the lines above the message: they are the run in `cold/`, with its own exit code from this table |
+| 10 | with `state-refs` on, this node's state ref did not reach the mirror (the hub itself did) | read the lines above; the next run sends it again |
 
 After a crash in the middle of a sync, the usual state is a stale lock, a branch that points back in
 time, and other nodes' logs cut short. With the timer stopped (or `hub freeze`):

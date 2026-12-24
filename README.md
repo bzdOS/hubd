@@ -102,7 +102,7 @@ hub gc               # everything that piled up, by class; touches nothing witho
 hub self-update      # install the latest release, checked against its SHA256SUMS
 hub serve            # the read-only board on localhost, live over Server-Sent Events
 hub demo [dir]       # an invented team's week in a folder of its own, to look at first
-# one-off, without install: npx -p @bzdos/hubd hub status
+# one-off, without install: npx -p @bzdos/hubd hub init (then any command the same way)
 ```
 
 Connect your agent (any MCP client):
