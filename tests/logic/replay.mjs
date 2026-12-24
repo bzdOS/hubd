@@ -71,6 +71,9 @@ function day() {
     .replace(/\b\d\d:\d\d(:\d\d)?\b/g, '<clock>')
     .replace(/\b1[6-9]\d{11}(\.\d+)?\b/g, '<ms>')
     .replace(/("(?:pid|ppid)": ?)\d+/g, '$1<pid>')
+    // a card's size counts the paths in it, which are as long as the temporary directory's name
+    .replace(/(Facts \(auto\): )\d+ B, [+-]\d+/g, '$1<size>')
+    .replace(/("op":"sync","bytes":)\d+(,"delta":)-?\d+/g, '$1<size>$2<size>')
     .replace(/\b\d+(\.\d+)? ?(ms|sec|seconds|min) ago\b/g, '<ago>')
     .replace(/\b(\d+h )?\d+m left\b/g, '<left>')
     .replace(/("(?:ageMs|ageSec|ageMin|age_ms|sinceMs)": ?)\d+(\.\d+)?/g, '$1<age>');

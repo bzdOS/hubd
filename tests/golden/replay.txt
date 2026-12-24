@@ -559,7 +559,7 @@ $ hub log orchard  [0]
 <time> [orchard/alder] decision: goal of orchard: #cedar-2 [card Goal: 794 B, +51]
 <time> [orchard/alder] decision: hold 1 of the goal #cedar-2 added [reading, human]: the trees are pruned
 <time> [orchard/alder] decision: lime before rain — it sinks in [card Decisions: 876 B, +53]
-<time> [orchard/alder] sync: synced with digest [card Digest, Facts (auto): 963 B, +77]
+<time> [orchard/alder] sync: synced with digest [card Digest, Facts (auto): <size>]
 <time> [orchard/alder] note: a kept word
 <time> [orchard/alder] note: card set: A small orchard. [card Digest: 539 B, new]
 <time> [orchard/alder] card: card reported: FACT · NEXT — ten trees stand [card Next step: 654 B, +7]
@@ -612,7 +612,7 @@ journal.life.jsonl
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","text":"hold 1 of the goal #cedar-2 added [reading, human]: the trees are pruned","v":"<version>"}
 {"ts":"<time>","project":"pump","agent":"alder","kind":"resource","text":"resource set: pump","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"decision","text":"lime before rain — it sinks in","card":{"sections":["Decisions"],"op":"report","bytes":876,"delta":53},"v":"<version>"}
-{"ts":"<time>","project":"orchard","agent":"alder","kind":"sync","text":"synced with digest","card":{"sections":["Digest","Facts (auto)"],"op":"sync","bytes":963,"delta":77},"v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"sync","text":"synced with digest","card":{"sections":["Digest","Facts (auto)"],"op":"sync","bytes":<size>,"delta":<size>},"v":"<version>"}
 
 == journal.life.jsonl
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a kept word","private":true}
