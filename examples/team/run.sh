@@ -13,6 +13,9 @@ HUB=${HUB:-hub}
 VERBOSE=0
 [ "$1" = "-v" ] && { VERBOSE=1; shift; }
 pass=0 failed=0
+# a failed example keeps its folder for a look; a stopped run keeps none
+tmp=
+trap 'rm -rf "$tmp"; exit 143' HUP INT TERM
 for f in [0-9][0-9]-*.sh; do
   if [ $# -gt 0 ]; then
     hit=0; for w in "$@"; do case "$f" in "$w"*) hit=1;; esac; done

@@ -77,6 +77,7 @@ check() {
   [ -z "$prev" ] || s merge-base --is-ancestor "$prev" "$3" || { echo "it does not descend from what was accepted before"; return; }
   T="$(mktemp -d "${TMPDIR:-/tmp}/device-gate.XXXXXX")" || { echo "no room for the check"; return; }
   trap 'rm -rf "$T"' EXIT
+  trap 'exit 1' HUP INT TERM
   s diff-tree -r --no-renames --raw --no-abbrev "$base" "$3" > "$T/diff" || { echo "the changes cannot be read"; return; }
   set -- "$1" "$3"
   tab="$(printf '\t')"
@@ -152,6 +153,7 @@ case "${1:-}" in
     umask 077
     T="$(mktemp -d "${TMPDIR:-/tmp}/device-gate.XXXXXX")" || exit 1
     trap 'rm -rf "$T"' EXIT
+    trap 'exit 1' HUP INT TERM
     ssh-keygen -q -t ed25519 -N '' -C "$node" -f "$T/k" || die "no key was made"
     { printf '{"url":"%s","host_key":"%s","node":"%s","key":"' "$3" "$host" "$node"
       awk '{printf "%s\\n", $0}' "$T/k"; printf '"}\n'; } > "$6" || die "could not write $6"

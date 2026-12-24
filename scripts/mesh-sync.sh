@@ -270,7 +270,12 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || { echo "mesh-sync: could not take the lock $DIR/$LOCK" >&2; exit 1; }
 fi
 echo "$$" > "$LOCK/pid"; echo "$STAMP" > "$LOCK/since"
-trap 'rc=$?; rm -rf "$LOCK"; sync_exit $rc' EXIT
+# temporary files of this run, removed with the lock however it ends
+HEAL_TMP=""; GI=""
+sweep_tmp() { [ -z "$HEAL_TMP" ] || rm -f "$HEAL_TMP" "$HEAL_TMP.out"; [ -z "$GI" ] || rm -f "$GI"; rm -f .git/hubd-state.tmp; }
+trap 'rc=$?; sweep_tmp; rm -rf "$LOCK"; sync_exit $rc' EXIT
+# stopped by a signal: the same files go, and it is not counted as a failed sync
+trap 'sweep_tmp; rm -rf "$LOCK"; trap - EXIT; exit 143' HUP INT TERM
 journal_alarm() {   # journal_alarm <kind> <text> -> one line in this node's own journal
   t="$(printf '%s' "$2" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   # the cold repository has no journal anyone reads: its alarms go into the hub's
@@ -614,6 +619,7 @@ fi
 # start, unless HEAD already holds that tail. Every line of both stays; the tree's copy is kept.
 heal_lines() {
   f="$1"; h="$(mktemp "${TMPDIR:-/tmp}/hubd-heal.XXXXXX")" || return 1
+  HEAL_TMP="$h"
   git show "HEAD:$f" > "$h" 2>/dev/null || { rm -f "$h"; return 1; }
   mkdir -p "$HEAL_DIR/$(dirname "$f")" && cp -p "$f" "$HEAL_DIR/$f" || { rm -f "$h"; return 1; }
   awk 'FNR == 1 { k++ }
@@ -644,7 +650,7 @@ lost_lines() {   # lost_lines <file> <archive...> -> lines <file> lost since HEA
     awk 'FNR == 1 { f++ } f == 1 { if (FNR > 1) lost[$0] = 1; next } { delete lost[$0] }
       END { n = 0; for (l in lost) n++; print n }' - "$@"
 }
-LOST=""; GI=""
+LOST=""
 CAND="$(git diff --name-only --diff-filter=M HEAD -- '*.jsonl' 'queues/*.queue.md' 'queues/*.acks' 'projects/history/*.md' 2>/dev/null)"
 if [ -n "$CAND" ] && GI="$(mktemp "${TMPDIR:-/tmp}/hubd-sync-index.XXXXXX")"; then
   cp .git/index "$GI" 2>/dev/null || GIT_INDEX_FILE="$GI" git read-tree HEAD
@@ -785,7 +791,7 @@ state_apply() {
       grep -qxF "/$p" "$PEERS" 2>/dev/null || { echo "/$p" >> "$PEERS"; state_exclude; }
       [ "$(git hash-object --no-filters "$p" 2>/dev/null)" = "$sha" ] && continue
       case "$p" in */*) mkdir -p "${p%/*}" ;; esac
-      git cat-file blob "$sha" > .git/hubd-state.tmp || continue
+      git cat-file blob "$sha" > .git/hubd-state.tmp || { rm -f .git/hubd-state.tmp; continue; }
       [ -z "$(find . -maxdepth 0 \( -perm -g+w -o -perm -g+s \) 2>/dev/null)" ] || chmod g+rw .git/hubd-state.tmp
       mv -f .git/hubd-state.tmp "$p"
     done

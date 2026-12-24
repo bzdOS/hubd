@@ -29,11 +29,11 @@
  * Nothing here imports the hub: git runs the driver in the middle of a merge, maybe as another user,
  * and it must read three files and write one, and touch nothing else. */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { appendWhole, readText, replaceFile } from './base/fs.mjs';
 import { execGit } from './base/git.mjs';
+import { tempDir, dropTemp } from './base/temp.mjs';
 
 export const CARD_DRIVER = 'hubd-card';
 export const CARD_ATTR = `projects/*.md merge=${CARD_DRIVER}`;
@@ -68,7 +68,7 @@ function split(text) {
 /* A line merge of one section, by git itself. Clean: its result. Clashing: each clash becomes ours
  * then theirs, without a non-blank line theirs repeats from ours. */
 function lineMerge(o, a, b) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-card-'));
+  const dir = tempDir('hubd-card-');
   try {
     const f = (n, t) => { const p = path.join(dir, n); fs.writeFileSync(p, t); return p; };
     const args = ['-c', 'merge.conflictStyle=merge', 'merge-file', '-p', '--marker-size=' + SIZE,
@@ -91,7 +91,7 @@ function lineMerge(o, a, b) {
       i = end;
     }
     return { text: res.join('\n'), both: true };
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { dropTemp(dir); }
 }
 
 function marked(key, text) {

@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './base/env.mjs';
 import { requireAuthor } from './base/guard.mjs';
+import { replaceFile } from './base/fs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const NAME = 'hubd';
@@ -226,13 +227,8 @@ function backup(file) {
 // Written whole or not at all, through a symlink to where the file really is, with its mode kept.
 function writeConfig(file, conf) { writeText(file, JSON.stringify(conf, null, 2) + '\n'); }
 function writeText(file, text) {
-  const real = fs.existsSync(file) ? fs.realpathSync(file) : file;
-  fs.mkdirSync(path.dirname(real), { recursive: true });
-  const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o644;
-  const tmp = real + '.tmp-' + process.pid;
-  fs.writeFileSync(tmp, text);
-  fs.chmodSync(tmp, mode);
-  fs.renameSync(tmp, real);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  replaceFile(file, text, { mode: fs.existsSync(file) ? fs.statSync(file).mode & 0o777 : 0o644 });
 }
 
 function runNative(h, argv, cwd) {

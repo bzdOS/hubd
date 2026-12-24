@@ -89,20 +89,24 @@ VER_REPO="$(node -p "require('$REPO/package.json').version")"
 VER_BEFORE="$(node -p "require('$INSTALLED_DIR/package.json').version" 2>/dev/null || echo none)"
 echo "              repo $VER_REPO ($CANARY), installed $VER_BEFORE"
 
+LOG="$(mktemp "${TMPDIR:-/tmp}/hubd-deploy.XXXXXX")"
+trap 'rm -f "$LOG"' EXIT
+
 # --- 3. Gate on the smoke suite. Live infrastructure. -----------------------
 if [ -f "$REPO/tests/smoke_mcp.sh" ]; then
   echo "deploy-local: smoke suite first (this replaces code three agents rely on)"
-  if ! bash "$REPO/tests/smoke_mcp.sh" >/tmp/hubd-deploy-smoke.log 2>&1; then
-    echo "deploy-local: SMOKE FAILED -- not deploying. See /tmp/hubd-deploy-smoke.log" >&2
-    tail -5 /tmp/hubd-deploy-smoke.log >&2
+  if ! bash "$REPO/tests/smoke_mcp.sh" >"$LOG" 2>&1; then
+    echo "deploy-local: SMOKE FAILED -- not deploying:" >&2
+    grep '^FAIL' "$LOG" >&2 || true
+    tail -5 "$LOG" >&2
     exit 1
   fi
-  echo "              $(grep -oE '[0-9]+ pass, [0-9]+ fail' /tmp/hubd-deploy-smoke.log | tail -1)"
+  echo "              $(grep -oE '[0-9]+ pass, [0-9]+ fail' "$LOG" | tail -1)"
 fi
 
 # --- 4. Install, explicitly, where the server actually looks -----------------
-npm i -g --prefix "$PREFIX" "$REPO" >/tmp/hubd-deploy-npm.log 2>&1 || {
-  echo "deploy-local: npm install failed. See /tmp/hubd-deploy-npm.log" >&2; exit 1; }
+npm i -g --prefix "$PREFIX" "$REPO" >"$LOG" 2>&1 || {
+  echo "deploy-local: npm install failed:" >&2; cat "$LOG" >&2; exit 1; }
 
 # --- 5. Verify. npm's own "changed 1 package" is not evidence ----------------
 VER_AFTER="$(node -p "require('$INSTALLED_DIR/package.json').version" 2>/dev/null || echo none)"

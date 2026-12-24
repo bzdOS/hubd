@@ -20,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RESULTS, OBSTACLES, LEVELS, VERDICTS, EXAMPLE_RULE, SAME_RULE, PROMOTE, checkReflect, renderReflect } from '../hub/lib/reflect.mjs';
 import { templateNames, templateVars, promptDocs, META_DIR, MAX_DEPTH } from '../hub/lib/prompts.mjs';
+import { tempDir, dropTemp } from '../hub/lib/base/temp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'docs', 'reference');
@@ -635,7 +636,7 @@ function indexPage() {
 
 export function build() {
   const problems = [];
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-ref-'));
+  const tmp = tempDir('hubd-ref-');
   try {
     const dir = path.join(tmp, 'hub');
     fs.mkdirSync(dir);
@@ -660,7 +661,7 @@ export function build() {
         if (text.includes(leak)) problems.push(`${name}: holds ${leak}, which differs from machine to machine`);
     return { pages, problems };
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    dropTemp(tmp);
   }
 }
 

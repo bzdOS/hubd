@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as S from './sign.mjs';
-import { readObject } from './base/fs.mjs';
+import { readObject, replaceFile } from './base/fs.mjs';
 
 export const keyDir = () => process.env.HUBD_KEY_DIR || path.join(os.homedir(), '.config', 'hubd', 'keys');
 const keyFile = (role) => path.join(keyDir(), `${role}.json`);
@@ -22,10 +22,7 @@ export function loadRoleKey(role) {
 function writeKey(role, k) {
   const dir = keyDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const f = keyFile(role), tmp = `${f}.tmp.${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(k, null, 1) + '\n', { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, f);
+  replaceFile(keyFile(role), JSON.stringify(k, null, 1) + '\n', { mode: 0o600 });
 }
 
 /** Make the role's key here. Refused when one exists, unless `force` (the old one stops signing). */

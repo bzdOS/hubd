@@ -26,6 +26,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tempDir, dropTemp } from './base/temp.mjs';
 
 export const PKG = '@bzdos/hubd';
 export const releasesBase = () => (process.env.HUBD_RELEASES_URL || 'https://github.com/bzdOS/hubd/releases').replace(/\/+$/, '');
@@ -111,12 +112,12 @@ export async function selfUpdate({ version = 'latest', prefixes = [], dry = fals
   const sha = crypto.createHash('sha256').update(buf).digest('hex');
   if (sha !== asset.sha) throw new Error(`${asset.name}: sha256 ${sha} is not the ${asset.sha} SHA256SUMS lists — nothing installed`);
   const out = { version: asset.version, sha, url, prefixes: [] };
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-update-'));
+  const tmp = tempDir('hubd-update-');
   try {
     const tgz = path.join(tmp, asset.name);
     fs.writeFileSync(tgz, buf);
     out.prefixes = installInto(tgz, asset.version, targets, { dry, force, npm, keepNewer: !want });
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { dropTemp(tmp); }
   out.others = otherInstalls(targets).filter(x => x.version !== out.version);
   return out;
 }
@@ -175,7 +176,7 @@ export async function selfUpdateTrunk({ ref = 'main', prefixes = [], dry = false
   }
   const url = `${trunkBase()}/${commit}`;
   const buf = await get(url);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-trunk-'));
+  const tmp = tempDir('hubd-trunk-');
   try {
     fs.writeFileSync(path.join(tmp, 'src.tgz'), buf);
     const x = spawnSync('tar', ['-xzf', 'src.tgz'], { cwd: tmp, encoding: 'utf8' });
@@ -201,5 +202,5 @@ export async function selfUpdateTrunk({ ref = 'main', prefixes = [], dry = false
     out.prefixes = installInto(path.join(tmp, name), version, targets, { dry, force, npm });
     out.others = otherInstalls(targets).filter(x => x.version !== version);
     return out;
-  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  } finally { dropTemp(tmp); }
 }

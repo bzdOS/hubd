@@ -14,14 +14,14 @@
  * global WebSocket.
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from '../hub/lib/base/temp.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(REPO, 'hub', 'cli.mjs');
-const WORK = process.env.CAPTURE_DIR || path.join(os.tmpdir(), 'hubd-board-capture');
+const WORK = process.env.CAPTURE_DIR || tempDir('hubd-board-capture-');
 const HUB = path.join(WORK, 'demo-hub');
 const PORT = Number(process.env.BOARD_PORT || 7792);
 const CDP_PORT = Number(process.env.CDP_PORT || 9223);
@@ -55,6 +55,9 @@ const chrome = spawn(CHROME, [
   '--no-first-run', '--no-default-browser-check', `--user-data-dir=${path.join(WORK, 'chrome')}`, 'about:blank',
 ], { stdio: 'ignore' });
 const bye = () => { try { chrome.kill(); } catch {} try { server.kill(); } catch {} };
+// a failure or a signal ends the server and the browser before the work directory is removed
+process.prependListener('exit', bye);
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1));
 process.on('exit', bye);
 
 let wsUrl = null;
