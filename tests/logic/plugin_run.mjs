@@ -112,7 +112,13 @@ for _, w in ipairs(view.widgets) do
 end
 print("actions", #view.actions)
 print("list", #hub_call("task_list", { project = "demo" }).items)
-if CASE.cards[1] then print("get", tostring(hub_call("task_get", { id = CASE.cards[1].id }).complete)) end
+if CASE.cards[1] then
+  local one = hub_call("task_get", { id = CASE.cards[1].id })
+  print("get", tostring(one.complete))
+  local told = {}
+  for _, h in ipairs(one.history or {}) do told[#told + 1] = h.ev .. (h.status and ":" .. h.status or "") end
+  print("history", table.concat(told, ","))
+end
 `;
   const file = path.join(os.tmpdir(), `hub-plugin-${process.pid}-${name}.lua`);
   fs.writeFileSync(file, script);
@@ -137,6 +143,7 @@ if (lua) {
     'tasks without links: columns and no graph');
   ok(unlinked.widgets.some((w) => w.column === 'closed' && w.collapsed === 'false'), 'the done column is shown');
   ok(unlinked.value('list') === '2' && unlinked.value('get') === 'true', 'the list and one task answer');
+  ok(unlinked.value('history') === 'add', 'one task tells what happened to it');
 
   const reviewed = run('reviewed', CASES.reviewed);
   ok(reviewed.line('checks-a-1') === 'review agree,pending', 'the later verdict stands and a project not heard keeps the task under review');

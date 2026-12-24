@@ -839,7 +839,9 @@ end
 --            host cut (cut = true on its event; an older host marks nothing and
 --            cuts at 400 characters) is not complete either.
 --   input:   id, project (optional slug or room id; narrows the events read)
---   output:  { id, title?, text?, status?, assignee?, complete }
+--   output:  { id, title?, text?, status?, assignee?, complete, history? }:
+--            history is what happened to it among those events, oldest first,
+--            {ts, ev, status?, by?} each
 --   sideEffects: none (reads only)
 -- task_get:end
 local CARD_TITLE_CHARS = 160
@@ -858,8 +860,12 @@ function ACTIONS.task_get(args)
     if not card then
         error("unknown task " .. id, 0)
     end
-    local out, cut = { id = id }, {}
+    local out, cut, history = { id = id }, {}, {}
     for _, ev in ipairs(hub_tasks(named_project(args) or "!hubd-hub:hubd")) do
+        if (ev.id or ev.task) == id and ev.ev then
+            local patch = type(ev.patch) == "table" and ev.patch or {}
+            history[#history + 1] = { ts = ev.ts, ev = ev.ev, status = patch.status, by = ev.by }
+        end
         if (ev.id or ev.task) == id and not NOT_FIELDS[ev.ev] then
             local of = type(ev.t) == "table" and ev.t
                 or type(ev.patch) == "table" and ev.patch
@@ -879,6 +885,10 @@ function ACTIONS.task_get(args)
     end
     out.status = card.status
     out.assignee = card.assignee
+    -- an empty table has no kind of its own, so none is sent
+    if history[1] then
+        out.history = history
+    end
     return out
 end
 
