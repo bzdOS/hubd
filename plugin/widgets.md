@@ -8,3 +8,7 @@ naming the view role it serves.
 - `PresenceStrip` — presence
 - `LawsCard` — laws
 - `GraphView` — graph
+- `MorningReport` — morning
+- `WhatsNew` — whatsnew
+- `TempoLine` — tempo
+- `MachinesPlate` — machines

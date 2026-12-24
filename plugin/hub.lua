@@ -47,7 +47,7 @@ end
 -- view_parts:end
 local VIEW_PARTS = {
     "open", "journal", "closed", "graph", "attempts",
-    "morning", "whatsnew", "agenda", "thread", "presence", "laws",
+    "morning", "whatsnew", "agenda", "thread", "presence", "laws", "tempo", "machines",
 }
 local ROLE_OF = { open = "kanban", closed = "kanban" }
 
@@ -80,6 +80,81 @@ local function first_widget(vocab, role)
     return nil
 end
 
+-- The day a hub stamp falls on, as a count of days.
+local function day_of(stamp)
+    local y, m, d = tostring(stamp):match("^(%d%d%d%d)%-(%d%d)%-(%d%d)")
+    if not y then
+        return nil
+    end
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    if m < 3 then
+        y, m = y - 1, m + 12
+    end
+    return 365 * y + y // 4 - y // 100 + y // 400 + (153 * (m - 3) + 2) // 5 + d
+end
+
+-- A time of a hub line in minutes: "YYYY-MM-DD HH:MM" (or with a T), or unix
+-- seconds or milliseconds.
+local function minute_of(stamp)
+    if type(stamp) == "number" then
+        local seconds = stamp > 1e11 and stamp // 1000 or stamp
+        return day_of("1970-01-01") * 1440 + math.floor(seconds / 60)
+    end
+    local day = day_of(stamp)
+    local h, m = tostring(stamp):match("^%d+%-%d+%-%d+[ T](%d%d):(%d%d)")
+    return day and day * 1440 + (tonumber(h) or 0) * 60 + (tonumber(m) or 0)
+end
+
+-- reviews:start
+--   purpose: Where the cross-project review of each task stands. A "review"
+--            event of kind "need" opens a round and names the projects; the
+--            latest "verdict" of each of them after it is that project's word.
+--   input:   task events from hub_tasks
+--   output:  map task id -> { marks = {"agree"|"object"|"pending"...},
+--            waiting = a project has not ruled yet }, for the rounds that are
+--            not all agreed
+--   sideEffects: none
+-- reviews:end
+local function reviews(events)
+    local rounds = {}
+    for i, ev in ipairs(events) do
+        if ev.ev == "review" and type(ev.r) == "table" then
+            rounds[#rounds + 1] = { ev = ev, at = minute_of(ev.ts) or 0, i = i }
+        end
+    end
+    table.sort(rounds, function(a, b)
+        if a.at ~= b.at then
+            return a.at < b.at
+        end
+        return a.i < b.i
+    end)
+    local need, said = {}, {}
+    for _, round in ipairs(rounds) do
+        local id, r = round.ev.id, round.ev.r
+        if r.kind == "need" then
+            need[id] = not r.exempt and r.need or nil
+            said[id] = {}
+        elseif r.kind == "verdict" and r.project then
+            said[id] = said[id] or {}
+            said[id][r.project] = r.verdict
+        end
+    end
+    local out = {}
+    for id, projects in pairs(need) do
+        local marks, waiting, open = {}, false, false
+        for i, project in ipairs(projects) do
+            local verdict = said[id][project]
+            marks[i] = (verdict == "agree" or verdict == "object") and verdict or "pending"
+            waiting = waiting or marks[i] == "pending"
+            open = open or marks[i] ~= "agree"
+        end
+        if open then
+            out[id] = { marks = marks, waiting = waiting }
+        end
+    end
+    return out
+end
+
 -- kanban_data:start
 --   purpose: Kanban columns of the room's tasks; the host folds the events into
 --            cards (add plus every later patch) and bounds them.
@@ -90,7 +165,7 @@ end
 --            column = "work" for an open card with a live worker or in progress
 --   sideEffects: none
 -- kanban_data:end
-local function kanban_data(cards, present)
+local function kanban_data(cards, present, review)
     local busy = {}
     for _, p in ipairs(present) do
         if p.fresh and p.task_id and p.state ~= "waiting" and p.state ~= "exit" then
@@ -109,7 +184,11 @@ local function kanban_data(cards, present)
             status = c.status,
             updated = c.updated,
             live = busy[c.id],
-            column = not c.closed and (busy[c.id] or c.status == "in_progress") and "work" or nil,
+            checks = not c.closed and review[c.id] and review[c.id].marks or nil,
+            column = not c.closed
+                    and (review[c.id] and review[c.id].waiting and "review"
+                        or (busy[c.id] or c.status == "in_progress") and "work")
+                or nil,
         }
     end
     return { tasks = cards.total, columns = columns }
@@ -420,6 +499,87 @@ end
 --   output:  array of { id, on?, label?, fields?, writes }
 --   sideEffects: none
 -- offered:end
+local TEMPO_DAYS, TEMPO_WEEK, DAY = 14, 7, 1440
+local DONE = { done = true, closed = true }
+
+-- tempo_data:start
+--   purpose: How fast the project closes tasks. The host hands over only the
+--            newest events, so the days counted are the full days those events
+--            reach back, up to 14; the rate is over up to 7 of them and says
+--            how many. Under a full day there is no tempo. Closed of all comes
+--            from the card counts alone.
+--   input:   hub_task_cards() result, task events, hub_now() stamp
+--   output:  { closed, total, per_day = "3.2", span = days of the rate,
+--            days = {n...} oldest first, today, blocked } or nil
+--   sideEffects: none
+-- tempo_data:end
+local function tempo_data(cards, events, now)
+    local done, oldest = {}, nil
+    for _, ev in ipairs(events) do
+        local at = minute_of(ev.ts)
+        oldest = at and math.min(at, oldest or at) or oldest
+        local of = type(ev.patch) == "table" and ev.patch or type(ev.t) == "table" and ev.t or ev
+        if ev.id and of.status ~= nil then
+            done[ev.id] = DONE[of.status] and ev.ts or nil
+        end
+    end
+    local moment = minute_of(now)
+    local covered = moment and oldest and math.min(TEMPO_DAYS, (moment - oldest) // DAY) or 0
+    if covered < 1 then
+        return nil
+    end
+    local span, days, week, today = math.min(TEMPO_WEEK, covered), {}, 0, 0
+    for i = 1, covered do
+        days[i] = 0
+    end
+    for _, stamp in pairs(done) do
+        local at = minute_of(stamp)
+        local ago = at and math.max(0, moment - at) // DAY
+        if ago and ago < covered then
+            days[covered - ago] = days[covered - ago] + 1
+            week = week + (ago < span and 1 or 0)
+        end
+        today = today + (day_of(stamp) == day_of(now) and 1 or 0)
+    end
+    local blocked = 0
+    for _, c in ipairs(cards.items) do
+        if not c.closed and c.status == "blocked" then
+            blocked = blocked + 1
+        end
+    end
+    return {
+        closed = cards.total - cards.open,
+        total = cards.total,
+        per_day = string.format("%.1f", week / span),
+        span = span,
+        days = days,
+        today = today,
+        blocked = blocked,
+    }
+end
+
+-- machines_data:start
+--   purpose: How many machines write this hub now: the distinct nodes with a
+--            task event or a journal line in the last 7 days.
+--   input:   task events, journal tail, hub_now() stamp
+--   output:  { n } or nil when none
+--   sideEffects: none
+-- machines_data:end
+local function machines_data(events, tail, now)
+    local seen, n, moment = {}, 0, minute_of(now)
+    for _, list in ipairs({ events, tail }) do
+        for _, line in ipairs(list) do
+            local at = minute_of(line.ts)
+            if type(line.node) == "string" and not seen[line.node] and at and moment
+                and moment - at <= TEMPO_WEEK * DAY then
+                seen[line.node] = true
+                n = n + 1
+            end
+        end
+    end
+    return n > 0 and { n = n } or nil
+end
+
 local function words(en, ru)
     return { en = en, ru = ru }
 end
@@ -506,7 +666,14 @@ function hub_widget_view(room_id)
     local cards = hub_task_cards(room)
     local attempts = attempts_data(events, tail)
     local thread = card_data(hub_tasks(room))
-    local kanban = kanban_data(cards, present)
+    local all_events = hub_tasks(room)
+    local kanban = kanban_data(cards, present, reviews(all_events))
+    local tempo = tempo_data(cards, all_events, hub_now())
+    local morning = filled(tail, digest_data(tail))
+    if morning and tempo then
+        morning.closed_today, morning.blocked = tempo.today, tempo.blocked
+        morning.critical_path = graph_data(cards.items).critical_path
+    end
     local data = {
         open = kanban_column(kanban, "open"),
         closed = kanban_column(kanban, "closed"),
@@ -515,7 +682,9 @@ function hub_widget_view(room_id)
         laws = filled(laws, { laws = laws }),
         journal = filled(tail, journal_data(tail)),
         attempts = filled(attempts.attempts, attempts),
-        morning = filled(tail, digest_data(tail)),
+        morning = morning,
+        tempo = tempo,
+        machines = machines_data(all_events, tail, hub_now()),
         whatsnew = filled(tail, digest_data(tail)),
         -- thread_card:start
         --   purpose: Card (task root plus its answers, each with the agent

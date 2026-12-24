@@ -40,6 +40,31 @@ const filled = (cards) => ({
 const CASES = {
   empty: { cards: [], events: [], tail: [], presence: [], laws: [] },
   unlinked: filled([card('a-1'), card('a-2', { closed: true, status: 'done' })]),
+  reviewed: (() => {
+    const c = filled([card('a-1'), card('a-2', { closed: true, status: 'done' }), card('a-3', { status: 'blocked' }), card('a-4')]);
+    const need = (id) => ({ ev: 'review', id, node: 'one', ts: '2026-12-20 10:00', r: { kind: 'need', need: ['x', 'y'] } });
+    const rule = (id, project, verdict, ts, node = 'one') => ({ ev: 'review', id, node, ts, r: { kind: 'verdict', project, verdict } });
+    c.events.push(
+      need('a-1'), rule('a-1', 'x', 'agree', '2026-12-30 10:00'), rule('a-1', 'x', 'object', '2026-12-29 10:00'),
+      need('a-4'), rule('a-4', 'x', 'object', '2027-01-02 10:00', 'two'), rule('a-4', 'y', 'agree', '2027-01-02 10:00', 'two'),
+      { ev: 'set', id: 'a-2', node: 'two', ts: '2026-12-31 09:00', patch: { status: 'done' } },
+    );
+    return c;
+  })(),
+  // the host cut the tail: the events reach back three days and a bit
+  cut: (() => {
+    const c = filled([card('a-1'), card('a-2', { closed: true, status: 'done' })]);
+    c.events.splice(0, c.events.length,
+      { ev: 'set', id: 'b-1', node: 'one', ts: '2026-12-31 08:00', patch: { status: 'done' } },
+      { ev: 'set', id: 'b-3', node: 'one', ts: '2027-01-01 12:00', patch: { status: 'done' } },
+      { ev: 'set', id: 'b-2', node: 'one', ts: '2027-01-03 09:00', patch: { status: 'done' } });
+    return c;
+  })(),
+  hours: (() => {
+    const c = filled([card('a-1')]);
+    c.events.splice(0, c.events.length, { ev: 'set', id: 'b-1', node: 'one', ts: '2027-01-03 09:00', patch: { status: 'done' } });
+    return c;
+  })(),
   linked: filled([card('a-1'), card('a-2', { depends_on: ['a-1'], status: 'in_progress' }), card('a-3', { closed: true })]),
 };
 
@@ -58,6 +83,7 @@ function hub_tasks() return CASE.events end
 function hub_journal_tail() return CASE.tail end
 function hub_presence() return CASE.presence end
 function hub_laws() return CASE.laws end
+function hub_now() return "2027-01-03 10:00" end
 function hub_task_cards()
   local open = 0
   for _, c in ipairs(all()) do if not c.closed then open = open + 1 end end
@@ -71,6 +97,12 @@ for _, w in ipairs(view.widgets) do
   local column = d.columns and next(d.columns) or ""
   local work = 0
   for _, card in ipairs(d.columns and d.columns[column] or {}) do if card.column == "work" then work = work + 1 end end
+  local first = d.columns and d.columns[column] and d.columns[column][1]
+  for _, c in ipairs(d.columns and d.columns.open or {}) do
+    if c.checks then print("checks-" .. c.id, c.column or "-", table.concat(c.checks, ",")) end
+  end
+  if w.role == "tempo" then print("tempo", d.closed .. "/" .. d.total .. " " .. d.per_day .. " " .. d.span .. " " .. table.concat(d.days, ",") .. " " .. d.blocked) end
+  if w.role == "machines" then print("machines", d.n) end
   print("widget", w.role, w.type, column, d.edges and #d.edges or 0, d.items and #d.items or 0, work, tostring(d.collapsed))
 end
 print("actions", #view.actions)
@@ -87,6 +119,7 @@ if CASE.cards[1] then print("get", tostring(hub_call("task_get", { id = CASE.car
     widgets: lines.filter((l) => l[0] === 'widget').map(([, role, type, column, edges, items, work, collapsed]) =>
       ({ role, type, column, edges: +edges, items: +items, work: +work, collapsed })),
     value: (key) => lines.find((l) => l[0] === key)?.[1],
+    line: (key) => lines.find((l) => l[0] === key)?.slice(1).join(' '),
   };
 };
 
@@ -99,6 +132,17 @@ if (lua) {
     'tasks without links: columns and no graph');
   ok(unlinked.widgets.some((w) => w.column === 'closed' && w.collapsed === 'false'), 'the done column is shown');
   ok(unlinked.value('list') === '2' && unlinked.value('get') === 'true', 'the list and one task answer');
+
+  const reviewed = run('reviewed', CASES.reviewed);
+  ok(reviewed.line('checks-a-1') === 'review agree,pending', 'the later verdict stands and a project not heard keeps the task under review');
+  ok(reviewed.line('checks-a-4') === '- object,agree', 'every project ruled: no review column, the objection stays marked');
+  ok(reviewed.value('machines') === '2', 'the machines of the last week are counted');
+
+  const cut = run('cut', CASES.cut);
+  ok(cut.line('tempo') === '1/2 0.7 3 0,1,1 0', 'a cut tail is divided by the three days it reaches, closed of all from the counts');
+  ok(cut.value('machines') === '1', 'one machine');
+  const hours = run('hours', CASES.hours);
+  ok(hours.value('tempo') === undefined, 'under a day of events there is no tempo');
 
   const linked = run('linked', CASES.linked);
   const graph = linked.widgets.find((w) => w.role === 'graph');
