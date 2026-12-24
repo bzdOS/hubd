@@ -87,7 +87,14 @@ function hub_tasks() return CASE.events end
 function hub_journal_tail() return CASE.tail end
 function hub_presence() return CASE.presence end
 function hub_laws() return CASE.laws end
-if CASE.resources then function hub_resources() return CASE.resources end end
+if CASE.resources then
+  function hub_resources(_, opts)
+    if CASE.resources.kinds then
+      print("asked", tostring(opts.around), tostring(opts.depth), tostring(opts.query))
+    end
+    return CASE.resources
+  end
+end
 function hub_now() return "2027-01-03 10:00" end
 function hub_task_cards()
   local open = 0
@@ -108,10 +115,18 @@ for _, w in ipairs(view.widgets) do
   end
   if w.role == "tempo" then print("tempo", d.closed .. "/" .. d.total .. " " .. d.per_day .. " " .. d.span .. " " .. table.concat(d.days, ",") .. " " .. d.blocked) end
   if w.role == "machines" then print("machines", d.n) end
-  if w.role == "resources" then print("resources", d.total .. " " .. #d.items .. " " .. #d.edges) end
+  if w.role == "resources" then
+    print("resources", d.all .. " " .. #d.items .. " " .. #d.edges .. " " .. tostring(d.center) .. " " .. tostring(d.partial))
+  end
   print("widget", w.role, w.type, column, d.edges and #d.edges or 0, d.items and #d.items or 0, work, tostring(d.collapsed))
 end
 print("actions", #view.actions)
+for i, ask in ipairs(CASE.asks or {}) do
+  local a = hub_call("resources", ask)
+  local names = {}
+  for _, item in ipairs(a.items) do names[#names + 1] = item.slug end
+  print("ask" .. i, a.all .. " " .. a.total .. " " .. tostring(a.partial) .. " " .. tostring(a.center) .. " " .. table.concat(names, ",") .. " " .. #a.edges)
+end
 print("list", #hub_call("task_list", { project = "demo" }).items)
 if CASE.cards[1] then
   local one = hub_call("task_get", { id = CASE.cards[1].id })
@@ -158,10 +173,29 @@ if (lua) {
   const hours = run('hours', CASES.hours);
   ok(hours.value('tempo') === undefined, 'under a day of events there is no tempo');
 
-  const mapped = run('mapped', { ...CASES.unlinked, resources: { total: 2, items: [{ slug: 'relay', type: 'service' }, { slug: 'edge', type: 'host' }], edges: [{ from: 'relay', rel: 'runs_on', to: 'edge' }] } });
-  ok(mapped.value('resources') === '2 2 1' && mapped.widgets.some((w) => w.role === 'resources' && w.type === 'ResourceMap'), 'the resources of the host are drawn by their widget');
+  // a host that knows no options: it hands over its first cards, the plugin pages and walks them
+  const cards = [['a', 'host'], ['b', 'service'], ['c', 'service'], ['d', 'role'], ['e', 'role']]
+    .map(([slug, type]) => ({ slug, type }));
+  const links = [['b', 'a'], ['c', 'a'], ['d', 'b'], ['e', 'd']].map(([from, to]) => ({ from, rel: 'runs_on', to }));
+  const older = run('older', { ...CASES.unlinked, resources: { total: 221, items: cards, edges: links }, asks: [
+    { query: 'SERV' }, { type: 'role', offset: 1 }, { around: 'b', depth: 1 }, { around: 'a', depth: 2 }, { offset: 3, limit: 2 }, { around: 'gone' },
+  ] });
+  ok(older.value('resources') === '221 3 2 a true' && older.widgets.some((w) => w.role === 'resources' && w.type === 'ResourceMap'),
+    'an older host: the view shows the most linked card with its neighbours, out of the cards held');
+  ok(older.value('ask1') === '221 2 true nil b,c 0', 'an older host: search by name or kind');
+  ok(older.value('ask2') === '221 2 true nil e 0', 'an older host: one kind, a page further');
+  ok(older.value('ask3') === '221 3 true b b,a,d 2', 'an older host: a card and its neighbours');
+  ok(older.value('ask4') === '221 4 true a a,b,c,d 3', 'an older host: two steps, not three');
+  ok(older.value('ask5') === '221 5 true nil d,e 1', 'an older host: offset and limit');
+  ok(older.value('ask6') === '221 0 true nil  0', 'an older host: a card it does not hold');
+  // a host that knows them answers with kinds: its answer is passed on as it is
+  const newer = run('newer', { ...CASES.unlinked, asks: [{ query: 'x' }], resources: { total: 1, center: 'z',
+    items: [{ slug: 'z', type: 'host', degree: 40 }], edges: [], kinds: [{ type: 'host', count: 200 }, { type: 'role', count: 21 }] } });
+  ok(newer.value('resources') === '221 1 0 z false' && newer.value('ask1') === '221 1 false z z 0',
+    'a host that answers with kinds is taken at its word');
+  ok(newer.value('asked') !== undefined, 'the options reach the host');
   const bare = run('bare', { ...CASES.empty, resources: { total: 0, items: [], edges: [] } });
-  ok(bare.value('resources') === '0 0 0', 'no resource cards: the part says so');
+  ok(bare.value('resources') === '0 0 0 nil false', 'no resource cards: the part says so');
   ok(!unlinked.widgets.some((w) => w.role === 'resources'), 'a host without the call: no resources part');
 
   const linked = run('linked', CASES.linked);

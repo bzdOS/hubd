@@ -12,7 +12,7 @@
 # manifest:end
 
 name = "hub"
-version = "4"
+version = "5"
 matrix_identity = "@hubd:hubd"
 
 data = ["m.hub.project", "m.hub.task", "m.hub.journal"]

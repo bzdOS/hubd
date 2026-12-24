@@ -585,21 +585,126 @@ local function machines_data(events, tail, now)
     return n > 0 and { n = n } or nil
 end
 
--- resources_data:start
---   purpose: The resource cards of the whole hub and their links, exactly as the
---            host hands them over (names, kinds and links, nothing else of a
---            card). The part is there with no cards too, so the view can say
---            there are none; an older host has no such call and no part.
---   input:   none
---   output:  { total, items = {{slug, type}}, edges = {{from, rel, to}} } or nil
+-- resources_graph:start
+--   purpose: A part of the resource cards of the whole hub: a page of them, or
+--            one card with what is linked to it. A host that knows the
+--            options answers with `kinds` and does the work itself; an older
+--            one ignores them and hands over its first cards, and the page or
+--            the neighbourhood is then taken out of those.
+--   input:   { query?, type?, offset?, limit?, around?, depth? }; around "" is
+--            the card with the most neighbours
+--   output:  { all, total, held, partial, center?, items = {{slug, type,
+--            degree}}, edges = {{from, rel, to}}, kinds = {{type, count}} }
+--            or nil without the host call. `all` counts every card of the hub,
+--            `total` those that matched; partial: matched only among `held`.
+--            Names, kinds and links, nothing else of a card.
 --   sideEffects: none
--- resources_data:end
-local function resources_data()
+-- resources_graph:end
+local RESOURCE_OPTS = { "query", "type", "offset", "limit", "around", "depth" }
+local PAGE = 100
+
+local function neighbours(edges)
+    local near = {}
+    for _, e in ipairs(edges) do
+        if e.from ~= e.to then
+            near[e.from] = near[e.from] or {}
+            near[e.to] = near[e.to] or {}
+            near[e.from][e.to], near[e.to][e.from] = true, true
+        end
+    end
+    return near
+end
+
+local function count_of(set)
+    local n = 0
+    for _ in pairs(set or {}) do n = n + 1 end
+    return n
+end
+
+local function between(edges, listed)
+    local out = {}
+    for _, e in ipairs(edges) do
+        if listed[e.from] and listed[e.to] then out[#out + 1] = e end
+    end
+    return out
+end
+
+local function resources_graph(opts)
     if not hub_resources then
         return nil
     end
-    local graph = hub_resources("")
-    return { total = graph.total, items = graph.items, edges = graph.edges }
+    local passed = {}
+    for _, key in ipairs(RESOURCE_OPTS) do passed[key] = opts[key] end
+    local raw = hub_resources("", passed)
+    if raw.kinds then
+        local all = 0
+        for _, k in ipairs(raw.kinds) do all = all + k.count end
+        return { all = all, total = raw.total, held = #raw.items, partial = false,
+            center = raw.center, items = raw.items, edges = raw.edges, kinds = raw.kinds }
+    end
+
+    local near = neighbours(raw.edges)
+    local by_slug, per_kind, held = {}, {}, {}
+    for _, item in ipairs(raw.items) do
+        local card = { slug = item.slug, type = item.type, degree = count_of(near[item.slug]) }
+        held[#held + 1] = card
+        by_slug[card.slug] = card
+        per_kind[card.type] = (per_kind[card.type] or 0) + 1
+    end
+    local kinds = {}
+    for kind, n in pairs(per_kind) do kinds[#kinds + 1] = { type = kind, count = n } end
+    table.sort(kinds, function(a, b) return a.type < b.type end)
+    local function more_linked(a, b)
+        if a.degree ~= b.degree then return a.degree > b.degree end
+        return a.slug < b.slug
+    end
+
+    local items, total, center = {}, 0, nil
+    local limit = math.max(1, math.min(tonumber(opts.limit) or PAGE, PAGE))
+    if opts.around then
+        local first = by_slug[opts.around]
+        if opts.around == "" then
+            for _, card in ipairs(held) do
+                if not first or more_linked(card, first) then first = card end
+            end
+        end
+        if first then
+            center = first.slug
+            local seen, ring = { [center] = true }, { first }
+            items[1] = first
+            for _ = 1, math.min(tonumber(opts.depth) or 1, 2) do
+                local next_ring = {}
+                for _, card in ipairs(ring) do
+                    for slug in pairs(near[card.slug] or {}) do
+                        if by_slug[slug] and not seen[slug] then
+                            seen[slug] = true
+                            next_ring[#next_ring + 1] = by_slug[slug]
+                        end
+                    end
+                end
+                table.sort(next_ring, more_linked)
+                for _, card in ipairs(next_ring) do items[#items + 1] = card end
+                ring = next_ring
+            end
+        end
+        total = #items
+        while #items > limit do table.remove(items) end
+    else
+        local query = string.lower(opts.query or "")
+        local offset = math.max(0, tonumber(opts.offset) or 0)
+        for _, card in ipairs(held) do
+            local named = query == "" or string.find(string.lower(card.slug), query, 1, true)
+                or string.find(string.lower(card.type), query, 1, true)
+            if named and (not opts.type or card.type == opts.type) then
+                total = total + 1
+                if total > offset and #items < limit then items[#items + 1] = card end
+            end
+        end
+    end
+    local listed = {}
+    for _, card in ipairs(items) do listed[card.slug] = true end
+    return { all = raw.total, total = total, held = #held, partial = raw.total > #held,
+        center = center, items = items, edges = between(raw.edges, listed), kinds = kinds }
 end
 
 local function words(en, ru)
@@ -707,7 +812,7 @@ function hub_widget_view(room_id)
         morning = morning,
         tempo = tempo,
         machines = machines_data(all_events, tail, hub_now()),
-        resources = resources_data(),
+        resources = resources_graph({ around = "", depth = 1 }),
         whatsnew = filled(tail, digest_data(tail)),
         -- thread_card:start
         --   purpose: Card (task root plus its answers, each with the agent
@@ -921,6 +1026,11 @@ function ACTIONS.report(args)
         task = args.task,
     })
     return { project = project }
+end
+
+-- The resource screen's one call: see resources_graph.
+function ACTIONS.resources(args)
+    return resources_graph(args) or error("this host hands over no resources", 0)
 end
 
 function ACTIONS.whatsnew(args)
