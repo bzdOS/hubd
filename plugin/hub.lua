@@ -604,6 +604,50 @@ function ACTIONS.task_list(args)
     return { total = cards.total, open = cards.open, items = items }
 end
 
+-- task_get:start
+--   purpose: One task in full: the card cuts a title and keeps one line of it.
+--            Folds the raw events of hub_tasks (the newest ones of the scope,
+--            oldest first), so what they say is the current text. A task none
+--            of them gives a text for answers with its card's title and
+--            complete = false when that title is at the card's limit.
+--   input:   id, project (optional slug or room id; narrows the events read)
+--   output:  { id, title?, text?, status?, assignee?, complete }
+--   sideEffects: none (reads only)
+-- task_get:end
+local CARD_TITLE_CHARS = 160
+local TASK_FIELDS = { "title", "text" }
+local NOT_FIELDS = { attempt = true, review = true, retro = true, del = true }
+
+function ACTIONS.task_get(args)
+    local id = required(args, "id")
+    local card = hub_task_card(id)
+    if not card then
+        error("unknown task " .. id, 0)
+    end
+    local out = { id = id }
+    for _, ev in ipairs(hub_tasks(named_project(args) or "!hubd-hub:hubd")) do
+        if (ev.id or ev.task) == id and not NOT_FIELDS[ev.ev] then
+            local of = type(ev.t) == "table" and ev.t
+                or type(ev.patch) == "table" and ev.patch
+                or ev
+            for _, key in ipairs(TASK_FIELDS) do
+                if type(of[key]) == "string" and of[key] ~= "" then
+                    out[key] = of[key]
+                end
+            end
+        end
+    end
+    out.complete = true
+    if not (out.title or out.text) then
+        out.title = card.title
+        local _, chars = card.title:gsub("[^\128-\191]", "")
+        out.complete = chars < CARD_TITLE_CHARS
+    end
+    out.status = card.status
+    out.assignee = card.assignee
+    return out
+end
+
 function ACTIONS.report(args)
     local project = write_project(args)
     hub_write_journal({
