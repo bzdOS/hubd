@@ -226,12 +226,6 @@ local function graph_data(cards)
     return { nodes = nodes, edges = edges, critical_path = critical, items = items, critical = chain }
 end
 
--- The graph is in the view only when some task waits for another.
-local function graph_part(cards)
-    local graph = graph_data(cards)
-    return filled(graph.edges, graph)
-end
-
 -- journal_rows:start
 --   purpose: Journal lines as the client's JournalRow reads them: kind, text and
 --            either time (a ready string) or ts (unix seconds; hub numeric
@@ -409,6 +403,12 @@ local function filled(list, part)
         return nil
     end
     return part
+end
+
+-- The graph is in the view only when some task waits for another.
+local function graph_part(cards)
+    local graph = graph_data(cards)
+    return filled(graph.edges, graph)
 end
 
 -- offered:start
