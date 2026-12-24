@@ -16,10 +16,15 @@ const lua = [process.env.LUA, 'lua5.4', 'lua5.3', 'lua', 'texlua'].filter(Boolea
 ok(!!lua, lua ? 'a Lua 5.3+ interpreter is there'
   : 'missing: Lua 5.4, needed to run plugin/hub.lua (apt install lua5.4 or brew install lua; or set LUA=/path)');
 
-// The vocabulary of the package, as the host hands it over.
+// The vocabulary of the package as the host hands it over. Its parser knows only these roles
+// (the first one found in a line is the line's role, else "other"), so a part with any other
+// role has to be found by the widget's name.
+const HOST_ROLES = ['kanban', 'graph', 'thread', 'presence', 'laws', 'journal', 'attempts',
+  'morning', 'whatsnew', 'agenda'];
 const roles = {};
-for (const m of fs.readFileSync(path.join(dir, 'widgets.md'), 'utf8').matchAll(/^- `(\w+)` — (\w+)/gm)) {
-  (roles[m[2]] ||= []).push(m[1]);
+for (const line of fs.readFileSync(path.join(dir, 'widgets.md'), 'utf8').split('\n')) {
+  const role = HOST_ROLES.find((k) => line.toLowerCase().includes(k)) || 'other';
+  for (const [, name] of line.matchAll(/`([^`]+)`/g)) (roles[role] ||= []).push(name.trim());
 }
 
 const lit = (v) => {
@@ -113,7 +118,7 @@ if CASE.cards[1] then print("get", tostring(hub_call("task_get", { id = CASE.car
   fs.writeFileSync(file, script);
   const r = spawnSync(lua, [file], { encoding: 'utf8', timeout: 60000 });
   fs.rmSync(file, { force: true });
-  ok(r.status === 0, `${name}: the view and the read actions run${r.status === 0 ? '' : ': ' + ((r.stderr || '') + (r.stdout || '')).split('\n').find((l) => /error|attempt/i.test(l))}`);
+  ok(r.status === 0, `${name}: the view and the read actions run${r.status === 0 ? '' : ': ' + ((r.stderr || '') + (r.stdout || '')).split('\n').find((l) => /error|attempt to/i.test(l))}`);
   const lines = (r.stdout || '').trim().split('\n').map((l) => l.split('\t'));
   return {
     widgets: lines.filter((l) => l[0] === 'widget').map(([, role, type, column, edges, items, work, collapsed]) =>
@@ -137,6 +142,8 @@ if (lua) {
   ok(reviewed.line('checks-a-1') === 'review agree,pending', 'the later verdict stands and a project not heard keeps the task under review');
   ok(reviewed.line('checks-a-4') === '- object,agree', 'every project ruled: no review column, the objection stays marked');
   ok(reviewed.value('machines') === '2', 'the machines of the last week are counted');
+  ok(reviewed.widgets.some((w) => w.role === 'tempo' && w.type === 'TempoLine')
+    && reviewed.widgets.some((w) => w.role === 'machines' && w.type === 'MachinesPlate'), 'tempo and machines are drawn by their widgets');
 
   const cut = run('cut', CASES.cut);
   ok(cut.line('tempo') === '1/2 0.7 3 0,1,1 0', 'a cut tail is divided by the three days it reaches, closed of all from the counts');

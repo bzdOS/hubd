@@ -64,6 +64,10 @@ local PRESENT_WITHIN_SECS = 24 * 60 * 60
 -- fallback_widget:end
 local FALLBACK_WIDGET = "HubFallback"
 
+-- Parts whose role the host's vocabulary parser does not know (it marks them
+-- "other"): their widget is found by name.
+local OWN_WIDGET = { tempo = "TempoLine", machines = "MachinesPlate" }
+
 -- first_widget:start
 --   purpose: The widget name the vocabulary assigns to a role (first name of
 --            that role group); nil when the role has no names, so the caller
@@ -701,6 +705,9 @@ function hub_widget_view(room_id)
         local part, role = data[key], ROLE_OF[key] or key
         if part ~= nil then
             local name = first_widget(vocab, role)
+            for _, known in ipairs(OWN_WIDGET[role] and vocab.names or {}) do
+                name = known == OWN_WIDGET[role] and known or name
+            end
             local w = { role = role, composition = {} }
             for _, n in ipairs(vocab.by_role[role] or {}) do
                 w.composition[#w.composition + 1] = n
