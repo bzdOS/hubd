@@ -275,20 +275,21 @@ ONE task by id, plus what it is blocked by and what it blocks, `holding` (each o
 
 ### hub_task_prep
 
-Make a task ready for a plain executor: you (the project's head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task's text: editing the text makes it stale. Writing it again replaces it. hub_prep lists what needs one.
+Make a task ready for a plain executor: you (the project's head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task's text: editing the text makes it stale. Writing it again replaces it. When a task hub_prep lists needs no new prep (delivered and waiting, waiting on a decision, the old steps still hold), give keep, the reason in one line, instead of steps and check: the task leaves the list until its text changes or a turn after it is stopped by the dispatch. hub_prep lists what needs one.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | integer or string | yes |  |
-| `steps` | string[] | yes | 1 to 7 steps in the order they are done, each one action a worker does and can show done, at most 300 characters |
+| `steps` | string[] |  | 1 to 7 steps in the order they are done, each one action a worker does and can show done, at most 300 characters |
 | `files` | string[] |  | the files or directories the steps change, from the repository root (lib/src/a.dart); at most 12 |
-| `check` | string | yes | one shell line, run in the repository, that exits 0 only when the work is done. A command that cannot fail (true, echo) or whose last stage hides a failure (\| tail) is refused. It does not close the task: accept (hub_task_update) does that. |
+| `check` | string |  | one shell line, run in the repository, that exits 0 only when the work is done. A command that cannot fail (true, echo) or whose last stage hides a failure (\| tail) is refused. It does not close the task: accept (hub_task_update) does that. |
 | `traps` | string[] |  | what a worker would walk into: what was tried and failed, what must not be touched; at most 6 |
+| `keep` | string |  | instead of steps and check: why no new prep is written for the task as it stands now, one line of at most 300 characters |
 | `by` | string | yes |  |
 
 ### hub_prep
 
-For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep; none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.
+For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep (answer it with a new prep or with keep); none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

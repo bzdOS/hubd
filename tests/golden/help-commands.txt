@@ -80,6 +80,8 @@
                                    tasks
   task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>
                                    make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
+  task prep <id> --keep "<why>" --by <head>
+                                   record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
   task get <id> [--json]           one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
   task retag [--apply --by <you>]  move categories off the fixed list into tags (dry run without --apply)
 == sweep --help

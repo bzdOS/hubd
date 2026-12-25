@@ -17,6 +17,12 @@
  *   stale     the text changed after the prep was written
  *   returned  a turn after the prep ended on the dispatch itself (RETURN_CLASSES): prepare it again
  *   big       more turns since the prep than a prepared task should take, still open: cut it
+ *   kept      a strong role read the task as it is now and wrote no new prep, saying why
+ *
+ * `kept` is what a decision looks like to a program: written as prose in the journal it names no
+ * task a reader can trust, so the same task came back on the list every time the list was read.
+ * It is a field of the prep (`kept`: why, by, ts, mark), bound to the text like the prep, and the
+ * lessons after it are judged from it: a new text or a turn the dispatch stopped opens it again.
  *
  * Nothing here reads the hub or the clock: the caller passes the task, its lessons and the
  * limits, so the same inputs give the same state on every node (tests/logic/prep.mjs). */
@@ -63,21 +69,25 @@ export function checkPrep(a = {}, lim = PREP_LIMITS) {
 const isReturn = (r) => RETURN_CLASSES.includes(r && r.outcome_class);
 const after = (r, ts) => String(r.ts || '') > String(ts || '');
 
+const hasSteps = (p) => !!p && Array.isArray(p.steps) && p.steps.length > 0;
+
 /* Where a task's prep stands. `retros` are the task's lessons, oldest first (the fold's order).
  * A lesson by the prep's own author is the author's turn on the task, not a worker's verdict on
  * the prep, so it neither returns the prep nor counts as a turn spent under it. */
 export function prepState(t, retros = [], lim = PREP_LIMITS) {
   const p = t && t.prep;
-  if (!p || !Array.isArray(p.steps) || !p.steps.length) return { state: 'none' };
-  if (p.mark && p.mark !== textMark(t.text)) return { state: 'stale', since: p.ts || null };
-  const since = retros.filter(r => after(r, p.ts) && r.by !== p.by);
+  const kept = p && p.kept;
+  if (!kept && !hasSteps(p)) return { state: 'none' };
+  const last = kept || p;   // the last word of a strong role on this task
+  if (last.mark && last.mark !== textMark(t.text)) return { state: 'stale', since: last.ts || null };
+  const since = retros.filter(r => after(r, last.ts) && r.by !== last.by);
   const back = since.filter(isReturn);
   if (back.length) {
-    return { state: 'returned', since: p.ts || null, turns: since.length, returns: back.length,
+    return { state: 'returned', since: last.ts || null, turns: since.length, returns: back.length,
       facts: back.slice(-2).map(r => ({ ts: r.ts, by: r.by, class: r.outcome_class, learned: r.learned || '' })) };
   }
-  if (t.status === 'open' && since.length >= lim.bigTurns) return { state: 'big', since: p.ts || null, turns: since.length };
-  return { state: 'fresh', since: p.ts || null, turns: since.length };
+  if (t.status === 'open' && since.length >= lim.bigTurns) return { state: 'big', since: last.ts || null, turns: since.length };
+  return { state: kept ? 'kept' : 'fresh', since: last.ts || null, turns: since.length };
 }
 
 /* The tasks a strong role should go over, worst first: a prep a worker sent back, a task that
@@ -88,11 +98,12 @@ export function prepState(t, retros = [], lim = PREP_LIMITS) {
 const ORDER = { returned: 0, big: 1, stale: 2, none: 3 };
 export function prepQueue(tasks = [], retrosOf = () => [], { lim = PREP_LIMITS, sinceTs = '', isWorker = () => false } = {}) {
   const rows = [];
-  let fresh = 0;
+  let fresh = 0, kept = 0;
   for (const t of tasks) {
     const retros = retrosOf(t.id) || [];
     const st = prepState(t, retros, lim);
     if (st.state === 'fresh') { fresh++; continue; }
+    if (st.state === 'kept') { kept++; continue; }
     const row = { id: t.id, project: t.project || null, assignee: t.assignee || null, forWorker: !!isWorker(t.assignee),
       state: st.state, text: String(t.text || '').replace(/\s+/g, ' ').slice(0, 120) };
     if (st.state === 'none') {
@@ -105,14 +116,14 @@ export function prepQueue(tasks = [], retrosOf = () => [], { lim = PREP_LIMITS, 
     } else {
       row.turns = st.turns ?? 0; row.returns = st.returns ?? 0;
       if (st.facts) row.facts = st.facts;
-      row.preparedAt = st.since; row.preparedBy = t.prep.by || null;
+      row.preparedAt = st.since; row.preparedBy = (t.prep.kept || t.prep).by || null;
     }
     row.reason = reasonOf(row, lim);
     rows.push(row);
   }
   rows.sort((x, y) => ORDER[x.state] - ORDER[y.state] || (y.returns - x.returns) || (y.turns - x.turns) ||
     (Number(y.forWorker) - Number(x.forWorker)) || (String(x.id) < String(y.id) ? -1 : 1));
-  const counts = { fresh, none: 0, stale: 0, returned: 0, big: 0 };
+  const counts = { fresh, kept, none: 0, stale: 0, returned: 0, big: 0 };
   for (const r of rows) counts[r.state]++;
   return { counts, rows };
 }
@@ -120,7 +131,7 @@ export function prepQueue(tasks = [], retrosOf = () => [], { lim = PREP_LIMITS, 
 function reasonOf(r, lim) {
   if (r.state === 'returned') return `${r.returns} turn(s) since the prep ended on the dispatch itself: prepare it again from what they hit`;
   if (r.state === 'big') return `${r.turns} turns since the prep and still open (${lim.bigTurns} is the bound): cut it into parts`;
-  if (r.state === 'stale') return 'the text changed after the prep: read it again and prepare for the text as it is';
+  if (r.state === 'stale') return 'the text changed after the prep: read it again and prepare for the text as it is, or record why none is needed (keep)';
   if (r.big) return `not prepared, ${r.turns} turns in ${lim.windowDays} days` + (r.returns ? `, ${r.returns} of them on the dispatch itself` : '') + ': cut it into parts, prepare each';
   if (r.returns) return `not prepared, ${r.returns} of ${r.turns} turn(s) in ${lim.windowDays} days ended on the dispatch itself`;
   return r.turns ? `not prepared, ${r.turns} turn(s) in ${lim.windowDays} days` : 'not prepared, not started';
@@ -156,11 +167,12 @@ export function prepEffect(tasks = [], retrosOf = () => [], { sinceTs = '' } = {
 
 /** The prep as the lines a worker reads: the steps numbered, then files, check and traps. */
 export function renderPrep(p, state) {
-  if (!p || !Array.isArray(p.steps) || !p.steps.length) return [];
+  const kept = p && p.kept ? [`no new prep, by ${p.kept.by || '?'} ${p.kept.ts || ''}: ${p.kept.why}`] : [];
+  if (!hasSteps(p)) return kept;
   const head = `prep by ${p.by || '?'} ${p.ts || ''}`.trim() + (state && state !== 'fresh' ? ` · ${state.toUpperCase()}` : '');
   const out = [head, ...p.steps.map((s, i) => `  ${i + 1}. ${s}`)];
   if ((p.files || []).length) out.push('  files: ' + p.files.join(', '));
   if (p.check) out.push('  check: ' + p.check);
   for (const x of (p.traps || [])) out.push('  trap: ' + x);
-  return out;
+  return [...out, ...kept.map(x => '  ' + x)];
 }

@@ -27,7 +27,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
@@ -185,6 +185,7 @@ Also: `hub where`
 - `hub task done <id> --why "<ground>" [--force] --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
+- `hub task prep <id> --keep "<why>" --by <head>` — record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
@@ -451,7 +452,7 @@ The commands each flag appears with, in their usage lines.
 | `--interval` | [watch](#watch) |
 | `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
 | `-k` | [report](#report) |
-| `--keep` | [role](#role) |
+| `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |

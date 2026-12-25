@@ -127,16 +127,16 @@ command('task', () => {
     /* The prep of one task, as hub_task_prep writes it. --step, --file and --trap repeat, one value
      * each and taken whole: a step is a sentence, and splitting it at its commas (as the list flags
      * do) would make three steps of one. */
-    const PU = 'Usage: hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… [--by <role>] [--json]';
-    let pos; try { pos = positionals(2, { values: ['--step', '--file', '--check', '--trap', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + PU); }
+    const PU = 'Usage: hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… [--by <role>] [--json]\n       hub task prep <id> --keep "<why no new prep>" [--by <role>]';
+    let pos; try { pos = positionals(2, { values: ['--step', '--file', '--check', '--trap', '--keep', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + PU); }
     if (!pos[0]) die(PU);
     const each = (name) => { const out = []; for (let i = 2; i < args.length; i++) if (args[i] === name && typeof args[i + 1] === 'string') { knownFlags.add(name); out.push(args[++i]); } return out; };
-    const check = getFlag('--check');
+    const check = getFlag('--check'), keep = getFlag('--keep');
     let r;
-    try { r = runTaskPrep({ id: pos[0], steps: each('--step'), files: each('--file'), traps: each('--trap'), check: typeof check === 'string' ? check : '', by: getFlag('--by') || process.env.HUBD_AGENT || null }); }
+    try { r = runTaskPrep({ id: pos[0], steps: each('--step'), files: each('--file'), traps: each('--trap'), check: typeof check === 'string' ? check : '', keep: typeof keep === 'string' ? keep : '', by: getFlag('--by') || process.env.HUBD_AGENT || null }); }
     catch (e) { die(e.message + '\n' + PU); }
     if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
-    console.log(`prepared #${r.id} [${r.project}]` + (r.was !== 'none' ? ` (was ${r.was})` : ''));
+    console.log(`${r.prep.kept ? 'kept' : 'prepared'} #${r.id} [${r.project}]` + (r.was !== 'none' ? ` (was ${r.was})` : ''));
     for (const l of renderPrep(r.prep)) console.log(l);
     if (r.hint) console.log(r.hint);
   } else if (sub === 'update') {
@@ -374,7 +374,7 @@ command('prep', () => {
   catch (e) { die(e.message); }
   if (args.includes('--json')) { console.log(JSON.stringify(r, null, 2)); done(0); }
   const c = r.counts;
-  console.log(`${r.project || 'all projects'}: ${r.startable} task(s) a worker can start — ${c.fresh} prepared, ${c.returned} returned, ${c.big} outgrown, ${c.stale} stale, ${c.none} not prepared`);
+  console.log(`${r.project || 'all projects'}: ${r.startable} task(s) a worker can start — ${c.fresh} prepared, ${c.kept} kept, ${c.returned} returned, ${c.big} outgrown, ${c.stale} stale, ${c.none} not prepared`);
   for (const x of r.rows) {
     console.log(`  #${x.id} ${x.state.toUpperCase()}${x.assignee ? ' @' + x.assignee : ''} · ${x.reason}`);
     console.log(`      ${x.text}`);

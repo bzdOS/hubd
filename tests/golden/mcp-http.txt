@@ -442,7 +442,7 @@
   },
   {
    "name": "hub_task_prep",
-   "description": "Make a task ready for a plain executor: you (the project's head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task's text: editing the text makes it stale. Writing it again replaces it. hub_prep lists what needs one.",
+   "description": "Make a task ready for a plain executor: you (the project's head, or a fleet role) have read the task, its lessons and the code, and leave ON the task what a weaker model would otherwise have to work out: the steps in order (1 to 7, one action a line; more steps means the task is to be cut into parts), the files they touch (paths from the repository root), ONE check command that exits 0 only when the work is done, and the traps already hit. Whoever takes the task gets the prep with it (hub_task_get, the dossier at claim, hub_next for a role), and prepared tasks are handed out before unprepared ones of the same urgency. A prep is bound to the task's text: editing the text makes it stale. Writing it again replaces it. When a task hub_prep lists needs no new prep (delivered and waiting, waiting on a decision, the old steps still hold), give keep, the reason in one line, instead of steps and check: the task leaves the list until its text changes or a turn after it is stopped by the dispatch. hub_prep lists what needs one.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -477,21 +477,23 @@
       },
       "description": "what a worker would walk into: what was tried and failed, what must not be touched; at most 6"
      },
+     "keep": {
+      "type": "string",
+      "description": "instead of steps and check: why no new prep is written for the task as it stands now, one line of at most 300 characters"
+     },
      "by": {
       "type": "string"
      }
     },
     "required": [
      "id",
-     "steps",
-     "check",
      "by"
     ]
    }
   },
   {
    "name": "hub_prep",
-   "description": "For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep; none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.",
+   "description": "For a head or any strong role: the tasks of a project that a worker can start and that need going over first, worst first, each with the reason. returned = a turn after the prep ended on the dispatch itself (no right, no such path, unclear order): prepare it again from what the turn hit; big = too many turns since the prep and still open: cut it into parts; stale = the text changed after the prep (answer it with a new prep or with keep); none = never prepared (with how many turns it has already taken). Read-only. stats:true adds what the preps bought: the share of turns that ended done, and of turns that ended on the dispatch, on prepared and on unprepared tasks.",
    "inputSchema": {
     "type": "object",
     "properties": {

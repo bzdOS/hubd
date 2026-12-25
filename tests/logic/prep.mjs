@@ -37,6 +37,10 @@ const STATES = [
   ["the author's own turn does not return it", T(), [L('2026-01-10 11:00', 'head', 'path')], 'fresh'],
   ['twelve turns and still open', T(), Array.from({ length: 12 }, (_, i) => L(`2026-01-11 ${10 + i}:00`, 'dev', 'none')), 'big'],
   ['twelve turns and closed', T({ status: 'done' }), Array.from({ length: 12 }, (_, i) => L(`2026-01-11 ${10 + i}:00`, 'dev', 'none')), 'fresh'],
+  ['kept after the text changed', T({ text: 'new', prep: { ...prep, kept: { why: 'delivered', by: 'head', ts: '2026-01-11 10:00', mark: P.textMark('new') } } }), [L('2026-01-10 11:00', 'dev', 'path')], 'kept'],
+  ['kept without a prep', T({ prep: { kept: { why: 'the path is not chosen yet', by: 'head', ts: '2026-01-11 10:00', mark: P.textMark(text) } } }), [], 'kept'],
+  ['the text changed after keeping', T({ text: 'newer', prep: { ...prep, kept: { why: 'delivered', by: 'head', ts: '2026-01-11 10:00', mark: P.textMark(text) } } }), [], 'stale'],
+  ['a turn stopped by the dispatch after keeping', T({ prep: { ...prep, kept: { why: 'delivered', by: 'head', ts: '2026-01-11 10:00', mark: P.textMark(text) } } }), [L('2026-01-12 10:00', 'dev', 'path')], 'returned'],
   ['returned wins over big', T(), [...Array.from({ length: 12 }, (_, i) => L(`2026-01-11 ${10 + i}:00`, 'dev', 'none')), L('2026-01-12 10:00', 'dev', 'path')], 'returned'],
 ];
 for (const [name, t, retros, want] of STATES) { const got = P.prepState(t, retros).state; ok(got === want, `state: ${name} → ${want}` + (got === want ? '' : ` (got ${got})`)); }
@@ -57,7 +61,7 @@ ok(back.returns === 2 && back.facts.length === 2 && back.facts[1].by === 'dev2' 
     f: Array.from({ length: 12 }, (_, i) => L(`2026-01-11 ${10 + i}:00`, 'dev', 'none')) };
   const q = P.prepQueue(tasks, (id) => R[id] || [], { sinceTs: '2026-01-05 00:00', isWorker: (w) => w === 'dev' });
   ok(q.rows.map(r => r.id).join('') === 'cfdea', `list: returned, outgrown, stale, then unprepared with the stumbled one first (${q.rows.map(r => r.id).join('')})`);
-  ok(JSON.stringify(q.counts) === JSON.stringify({ fresh: 1, none: 2, stale: 1, returned: 1, big: 1 }), 'list: counts by state, the fresh one counted and not listed');
+  ok(JSON.stringify(q.counts) === JSON.stringify({ fresh: 1, kept: 0, none: 2, stale: 1, returned: 1, big: 1 }), 'list: counts by state, the fresh one counted and not listed');
   const e = q.rows.find(r => r.id === 'e');
   ok(e.turns === 1 && e.returns === 1, 'list: an unprepared task is judged by its turns inside the window only');
   ok(q.rows[0].forWorker === true && /prepare it again/.test(q.rows[0].reason) && /cut it into parts/.test(q.rows[1].reason), 'list: each row says what to do');
@@ -110,6 +114,17 @@ ok(core.runNext({ project: 'app', for: 'app-dev', skipTags: ['epic'] }).prepared
 core.runTaskUpdate({ id: t1.id, status: 'done', why: 'shipped in 1a2b3c4, exported and checked', by: 'app-head' });
 ok(/is done: a prep is for work still to be done/.test(err(() => core.runTaskPrep({ id: t1.id, ...good, by: 'app-head' }))), 'hub: a closed task takes no prep');
 
+// ── no new prep, said on the task ──
+ok(/give it alone/.test(err(() => core.runTaskPrep({ id: t2.id, ...good, keep: 'delivered', by: 'app-head' }))), 'keep: refused together with steps');
+ok(/is its head's to rule on/.test(err(() => core.runTaskPrep({ id: t2.id, keep: 'delivered', by: 'app-dev' }))), 'keep: the head\'s or a fleet role\'s, like a prep');
+const k = core.runTaskPrep({ id: t2.id, keep: 'delivered, waiting for the merge', by: 'app-head' });
+ok(k.was === 'stale' && k.prep.n === 2 && k.prep.steps.length === 1, 'keep: the prep the task had stays as written');
+q = core.runPrep({ project: 'app' });
+ok(q.counts.kept === 1 && q.counts.stale === 0 && !q.rows.some(r => r.id === t2.id), 'keep: a stale prep answered without a new one leaves the list');
+ok(/no new prep, by app-head .*waiting for the merge/.test(core.runTaskGet({ id: t2.id, dossier: true }).dossier.text), 'keep: the task says why to whoever takes it');
+core.runTaskUpdate({ id: t2.id, text: 'Show the unread counter in the title only', by: 'app-head', replace: true });
+ok(core.runPrep({ project: 'app' }).rows[0].id === t2.id, 'keep: the next change of the text puts the task back');
+
 // ── the CLI ──
 const env = { HUBD_DIR: H, HUBD_TEAM_DIR: H };
 const c1 = cli(['task', 'prep', high.id, '--step', 'read the token, then the session', '--step', 'restore the session', '--file', 'lib/auth.dart', '--check', 'dart test test/auth_test.dart', '--trap', 'the stand keeps old tokens', '--by', 'app-head'], { env });
@@ -120,6 +135,8 @@ const c3 = cli(['now', 'app', '--for', 'app-dev'], { env });
 ok(c3.code === 0 && /1\. read the token/.test(c3.out) && /prepared/.test(c3.out), 'CLI: hub now --for prints the prep with the task');
 const c4 = cli(['prep', 'app', '--stats'], { env });
 ok(c4.code === 0 && /1 prepared/.test(c4.out) && /STALE/.test(c4.out) && /unprepared: /.test(c4.out), `CLI: hub prep lists what to go over and the effect (${c4.out.split('\n')[0]})`);
+const c6 = cli(['task', 'prep', t2.id, '--keep', 'waits for the design', '--by', 'app-head'], { env });
+ok(c6.code === 0 && /^kept #/.test(c6.out) && /waits for the design/.test(c6.out), `CLI: hub task prep --keep records the reason (${c6.out.split('\n')[0]})`);
 const c5 = cli(['task', 'prep', high.id, '--step', 'x', '--by', 'app-head'], { env });
 ok(c5.code !== 0 && /check required/.test(c5.out), 'CLI: a prep with no check is refused');
 

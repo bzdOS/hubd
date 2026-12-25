@@ -2,7 +2,7 @@
 import { signTaskEvent } from '../keys.mjs';
 import { checkPrep, prepState, prepQueue, prepEffect, textMark } from '../prep.mjs';
 import { looksLikeDefect } from '../defect.mjs';
-import { JOURNAL_NODE, TASK_EVENTS, TASK_ID_PREFIX, now, slugify } from '../base/env.mjs';
+import { JOURNAL_NODE, TASK_EVENTS, TASK_ID_PREFIX, now, oneLine, slugify } from '../base/env.mjs';
 import { assertNoLeak, assertProse, requireAuthor } from '../base/guard.mjs';
 import { withLock } from '../base/fs.mjs';
 import { canonProject, projectSlugSet } from './cards-read.mjs';
@@ -202,33 +202,43 @@ export function runTaskList(a) {
 
 /** Write the prep of one task. The project's head or a fleet role only, as for an accept: the
  *  steps are an order to whoever takes the task. It replaces the prep the task had, and is bound
- *  to the task's text as it stands (a later edit of the text makes it stale). */
+ *  to the task's text as it stands (a later edit of the text makes it stale). `keep` writes no
+ *  steps: it records why the task needs no new prep as it stands (prep.mjs, `kept`). */
 export function runTaskPrep(a = {}) {
   if (a.id == null || a.id === '') throw new Error('id required: the task id as hub_task_get reports it');
   const author = requireAuthor(a.by, 'by');
   const lim = prepLimits();
-  const shape = checkPrep(a, lim);
-  for (const [k, v] of [['step', shape.steps], ['trap', shape.traps]]) for (const x of v) assertProse(x, 'prep ' + k);
+  const keep = oneLine(a.keep);
+  if (keep && ['steps', 'files', 'traps', 'check'].some(k => a[k] != null && String(a[k]) !== ''))
+    throw new Error('prep: keep says no new prep is written: give it alone, or the steps and the check without it');
+  if (keep.length > lim.trapChars) throw new Error(`prep: keep is ${keep.length} characters, ${lim.trapChars} at most: the reason in one line`);
+  const shape = keep ? null : checkPrep(a, lim);
+  if (keep) assertProse(keep, 'prep keep');
+  else for (const [k, v] of [['step', shape.steps], ['trap', shape.traps]]) for (const x of v) assertProse(x, 'prep ' + k);
   return withLock(TASK_EVENTS, () => {
     const db = loadTasks();
     const t = db.tasks.find(x => String(x.id) === String(a.id));
     if (!t) throw new Error('no task #' + a.id);
     if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status}: a prep is for work still to be done`);
     lawRuler(t.project, author, `the prep of task #${t.id}`);
+    const before = prepState(t, taskRetros(db, t.id), lim);
+    const write = (prep, said) => {
+      const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+      appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
+      rebuildTaskCache();
+      journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', text: said + (before.state !== 'none' ? `, was ${before.state}` : '') });
+      return { ok: true, id: t.id, project: t.project, prep, was: before.state };
+    };
+    if (keep) return write({ ...t.prep, kept: { why: keep, by: author, ts: now(), mark: textMark(t.text) } },
+      `~ task #${t.id} needs no new prep: ${cutTo(keep, 120)}`);
     // the check is an acceptance command in all but who runs it: one that cannot fail shows nothing
     if (TRIVIAL_ACCEPT.test(shape.check)) throw new Error(`prep: check "${shape.check}" cannot fail, so it shows nothing; name the command that fails while the work is not done`);
     const tail = acceptMuteTail(shape.check);
     if (tail) throw new Error(`prep: check: ${acceptMuteWhy(tail)}`);
     const bashOnly = acceptBashOnly(shape.check);
     if (bashOnly) throw new Error(`prep: check: ${acceptBashOnlyWhy(bashOnly)}`);
-    const before = prepState(t, taskRetros(db, t.id), lim);
-    const prep = { ...shape, by: author, ts: now(), mark: textMark(t.text), ...(t.prep ? { n: (t.prep.n || 1) + 1 } : { n: 1 }) };
-    const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
-    appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
-    rebuildTaskCache();
-    journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task',
-      text: `~ task #${t.id} prepared (${prep.steps.length} step(s), check: ${cutTo(prep.check, 80)})` + (before.state !== 'none' ? `, was ${before.state}` : '') });
-    return { ok: true, id: t.id, project: t.project, prep, was: before.state,
+    const prep = { ...shape, by: author, ts: now(), mark: textMark(t.text), ...(t.prep && t.prep.n ? { n: t.prep.n + 1 } : { n: 1 }) };
+    return { ...write(prep, `~ task #${t.id} prepared (${prep.steps.length} step(s), check: ${cutTo(prep.check, 80)})`),
       ...(t.assignee ? {} : { hint: `#${t.id} has no assignee: a worker takes it from the pool (hub now --for <role>), prepared work first.` }) };
   });
 }
@@ -251,7 +261,7 @@ export function runPrep(a = {}) {
   const limit = a.limit != null ? Math.max(1, parseInt(a.limit, 10) || 1) : 10;
   const out = { project: a.project ? canonProject(a.project) : null, startable: startable.length, counts: q.counts,
     total: q.rows.length, rows: a.full ? q.rows : q.rows.slice(0, limit), windowDays: lim.windowDays, bigTurns: lim.bigTurns,
-    how: 'hub_task_get({id, dossier:true}) for the task and what its turns hit; then hub_task_prep({id, steps, files, check, traps, by}), or cut a task marked big into parts (hub_task_add, the parts in its depends_on) and prepare the parts.' };
+    how: 'hub_task_get({id, dossier:true}) for the task and what its turns hit; then hub_task_prep({id, steps, files, check, traps, by}) — or hub_task_prep({id, keep, by}) when the task needs no new prep (delivered, waiting, the old steps hold): a decision written only in a report leaves it on this list — or cut a task marked big into parts (hub_task_add, the parts in its depends_on) and prepare the parts.' };
   if (a.stats) {
     const set = a.project ? projectSlugSet(a.project) : null;
     out.effect = prepEffect(db.tasks.filter(t => !set || set.has(t.project)), retrosOf, { sinceTs });
