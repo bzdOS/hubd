@@ -4,16 +4,31 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
-## Unreleased
+## 0.9.95 — 2026-12-26
 
-- **A task says where it stands.** `hub task stage` (MCP `hub_task_stage`) is written by whoever
-  runs the gate: awaiting review, awaiting build and tests (queued, running), back in work with a
-  red build or returned, merged and awaiting a release; `--waits` stops it on a decision of the
-  owner. A task holds its `branch`, so a step can name the branch alone. The boards show these as
-  columns and marks; plugin version 6 describes its columns to the application.
+A task now says where it stands on the way to the trunk: waiting for review, being built and tested,
+sent back, or merged and waiting for a release. Plus the hub page's resource cards and a few fixes.
+
+- **`hub task stage`** (MCP `hub_task_stage`) is written by whoever runs the gate: awaiting review,
+  awaiting build and tests (queued, running), back in work with a red build or returned, merged and
+  awaiting a release; `--waits` stops the task on a decision of the owner, `--answered` lets it go on.
+  A task holds its `branch`, so a step can name the branch alone. The boards show this as columns and
+  marks.
 - **"Cross-project review" is now "external review"** wherever a person or a role reads it, and it is
   no column of its own: the card is marked with the projects it waits for. The event records and
   `hub task review` are unchanged.
+- **Preparation can be answered with "no new prep"** (`hub task prep <id> --keep "why"`), so a task
+  that was looked at and needs none leaves the `hub prep` list until its text changes.
+- **The hub plugin** (package version 6) has a page of resource cards and their links, review marks,
+  pace and machines, a done column, the history of one task, and describes its own columns to the
+  application.
+- **Fixed:** a task list could be served stale when an event was written in the same clock tick as the
+  cache, and a rebuilt cache was read twice; temporary files are now removed on every way out, a signal
+  included.
+
+When you upgrade: install on every machine that writes the hub and restart the MCP clients. No data is
+converted. A node still on 0.9.94 reads and writes the same hub and keeps the new records, but does not
+show the stage, and a task it closes or reopens keeps its old stage and wait in the file.
 
 ## 0.9.94 — 2026-12-24
 
