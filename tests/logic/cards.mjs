@@ -716,6 +716,8 @@ core.setHubBase(T0); core.ensureHubDirs();
   ok(w.elm === '2026-12-01 08:00' && w.oak === '2026-09-02 07:00', `journal index: each node's newest entry of any kind, with or without a project (${JSON.stringify(w)})`);
   // loadTasks: one fold per change, shared and frozen
   core.runTaskAdd({ project: 'pa', text: 'first task of the memo test', by: 'test' });
+  // a cache no newer than the events (one tick of the file system's clock) is rebuilt by the read
+  fs.utimesSync(path.join(J, 'tasks.json'), new Date(0), new Date(0));
   const t1 = core.loadTasks(), t2 = core.loadTasks();
   ok(t1 === t2 && Object.isFrozen(t1) && Object.isFrozen(t1.tasks[0]), 'loadTasks: one object per change of the event logs, frozen');
   let threw = false; try { t1.tasks[0].text = 'changed in place'; } catch { threw = true; }

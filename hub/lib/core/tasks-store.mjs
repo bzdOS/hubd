@@ -370,19 +370,17 @@ function deepFreeze(o) {
   }
   return o;
 }
-function taskEventsStamp(files) {
-  let s = HUB;
-  // tasks.json too: another process may rewrite it
-  for (const f of [TASKS, ...files]) { try { const st = fs.statSync(f); s += `\n${f} ${st.size} ${st.mtimeMs}`; } catch { s += `\n${f} -`; } }
-  return s;
-}
+const fileStamp = (f) => { try { const st = fs.statSync(f); return `\n${f} ${st.size} ${st.mtimeMs}`; } catch { return `\n${f} -`; } };
+const taskEventsStamp = (files) => HUB + files.map(fileStamp).join('');
 export function loadTasks() {
   const files = taskEventFiles();
   if (files.length) {
-    const stamp = taskEventsStamp(files);
-    if (tasksMemo && tasksMemo.stamp === stamp) return tasksMemo.db;
+    const events = taskEventsStamp(files);
+    // tasks.json too: another process may rewrite it
+    if (tasksMemo && tasksMemo.stamp === events + fileStamp(TASKS)) return tasksMemo.db;
     const db = deepFreeze(loadTasksFromDisk());
-    tasksMemo = { stamp, db };
+    // the events as they were before the read, the cache as the read left it: the read may rewrite it
+    tasksMemo = { stamp: events + fileStamp(TASKS), db };
     return db;
   }
   tasksMemo = null;
