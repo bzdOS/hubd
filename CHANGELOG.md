@@ -4,6 +4,17 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## Unreleased
+
+- **A task says where it stands.** `hub task stage` (MCP `hub_task_stage`) is written by whoever
+  runs the gate: awaiting review, awaiting build and tests (queued, running), back in work with a
+  red build or returned, merged and awaiting a release; `--waits` stops it on a decision of the
+  owner. A task holds its `branch`, so a step can name the branch alone. The boards show these as
+  columns and marks; plugin version 6 describes its columns to the application.
+- **"Cross-project review" is now "external review"** wherever a person or a role reads it, and it is
+  no column of its own: the card is marked with the projects it waits for. The event records and
+  `hub task review` are unchanged.
+
 ## 0.9.94 — 2026-12-24
 
 hubd keeps a team of people and AI agents on one set of plain files: a card per project, a journal,

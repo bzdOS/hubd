@@ -110,14 +110,42 @@ local function minute_of(stamp)
     return day and day * 1440 + (tonumber(h) or 0) * 60 + (tonumber(m) or 0)
 end
 
+-- A word of the plugin in the languages it speaks: the app picks its own.
+local function words(en, ru)
+    return { en = en, ru = ru }
+end
+
+-- The words of what the board names beside its columns; the app has its own for a word not listed.
+local PRIORITY_WORDS = {
+    high = words("High", "\u{0412}\u{044B}\u{0441}\u{043E}\u{043A}\u{0438}\u{0439}"),
+    med = words("Medium", "\u{0421}\u{0440}\u{0435}\u{0434}\u{043D}\u{0438}\u{0439}"),
+    low = words("Low", "\u{041D}\u{0438}\u{0437}\u{043A}\u{0438}\u{0439}"),
+}
+local STATUS_WORDS = {
+    blocked = words("Blocked", "\u{0417}\u{0430}\u{0431}\u{043B}\u{043E}\u{043A}\u{0438}\u{0440}\u{043E}\u{0432}\u{0430}\u{043D}\u{0430}"),
+}
+local KIND_WORDS = {
+    task = words("task", "\u{0437}\u{0430}\u{0434}\u{0430}\u{0447}\u{0430}"),
+    note = words("note", "\u{0437}\u{0430}\u{043C}\u{0435}\u{0442}\u{043A}\u{0430}"),
+    decision = words("decision", "\u{0440}\u{0435}\u{0448}\u{0435}\u{043D}\u{0438}\u{0435}"),
+    fact = words("fact", "\u{0444}\u{0430}\u{043A}\u{0442}"),
+    lesson = words("lesson", "\u{0443}\u{0440}\u{043E}\u{043A}"),
+    done = words("done", "\u{0441}\u{0434}\u{0435}\u{043B}\u{0430}\u{043D}\u{043E}"),
+    blocked = words("blocked", "\u{0437}\u{0430}\u{0431}\u{043B}\u{043E}\u{043A}\u{0438}\u{0440}\u{043E}\u{0432}\u{0430}\u{043D}\u{043E}"),
+    need = words("need", "\u{043D}\u{0443}\u{0436}\u{043D}\u{043E}"),
+    verdict = words("verdict", "\u{0432}\u{0435}\u{0440}\u{0434}\u{0438}\u{043A}\u{0442}"),
+    handoff = words("handoff", "\u{043F}\u{0435}\u{0440}\u{0435}\u{0434}\u{0430}\u{0447}\u{0430}"),
+    broken = words("broken", "\u{0441}\u{043B}\u{043E}\u{043C}\u{0430}\u{043D}\u{043E}"),
+}
+
 -- reviews:start
---   purpose: Where the cross-project review of each task stands. A "review"
---            event of kind "need" opens a round and names the projects; the
---            latest "verdict" of each of them after it is that project's word.
+--   purpose: Where the external review of each task stands, for a host that
+--            puts no review on the card. A "review" event of kind "need" opens
+--            a round and names the projects; the latest "verdict" of each of
+--            them after it is that project's word.
 --   input:   task events from hub_tasks
---   output:  map task id -> { marks = {"agree"|"object"|"pending"...},
---            waiting = a project has not ruled yet }, for the rounds that are
---            not all agreed
+--   output:  map task id -> { {project, said = "agree"|"object"|"pending"}... },
+--            for the rounds that are not all agreed
 --   sideEffects: none
 -- reviews:end
 local function reviews(events)
@@ -146,41 +174,159 @@ local function reviews(events)
     end
     local out = {}
     for id, projects in pairs(need) do
-        local marks, waiting, open = {}, false, false
+        local list, open = {}, false
         for i, project in ipairs(projects) do
             local verdict = said[id][project]
-            marks[i] = (verdict == "agree" or verdict == "object") and verdict or "pending"
-            waiting = waiting or marks[i] == "pending"
-            open = open or marks[i] ~= "agree"
+            verdict = (verdict == "agree" or verdict == "object") and verdict or "pending"
+            list[i] = { project = project, said = verdict }
+            open = open or verdict ~= "agree"
         end
         if open then
-            out[id] = { marks = marks, waiting = waiting }
+            out[id] = list
         end
     end
     return out
 end
 
+-- The board's columns, left to right; the app draws what is listed here. An
+-- optional one is listed only when a card stands in it.
+local BOARD = {
+    { id = "open", title = words("Open", "\u{041E}\u{0442}\u{043A}\u{0440}\u{044B}\u{0442}\u{043E}") },
+    { id = "work", title = words("In progress", "\u{0412} \u{0440}\u{0430}\u{0431}\u{043E}\u{0442}\u{0435}"), tone = "active" },
+    { id = "review", title = words("Awaiting review", "\u{041E}\u{0436}\u{0438}\u{0434}\u{0430}\u{0435}\u{0442} \u{0440}\u{0435}\u{0432}\u{044C}\u{044E}"), tone = "wait" },
+    { id = "ci", title = words("Awaiting build and tests", "\u{041E}\u{0436}\u{0438}\u{0434}\u{0430}\u{0435}\u{0442} \u{0441}\u{0431}\u{043E}\u{0440}\u{043A}\u{0438} \u{0438} \u{0442}\u{0435}\u{0441}\u{0442}\u{043E}\u{0432}"), tone = "wait" },
+    { id = "merged", title = words("Merged, awaiting release", "\u{0412}\u{043B}\u{0438}\u{0442}\u{043E}, \u{0436}\u{0434}\u{0451}\u{0442} \u{0432}\u{044B}\u{043F}\u{0443}\u{0441}\u{043A}\u{0430}"), tone = "wait", optional = true },
+    { id = "dep", title = words("Waits for another task", "\u{0416}\u{0434}\u{0451}\u{0442} \u{0434}\u{0440}\u{0443}\u{0433}\u{0443}\u{044E} \u{0437}\u{0430}\u{0434}\u{0430}\u{0447}\u{0443}"), optional = true },
+    { id = "owner", title = words("Waits for you", "\u{0416}\u{0434}\u{0451}\u{0442} \u{0432}\u{0430}\u{0441}"), tone = "bad", optional = true },
+    { id = "closed", title = words("Done", "\u{0421}\u{0434}\u{0435}\u{043B}\u{0430}\u{043D}\u{043E}"), tone = "done", done = true },
+}
+
+-- The fields of a task the board reads beyond a card's own: a host hands over
+-- in `extra` only the ones asked for, and an older one none.
+local CARD_FIELDS = { "stage", "waits", "prepared" }
+
+local STAGE_COLUMN = { review = "review", ci = "ci", merged = "merged", work = "work" }
+
+-- mark:start
+--   purpose: One mark of a card: its words by language and its tone.
+--   input:   English, Russian, tone or nil
+--   output:  { text = {en, ru}, tone? }
+--   sideEffects: none
+-- mark:end
+local function mark(en, ru, tone)
+    return { text = words(en, ru), tone = tone }
+end
+
+-- waited:start
+--   purpose: How long since a stamp, in words.
+--   input:   stamp of the stage or stop, hub_now() stamp
+--   output:  mark, or nil when either time is unreadable
+--   sideEffects: none
+-- waited:end
+local function waited(since, now)
+    local from, to = minute_of(since), minute_of(now)
+    if not (from and to) then
+        return nil
+    end
+    local min = math.max(0, math.floor(to - from))
+    local n, en, ru = min, " min", " \u{043C}\u{0438}\u{043D}"
+    if min >= 2880 then
+        n, en, ru = math.floor(min / 1440), " d", " \u{0434}\u{043D}"
+    elseif min >= 60 then
+        n, en, ru = math.floor(min / 60), " h", " \u{0447}"
+    end
+    return mark("for " .. n .. en, n .. ru)
+end
+
+-- card_state:start
+--   purpose: Which column an open card stands in and what it is marked with. A
+--            stop (the owner, another task) takes the column and keeps the
+--            stage's marks; without a stop the stage takes it.
+--   input:   host card, busy flag, external review of the task, set of open
+--            task ids, whether the hub prepares tasks at all, hub_now() stamp
+--   output:  column id or nil (the first column), list of marks
+--   sideEffects: none
+-- card_state:end
+local function card_state(c, busy, review, open_ids, prepares, now)
+    local extra = type(c.extra) == "table" and c.extra or {}
+    local stage = type(extra.stage) == "table" and extra.stage or nil
+    local waits = type(extra.waits) == "table" and extra.waits or nil
+    local marks = {}
+    local column = stage and STAGE_COLUMN[stage.at]
+    if not column and (busy or c.status == "in_progress") then
+        column = "work"
+    end
+    local since = stage and stage.at ~= "work" and stage.since or nil
+    if stage then
+        if stage.state == "red" then
+            marks[#marks + 1] = mark("build red", "\u{0441}\u{0431}\u{043E}\u{0440}\u{043A}\u{0430} \u{043A}\u{0440}\u{0430}\u{0441}\u{043D}\u{0430}\u{044F}", "bad")
+        elseif stage.state == "returned" then
+            marks[#marks + 1] = mark("returned", "\u{0432}\u{043E}\u{0437}\u{0432}\u{0440}\u{0430}\u{0449}\u{0435}\u{043D}\u{0430}", "warn")
+        elseif stage.state == "queued" then
+            marks[#marks + 1] = mark("queued", "\u{0432} \u{043E}\u{0447}\u{0435}\u{0440}\u{0435}\u{0434}\u{0438}", "wait")
+        elseif stage.state == "running" then
+            marks[#marks + 1] = mark("running", "\u{0438}\u{0434}\u{0451}\u{0442}", "wait")
+        end
+    end
+    local blocking = {}
+    for _, dep in ipairs(c.depends_on or {}) do
+        if open_ids[tostring(dep)] then
+            blocking[#blocking + 1] = "#" .. tostring(dep)
+        end
+    end
+    if #blocking > 0 then
+        local list = table.concat(blocking, ", ")
+        column = "dep"
+        marks[#marks + 1] = mark("waits for " .. list, "\u{0436}\u{0434}\u{0451}\u{0442} " .. list)
+    end
+    if waits and waits.what then
+        local by = tostring(waits.by or "?")
+        column, since = "owner", waits.ts
+        marks[#marks + 1] = mark(by .. " asks: " .. waits.what, by .. " \u{0441}\u{043F}\u{0440}\u{0430}\u{0448}\u{0438}\u{0432}\u{0430}\u{0435}\u{0442}: " .. waits.what, "warn")
+    end
+    marks[#marks + 1] = since and waited(since, now) or nil
+    for _, one in ipairs(review or {}) do
+        if one.said == "object" then
+            marks[#marks + 1] = mark("External review: against " .. one.project, "\u{0412}\u{043D}\u{0435}\u{0448}\u{043D}\u{0435}\u{0435} \u{0440}\u{0435}\u{0432}\u{044C}\u{044E}: \u{043F}\u{0440}\u{043E}\u{0442}\u{0438}\u{0432} " .. one.project, "bad")
+        elseif one.said == "pending" then
+            marks[#marks + 1] = mark("External review: waits " .. one.project, "\u{0412}\u{043D}\u{0435}\u{0448}\u{043D}\u{0435}\u{0435} \u{0440}\u{0435}\u{0432}\u{044C}\u{044E}: \u{0436}\u{0434}\u{0451}\u{0442} " .. one.project, "warn")
+        end
+    end
+    if prepares and extra.prepared == false then
+        marks[#marks + 1] = mark("not prepared", "\u{043D}\u{0435} \u{043F}\u{043E}\u{0434}\u{0433}\u{043E}\u{0442}\u{043E}\u{0432}\u{043B}\u{0435}\u{043D}\u{0430}")
+    end
+    return column, marks
+end
+
 -- kanban_data:start
 --   purpose: Kanban columns of the room's tasks; the host folds the events into
 --            cards (add plus every later patch) and bounds them.
---   input:   hub_task_cards(room_id) -> { total, items }, hub_presence() rows
---   output:  table { tasks, columns: { open: {card...}, closed: {card...} } },
---            card = { id, title, status, updated?, priority?, assignee?, dep?,
---            live?, column? }; live = a fresh presence row works on the task,
---            column = "work" for an open card with a live worker or in progress
+--   input:   hub_task_cards(room_id) -> { total, items }, hub_presence() rows,
+--            reviews() of the events, hub_now() stamp
+--   output:  table { tasks, columns: { open: {card...}, closed: {card...} },
+--            board: { columns } }, card = { id, title, status, updated?,
+--            priority?, assignee?, dep?, live?, column?, checks?, marks? };
+--            live = a fresh presence row works on the task
 --   sideEffects: none
 -- kanban_data:end
-local function kanban_data(cards, present, review)
+local function kanban_data(cards, present, review, now)
     local busy = {}
     for _, p in ipairs(present) do
         if p.fresh and p.task_id and p.state ~= "waiting" and p.state ~= "exit" then
             busy[tostring(p.task_id)] = true
         end
     end
-    local columns = { open = {}, closed = {} }
+    local open_ids, prepares = {}, false
+    for _, c in ipairs(cards.items) do
+        if not c.closed then
+            open_ids[tostring(c.id)] = true
+            prepares = prepares or (type(c.extra) == "table" and c.extra.prepared == true)
+        end
+    end
+    local columns, used = { open = {}, closed = {} }, {}
     for _, c in ipairs(cards.items) do
         local col = c.closed and columns.closed or columns.open
-        col[#col + 1] = {
+        local card = {
             id = c.id,
             title = c.title,
             priority = c.priority,
@@ -189,14 +335,36 @@ local function kanban_data(cards, present, review)
             status = c.status,
             updated = c.updated,
             live = busy[c.id],
-            checks = not c.closed and review[c.id] and review[c.id].marks or nil,
-            column = not c.closed
-                    and (review[c.id] and review[c.id].waiting and "review"
-                        or (busy[c.id] or c.status == "in_progress") and "work")
-                or nil,
+            priorityWord = PRIORITY_WORDS[c.priority],
+            statusWord = STATUS_WORDS[c.status],
         }
+        if not c.closed then
+            -- the host's card says the review where it can; its events are cut
+            local external = c.review or review[c.id]
+            local marks
+            card.column, marks = card_state(c, busy[c.id], external, open_ids, prepares, now)
+            used[card.column or "open"] = true
+            if #marks > 0 then
+                card.marks = marks
+            end
+            -- an app that draws no marks still shows the review ones
+            if external then
+                local checks = {}
+                for i, one in ipairs(external) do
+                    checks[i] = one.said
+                end
+                card.checks = checks
+            end
+        end
+        col[#col + 1] = card
     end
-    return { tasks = cards.total, columns = columns }
+    local board = {}
+    for _, b in ipairs(BOARD) do
+        if not b.optional or used[b.id] then
+            board[#board + 1] = { id = b.id, title = b.title, tone = b.tone, done = b.done }
+        end
+    end
+    return { tasks = cards.total, columns = columns, board = { columns = board } }
 end
 
 -- kanban_column:start
@@ -210,7 +378,7 @@ local function kanban_column(kanban, column)
     if #cards == 0 then
         return nil
     end
-    local part = { tasks = kanban.tasks, columns = { [column] = cards } }
+    local part = { tasks = kanban.tasks, columns = { [column] = cards }, board = kanban.board }
     -- the board shows what is done; an older client folds the column as before
     if column == "closed" then
         part.collapsed = false
@@ -322,6 +490,7 @@ local function journal_rows(tail)
     local rows = {}
     for _, line in ipairs(tail) do
         local row = { kind = line.kind or "note", text = line.text or "", agent = line.agent }
+        row.kindWord = KIND_WORDS[row.kind]
         if type(line.ts) == "string" then
             row.time = line.ts
         elseif type(line.ts) == "number" then
@@ -707,10 +876,6 @@ local function resources_graph(opts)
         center = center, items = items, edges = between(raw.edges, listed), kinds = kinds }
 end
 
-local function words(en, ru)
-    return { en = en, ru = ru }
-end
-
 local function choice(value, en, ru)
     return { value = value, label = words(en, ru) }
 end
@@ -790,11 +955,11 @@ function hub_widget_view(room_id)
     local present = hub_presence(PRESENT_WITHIN_SECS)
     local people = people_data(present)
     local laws = hub_laws(room)
-    local cards = hub_task_cards(room)
+    local cards = hub_task_cards(room, CARD_FIELDS)
     local attempts = attempts_data(events, tail)
     local thread = card_data(hub_tasks(room))
     local all_events = hub_tasks(room)
-    local kanban = kanban_data(cards, present, reviews(all_events))
+    local kanban = kanban_data(cards, present, reviews(all_events), hub_now())
     local tempo = tempo_data(cards, all_events, hub_now())
     local morning = filled(tail, digest_data(tail))
     if morning and tempo then
@@ -965,17 +1130,33 @@ end
 --   input:   id, project (optional slug or room id; narrows the events read)
 --   output:  { id, title?, text?, status?, assignee?, complete, history? }:
 --            history is what happened to it among those events, oldest first,
---            {ts, ev, status?, by?} each
+--            {ts, ev, status?, by?, label?} each
 --   sideEffects: none (reads only)
 -- task_get:end
 local CARD_TITLE_CHARS = 160
 local OLD_HOST_CUT_CHARS = 400
 local TASK_FIELDS = { "title", "text" }
 local NOT_FIELDS = { attempt = true, review = true, retro = true, del = true }
+local STEP_STATES = {
+    queued = words("queued", "\u{0432} \u{043E}\u{0447}\u{0435}\u{0440}\u{0435}\u{0434}\u{0438}"),
+    running = words("running", "\u{0438}\u{0434}\u{0451}\u{0442}"),
+    red = words("build red", "\u{0441}\u{0431}\u{043E}\u{0440}\u{043A}\u{0430} \u{043A}\u{0440}\u{0430}\u{0441}\u{043D}\u{0430}\u{044F}"),
+    returned = words("returned", "\u{0432}\u{043E}\u{0437}\u{0432}\u{0440}\u{0430}\u{0449}\u{0435}\u{043D}\u{0430}"),
+}
 
 local function chars(s)
     local _, n = s:gsub("[^\128-\191]", "")
     return n
+end
+
+local function step_label(stage)
+    local state = stage.state and STEP_STATES[stage.state]
+    for _, column in ipairs(BOARD) do
+        if column.id == STAGE_COLUMN[stage.at] then
+            return words(column.title.en .. (state and ": " .. state.en or ""),
+                column.title.ru .. (state and ": " .. state.ru or ""))
+        end
+    end
 end
 
 function ACTIONS.task_get(args)
@@ -988,7 +1169,9 @@ function ACTIONS.task_get(args)
     for _, ev in ipairs(hub_tasks(named_project(args) or "!hubd-hub:hubd")) do
         if (ev.id or ev.task) == id and ev.ev then
             local patch = type(ev.patch) == "table" and ev.patch or {}
-            history[#history + 1] = { ts = ev.ts, ev = ev.ev, status = patch.status, by = ev.by }
+            local stage = type(patch.stage) == "table" and patch.stage or nil
+            history[#history + 1] = { ts = ev.ts, ev = ev.ev, status = patch.status, by = ev.by,
+                label = stage and step_label(stage) or nil }
         end
         if (ev.id or ev.task) == id and not NOT_FIELDS[ev.ev] then
             local of = type(ev.t) == "table" and ev.t

@@ -53,7 +53,7 @@ export function runSweep({ force = false, dry = false, nowMs = Date.now(), timeo
     const role = t.assignee ? reg.get(t.assignee) : null;
     const cwd = role && role.attrs && role.attrs.cwd;
     // a task the projects it touches have not all ruled on is not closed by a check passing
-    if (isReviewHeld(t)) { out.skipped.push({ id: t.id, why: 'held for cross-project review: the heads of the projects it touches have not all ruled' }); continue; }
+    if (isReviewHeld(t)) { out.skipped.push({ id: t.id, why: 'held for external review: the heads of the projects it touches have not all ruled' }); continue; }
     if (!t.assignee) { out.skipped.push({ id: t.id, why: 'no assignee: no working folder to run it in' }); continue; }
     if (!role || !cwd) { out.skipped.push({ id: t.id, why: `${t.assignee} is no role with a cwd on record` }); continue; }
     if (!here(role)) { out.skipped.push({ id: t.id, why: `${t.assignee} runs on ${nodesOf(role).join(', ')}` }); continue; }

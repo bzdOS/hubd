@@ -15,6 +15,9 @@
 #
 #   git config core.hooksPath .githooks
 #
+# A \u{...} escape is read as the character it names: the product's translations are written that way
+# in plugin/hub.lua, so the denylist reads through escapes and Cyrillic stays red everywhere else.
+#
 # This file is intentionally ASCII-only: Cyrillic/CJK personal terms are caught
 # by the generic codepoint-range check below (built from hex via chr()), so no
 # Cyrillic/CJK literal is ever written here.
@@ -67,8 +70,20 @@ def deny_hit(line):
     low = line.lower()
     return any(bad_word(w) for w in word_re.findall(low)) or any(bad_whole(t) for rx in whole_res for t in rx.findall(low))
 
-def hits(line):
-    return deny_hit(line) or nonlatin_re.search(line)
+escape_re = re.compile(r"\\u\{([0-9A-Fa-f]{1,6})\}")
+TRANSLATED = "plugin/hub.lua"   # the one file whose escapes may spell another language
+
+def decoded(line):
+    def char(m):
+        n = int(m.group(1), 16)
+        return chr(n) if n <= 0x10FFFF else m.group(0)
+    return escape_re.sub(char, line)
+
+def hits(line, name=None):
+    if deny_hit(line) or nonlatin_re.search(line):
+        return True
+    read = decoded(line)
+    return read != line and bool(deny_hit(read) or (name != TRANSLATED and nonlatin_re.search(read)))
 
 fails = []
 
@@ -112,7 +127,7 @@ for f in filter(None, files):
     try:
         with open(f, encoding="utf-8", errors="replace") as fh:
             for i, line in enumerate(fh, 1):
-                if hits(line):
+                if hits(line, f):
                     fails.append("%s:%d: %s" % (f, i, line.rstrip()[:100]))
     except (IsADirectoryError, FileNotFoundError):
         pass

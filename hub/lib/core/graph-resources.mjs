@@ -39,7 +39,7 @@ function parseCardLinks(link) {
  * `hub resource set --link rel:slug` writes the edges of a resource card; the graph reads the
  * frontmatter of project cards as well (buildGraph), but nothing wrote an edge there, and most
  * project cards have no frontmatter at all. A project that depends on another is exactly the fact
- * the cross-project review reads, so it needs a verb. The block is made if the card has none,
+ * the external review reads, so it needs a verb. The block is made if the card has none,
  * targets are unioned with what the relation already holds, and everything outside the block —
  * the title, the meta lines, every section — is left byte for byte. A target that is neither a
  * project card (an alias counts) nor a resource card is refused: an edge to a typo is not in the

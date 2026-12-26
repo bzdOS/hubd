@@ -28,6 +28,7 @@ RESOURCES string
 REVIEW_CHECKS object
 REVIEW_TEXT_MAX number
 REVIEW_VERDICTS object
+STAGE_STATES object
 SWEEP_CLOSE symbol
 TASKS string
 TASK_CATS object
@@ -138,6 +139,7 @@ modeClass function
 modeOf function
 namespaceHint function
 newestStampMs function
+nextStage function
 nobodysWork function
 nodeExchange function
 nodeKey function
@@ -250,6 +252,7 @@ runTaskList function
 runTaskPrep function
 runTaskRetag function
 runTaskReview function
+runTaskStage function
 runTaskUpdate function
 runTrajectory function
 runWhatsNew function

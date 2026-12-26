@@ -70,18 +70,18 @@ ok(!tself.review, 'a resource of its own project is not adjacency');
 
 // ── the hold: start and close ──
 const e1 = err(() => core.runClaim({ task: ta.task.id, agent: 'relay-dev' }));
-ok(/held for cross-project review/.test(e1) && /cannot be started/.test(e1) && /ledger/.test(e1), `claim refused while unreviewed (${e1.slice(0, 80)})`);
+ok(/held for external review/.test(e1) && /cannot be started/.test(e1) && /ledger/.test(e1), `claim refused while unreviewed (${e1.slice(0, 80)})`);
 ok(new RegExp(`hub task review ${ta.task.id} agree\\|object .* --worker ledger-dev --by ledger-head`).test(e1), 'the refusal names the head that must rule and the exact command');
 ok(code(() => core.runClaim({ task: ta.task.id, agent: 'relay-dev' })) === 'review-hold', 'the refusal carries a code a client can read');
 const c1 = cli(['claim', '--task', ta.task.id, '--agent', 'relay-dev'], { env });
-ok(c1.code !== 0 && /held for cross-project review/.test(c1.out), 'CLI: hub claim --task is refused the same way');
+ok(c1.code !== 0 && /held for external review/.test(c1.out), 'CLI: hub claim --task is refused the same way');
 const un = core.runClaim({ task: t0.id, agent: 'relay-dev' });
 ok(!un.refused, 'a task that is not adjacent starts as before');
 const close = (id, by) => err(() => core.runTaskUpdate({ id, status: 'done', why: W, by }));
-ok(/held for cross-project review/.test(close(ta.task.id, 'relay-head')), 'the author and project head cannot close it while it is held');
-ok(/held for cross-project review/.test(close(ta.task.id, 'relay-dev')), 'nor its worker');
-ok(/held for cross-project review/.test(close(ta.task.id, 'fleet-desk')) && get(ta.task.id).task.status === 'open', 'a fleet role cannot close it past the hold');
-ok(/held for cross-project review/.test(close(ta.task.id, 'ledger-head')), 'the other head cannot close it either, until the review is done');
+ok(/held for external review/.test(close(ta.task.id, 'relay-head')), 'the author and project head cannot close it while it is held');
+ok(/held for external review/.test(close(ta.task.id, 'relay-dev')), 'nor its worker');
+ok(/held for external review/.test(close(ta.task.id, 'fleet-desk')) && get(ta.task.id).task.status === 'open', 'a fleet role cannot close it past the hold');
+ok(/held for external review/.test(close(ta.task.id, 'ledger-head')), 'the other head cannot close it either, until the review is done');
 const owned = add({ text: 'send frames through another new path', resources: ['ledger-wire'] }).task;
 ok(!close(owned.id, 'owner') && get(owned.id).task.status === 'done', 'an owner role may still close it');
 
@@ -114,7 +114,7 @@ ok(held(id), 'none of those refusals moved the hold');
 // ── one agree is not enough; both release; object keeps the hold ──
 const r1 = rule(id, 'agree', 'relay-head', { worker: 'relay-dev' });
 ok(r1.ok && r1.held && r1.waiting.join() === 'ledger' && held(id), 'one project agreeing is not enough: it still waits for the other');
-ok(/held for cross-project review/.test(err(() => core.runClaim({ task: id, agent: 'relay-dev' }))), 'still not startable');
+ok(/held for external review/.test(err(() => core.runClaim({ task: id, agent: 'relay-dev' }))), 'still not startable');
 const r2 = rule(id, 'agree', 'ledger-head', { worker: 'ledger-dev' });
 ok(r2.ok && !r2.held && !held(id), 'every project agreed: the task is released');
 ok(!core.runClaim({ task: id, agent: 'relay-dev' }).refused, 'and starts');
@@ -127,7 +127,7 @@ rule(tb.id, 'agree', 'relay-head', { worker: 'relay-dev' });
 const ro = rule(tb.id, 'object', 'ledger-head', { worker: 'ledger-dev' });
 ok(ro.ok && ro.held && held(tb.id), 'an object keeps the hold');
 const gb = cli(['task', 'get', tb.id], { env });
-ok(/review: HELD/.test(gb.out) && /ledger: OBJECT/.test(gb.out) && /read src\/wire.rs lines 40-120/.test(gb.out), 'the author sees the objection and its text in task get');
+ok(/external review: HELD/.test(gb.out) && /ledger: OBJECT/.test(gb.out) && /read src\/wire.rs lines 40-120/.test(gb.out), 'the author sees the objection and its text in task get');
 const rx = rule(tb.id, 'agree', 'ledger-head', { worker: 'ledger-dev' });
 ok(!rx.held && !held(tb.id), 'a project that objected may rule agree after talking it through: its latest ruling counts');
 
@@ -209,9 +209,9 @@ ok(ow.ok, 'an owner role may rule for a project');
 const tc = cli(['task', 'add', '-p', 'relay', 'build on the wire frames', '--resource', 'ledger-wire', '--by', 'relay-head'], { env });
 const cid = (tc.out.match(/Task #(\S+) added/) || [])[1];
 ok(tc.code === 0 && /warning: .*HELD/.test(tc.out), 'CLI: task add warns that it is held');
-ok(/⏸review/.test(cli(['task', 'list', '-p', 'relay'], { env }).out), 'CLI: task list marks a held task');
+ok(/⏸external review/.test(cli(['task', 'list', '-p', 'relay'], { env }).out), 'CLI: task list marks a held task');
 const pl = cli(['plan', 'relay'], { env }).out;
-ok(/AWAITING CROSS-PROJECT REVIEW/.test(pl) && pl.includes('#' + cid), 'CLI: plan lists it apart');
+ok(/AWAITING EXTERNAL REVIEW/.test(pl) && pl.includes('#' + cid), 'CLI: plan lists it apart');
 const ready = pl.slice(pl.indexOf('READY NOW'));
 ok(!ready.includes('#' + cid + ' ') && ready.includes('#' + t0.id + ' '), 'and not among the ready work, which still lists the task that is not held');
 ok(new RegExp(`#${cid} .*waiting for relay, ledger`).test(cli(["inbox"], { env }).out), 'CLI: the inbox lists it');
@@ -228,8 +228,8 @@ const c2 = cli(['task', 'review', cid, 'agree', 'the wire crate has no such path
 ok(c2.code === 0 && /ledger agree \(analysis by ledger-dev\)/.test(c2.out) && /still held, waiting for relay/.test(c2.out), `CLI: one ruling in (${c2.out.trim().slice(0, 100)})`);
 const c3 = cli(['task', 'review', cid, 'agree', 'our side agrees, read src/relay.rs:10-60', '--worker', 'relay-dev', '--by', 'relay-head'], { env });
 ok(c3.code === 0 && /released/.test(c3.out), 'CLI: the second ruling releases it');
-ok(/review: released/.test(cli(['task', 'get', cid], { env }).out), 'CLI: task get says so');
-ok(!/⏸review/.test(cli(['task', 'list', '-p', 'relay'], { env }).out.split('\n').filter(l => l.includes('#' + cid + ' ')).join('')), 'CLI: and the mark is gone');
+ok(/external review: released/.test(cli(['task', 'get', cid], { env }).out), 'CLI: task get says so');
+ok(!/⏸external review/.test(cli(['task', 'list', '-p', 'relay'], { env }).out.split('\n').filter(l => l.includes('#' + cid + ' ')).join('')), 'CLI: and the mark is gone');
 
 // ── MCP: the tools exist and answer the same ──
 const mcp = (calls) => {
@@ -278,7 +278,7 @@ sense.runSenseEvents('ledger-head', { nowS: t0s + 120 });
 const late = sense.runSenseEvents('ledger-head', { nowS: t0s + 7 * 3600 });
 const lev = late.events.find(e => e.key.startsWith(`review:${tcrit.id}:`));
 ok(lev && lev.crit && /CRITICAL/.test(lev.text), 'after the window the event is critical');
-ok(late.escalations.some(e => e.includes(tcrit.id) && /cross-project review/.test(e)), 'and is escalated');
+ok(late.escalations.some(e => e.includes(tcrit.id) && /external review/.test(e)), 'and is escalated');
 ok(sense.senseConfig().reviewCritS === 21600, 'the window is configurable and defaults to six hours');
 
 // an objection reaches the author's side

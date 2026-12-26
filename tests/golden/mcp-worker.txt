@@ -284,7 +284,7 @@
   },
   {
    "name": "hub_task_update",
-   "description": "Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for cross-project review (the reply says whether the task is held, and hub_task_review is how its projects rule).",
+   "description": "Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for external review (the reply says whether the task is held, and hub_task_review is how its projects rule).",
    "inputSchema": {
     "type": "object",
     "properties": {

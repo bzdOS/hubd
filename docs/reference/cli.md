@@ -27,7 +27,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
@@ -178,15 +178,18 @@ Also: `hub where`
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
 - `hub task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
 
-  new text or --resource (the whole set) is read again for cross-project review: the rulings on the old text stop counting
+  new text or --resource (the whole set) is read again for external review: the rulings on the old text stop counting
 - `hub task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>` — a head rules for its project on a task that touches it
 
   a task the hub reads as touching another project (a resource part_of it, or a depends_on tie and its name in the text) is held: not startable, not closable, until the head of every project involved has ruled agree, each on the analysis of a worker of that project (--worker; a project with no live worker: the head alone); object keeps it held; hub sense &lt;head> events says who is waited for
+- `hub task stage <id>|--branch <name> [--at review|ci|work|merged] [--state queued|running|red|returned] [--sha <commit>] [--waits "<what>"|--answered] --by <you>` — where a task stands on its way to the trunk; the gate writes it
+
+  review: the branch is handed in; ci: accepted, queued or running; work red|returned: back with a mark; merged: awaiting a release; --waits: stopped on a decision of the owner; closing the task drops all of it. &lt;id> --branch binds a branch, later steps may name it alone
 - `hub task done <id> --why "<ground>" [--force] --by <you>` — close a task on a ground: what was checked, what it showed
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
 - `hub task prep <id> --keep "<why>" --by <head>` — record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
-- `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its cross-project review (who ruled, who still must), and its thread of attempts
+- `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
 ## sweep
@@ -409,13 +412,16 @@ The commands each flag appears with, in their usage lines.
 | `--agent` | [setup](#setup), [log](#log), [report](#report), [claim](#claim), [release](#release), [usage](#usage) |
 | `--alive` | [presence](#presence) |
 | `--all` | [prep](#prep), [board](#board) |
+| `--answered` | [task](#task) |
 | `--append` | [rules](#rules) |
 | `--append-line` | [card](#card) |
 | `--apply` | [task](#task), [cards](#cards), [absorb](#absorb), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue) |
 | `--artifact` | [attempt](#attempt) |
 | `--as` | [watch](#watch), [absorb](#absorb), [queue](#queue) |
 | `--assignee` | [now](#now), [task](#task) |
+| `--at` | [task](#task) |
 | `--attr` | [resource](#resource) |
+| `--branch` | [task](#task) |
 | `--builds-on` | [attempt](#attempt) |
 | `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
@@ -501,11 +507,13 @@ The commands each flag appears with, in their usage lines.
 | `--seconds` | [usage](#usage) |
 | `--section` | [card](#card) |
 | `--set` | [section](#section) |
+| `--sha` | [task](#task) |
 | `--since` | [log](#log), [watch](#watch), [reflect](#reflect), [noise](#noise), [stats](#stats), [queue](#queue) |
 | `--skip-tags` | [now](#now) |
 | `--src` | [section](#section) |
 | `--stale-days` | [recall](#recall) |
 | `-start` | [queue](#queue) |
+| `--state` | [task](#task) |
 | `--stats` | [prep](#prep) |
 | `--status` | [task](#task), [resource](#resource), [heartbeat](#heartbeat) |
 | `--step` | [task](#task) |
@@ -528,6 +536,7 @@ The commands each flag appears with, in their usage lines.
 | `--vars` | [prompts](#prompts) |
 | `--verdict` | [log](#log), [attempt](#attempt) |
 | `--verify` | [setup](#setup) |
+| `--waits` | [task](#task) |
 | `--why` | [decide](#decide), [task](#task), [attempt](#attempt), [role](#role) |
 | `--with` | [card](#card) |
 | `--worker` | [task](#task) |

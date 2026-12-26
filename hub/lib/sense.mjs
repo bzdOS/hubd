@@ -68,7 +68,7 @@ export const SENSE_DEFAULTS = {
   budgetPerH: 4,        // non-critical wakes per hour; critical ones always go
   nobodyMin: 60,        // an open high task of the head's project with no assignee this long: the head is told
   nobodyRepeatS: 21600, // ...and reminded no more often than this; it is the head's to assign, never escalated
-  reviewCritS: 21600,   // a cross-project review waiting on this head this long (seconds): critical, and told to the fleet
+  reviewCritS: 21600,   // an external review waiting on this head this long (seconds): critical, and told to the fleet
   idleWaitMin: 15,      // waiting this long (sensor clock, across loop restarts): idle
   idleCritMin: 30,      // ...and this long: critical, the budget does not hold it back
   quietJournal: [],     // regexes: a worker's journal line matching one is "still waiting", not a report
@@ -301,7 +301,7 @@ export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, check
     for (const t of nb.deadlocks) quiet(`deadlock:${t.id}`, `DEADLOCK: #${t.id}${t.assignee ? ' @' + t.assignee : ''} ${t.why}. Give the task it waits on to someone, or cut the link.`);
   }
 
-  /* Cross-project review (see reviewSensorInput in core.mjs): a task of this project that touches
+  /* External review (see reviewSensorInput in core.mjs): a task of this project that touches
    * another, or of another that touches this one, waits for THIS project's head to rule, and no
    * work starts on it until the heads of every project involved have. The head is told what the
    * task asks and which of this project's components it touches, and is told to have a worker
@@ -322,12 +322,12 @@ export function collectEvents(conf, st, nowS, pres, tasks, ents, branches, check
       const touched = own
         ? `it touches ${others.map(b => `${b} (${(w.touches[b] || []).join('; ')})`).join(', ')}`
         : `it touches ${P}'s components (${(w.touches[P] || []).join('; ')})`;
-      const what = `CROSS-PROJECT REVIEW: #${w.id} of ${w.taskProject}${w.author ? ' (by ' + w.author + ')' : ''} — ${touched}. Asked: "${w.asks}". ` +
+      const what = `EXTERNAL REVIEW: #${w.id} of ${w.taskProject}${w.author ? ' (by ' + w.author + ')' : ''} — ${touched}. Asked: "${w.asks}". ` +
         `It is held: nobody can start or close it until the heads of ${[w.taskProject, ...others.filter(b => b !== w.taskProject)].join(', ')} have each ruled. ${order(w.id)}`;
       const ageS = Math.max(0, nowS - epoch(w.at));
       const crit = ageS >= critS;
       const critText = `${what} — CRITICAL: waiting for ${P}'s ruling for ${hours(ageS)} h`;
-      const escText = `cross-project review of #${w.id} (${w.taskProject}) has waited ${hours(ageS)} h for the head of ${P} (${conf.head}) to rule; the task is held and nobody else can release it`;
+      const escText = `external review of #${w.id} (${w.taskProject}) has waited ${hours(ageS)} h for the head of ${P} (${conf.head}) to rule; the task is held and nobody else can release it`;
       const p = pend[key];
       if (!p) {
         pend[key] = { first: nowS, last: nowS, esc: crit ? 1 : 0, crit: crit ? 1 : 0 };

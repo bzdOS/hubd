@@ -88,7 +88,7 @@ export let knownFlags = new Set();
 // with the same end result for the bugs that matter — silent misbehavior from typos.
 declareFlags(
   '--json', '--apply', '--force', '--private', '--alive', '--here', '--help',
-  '--set', '--from-now', '--once', '--all',
+  '--set', '--from-now', '--once', '--all', '--answered',
   // getFlag/getFlags auto-register their flags on match, but when a flag is absent
   // (not matched), it would be reported as unknown. Pre-declaring prevents that.
   '--hours', '-h', '--days', '--project', '-p', '-i', '-d',
@@ -99,16 +99,17 @@ declareFlags(
   '--agent', '--cwd', '--note', '--seconds', '--tokens-in', '--tokens-out', '--ttl',
   '--model', '--task', '--timeout', '-k', '-q', '-t', '--link', '--cost',
   '--src', '--stale-days', '--addr', '--append', '--append-line',
-  '--attr', '--state', '--turn', '--turn-started', '--empty', '--silent', '--exit-reason', '--tasks',
-  '--vars', '--out', '--check', '--remove', '--reflect', '--since', '--level', '--promote', '--laws', '--law', '--follow', '--interval', '--exec',
+  '--at', '--attr', '--state', '--turn', '--turn-started', '--empty', '--silent', '--exit-reason', '--tasks',
+  '--vars', '--out', '--check', '--remove', '--reflect', '--sha', '--since', '--level', '--promote', '--laws', '--law', '--follow', '--interval', '--exec',
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--omp', '--claude', '--commandcode', '--node', '--db', '--dry', '--group', '--pending',
-  '-o', '--lens', '--tried', '--result', '--next', '--covered', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
+  '-o', '--lens', '--tried', '--result', '--next', '--covered', '--branch', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
   '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker', '--holder',
 );
 
 /* Every flag of the CLI that takes a value. A test holds this list to what the families read. */
 export const VALUE_FLAGS = new Set([
+  '--at', '--branch', '--sha', '--waits',
   '--accept', '--addr', '--address', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--attr',
   '--builds-on', '--by', '--cat', '--check', '--class', '--claude', '--commandcode', '--commitment', '--cost', '--covered',
   '--cwd', '-d', '--days', '--db', '--digest', '--dir', '--empty', '--exec', '--exit-reason', '--file', '--for', '--from',

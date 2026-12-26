@@ -4,7 +4,7 @@ import { now, slugify } from '../base/env.mjs';
 import { buildGraph, canonProject, projectSlugSet } from './cards-read.mjs';
 import { isOwnerRole, namesWord, roleRegistry } from './rules-read.mjs';
 
-/* ── Cross-project review ──
+/* ── External review ──
  *
  * A task written in one project from a paraphrase touched an existing component of another, whose
  * head never saw it: two weeks of duplicate, then inverted, work. The hub cannot know what a task
@@ -163,7 +163,7 @@ export function reviewHoldError(t, what, reg = roleRegistry()) {
   const st = reviewState(t);
   if (!st || !st.held) return null;
   return Object.assign(new Error(
-    `task #${t.id} is held for cross-project review and cannot be ${what}: it touches ${Object.keys(st.touches).join(', ')}, and ` +
+    `task #${t.id} is held for external review and cannot be ${what}: it touches ${Object.keys(st.touches).join(', ')}, and ` +
     `${st.waiting.join(', ')} ${st.waiting.length > 1 ? 'have' : 'has'} not agreed. ` + reviewWaitLines(t, st, reg).join('; ') + '.'),
     { code: 'review-hold', waiting: st.waiting });
 }

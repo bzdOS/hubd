@@ -122,7 +122,7 @@ $ hub board --all --json  [0]
 {"days":7,"journalDays":30,"all":true,"registry":{"roles":0,"heads":0,"fleet":[]},"tracks":[{"project":"orchard","heads":[],"rows":[],"decisions":[],"done":[{"id":"cedar-1","project":"orchard","title":"prune the old trees","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"done":"<time>","acceptance":{"ts":"<time>","agent":"alder","kind":"done","text":"#cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"}}],"next":[{"id":"cedar-2","project":"orchard","title":"water the saplings","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null},{"id":"cedar-3","project":"orchard","title":"fence the north side","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null},{"id":"cedar-4","project":"orchard","title":"fence the north side","importance":"normal","deadline":null,"overdue":false,"assignee":null,"assigneeKnown":true,"assigneeOff":false,"created":"<time>","tags":[],"owner":null}],"blocked":[],"sense":[],"counts":{"rows":0,"done":1,"next":3,"blocked":0,"decisions":0}}],"allTracks":[],"waiting":{"queue":[],"tasks":[],"ownerGo":[],"escalations":[],"answered":[]},"unknownAssignees":[],"generated":"<time>"}
 
 $ hub plan orchard  [0]
-── TRAJECTORY · orchard · <time> ──  open 3 · held 0 · review 0 · owner 0 · ready 3 · blocked 0 · depth 1
+── TRAJECTORY · orchard · <time> ──  open 3 · held 0 · external review 0 · owner 0 · ready 3 · blocked 0 · depth 1
 
 READY NOW (3):
   #cedar-2 [orchard] water the saplings
@@ -162,6 +162,7 @@ $ hub whereami --json  [0]
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-2",
@@ -196,6 +197,7 @@ $ hub whereami --json  [0]
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-3",
@@ -220,6 +222,7 @@ $ hub whereami --json  [0]
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-4",
@@ -471,10 +474,10 @@ $ hub presence --json  [0]
 {"agents":[],"coverage":[{"node":"cedar","self":true,"snapshot":"live","agents":0}],"generated":"<time>"}
 
 $ hub task list --status all --json  [0]
-{"count":4,"total":4,"offset":0,"tasks":[{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"done","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-1","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-3","last":{"ts":"<time>","node":"cedar","file":"cedar"}}},{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-4","last":{"ts":"<time>","node":"cedar","file":"cedar"}}}]}
+{"count":4,"total":4,"offset":0,"tasks":[{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"done","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false,"_origin":{"node":"cedar","id":"cedar-1","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false,"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false,"_origin":{"node":"cedar","id":"cedar-3","last":{"ts":"<time>","node":"cedar","file":"cedar"}}},{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false,"_origin":{"node":"cedar","id":"cedar-4","last":{"ts":"<time>","node":"cedar","file":"cedar"}}}]}
 
 $ hub task get cedar-2 --json  [0]
-{"task":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},"blockedBy":[],"blocks":[]}
+{"task":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false,"_origin":{"node":"cedar","id":"cedar-2","last":{"ts":"<time>","node":"cedar","file":"cedar"}},"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]},"blockedBy":[],"blocks":[]}
 
 $ hub card show orchard  [0]
 ---
@@ -780,10 +783,10 @@ type: host
 by the well
 
 == tasks.cedar.events.jsonl
-{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-1","t":{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
-{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-2","t":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
-{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-3","t":{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
-{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-4","t":{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[]}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-1","t":{"id":"cedar-1","project":"orchard","text":"prune the old trees","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-2","t":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-3","t":{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
+{"ts":"<time>","node":"cedar","ev":"add","id":"cedar-4","t":{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
 {"ts":"<time>","node":"cedar","ev":"set","id":"cedar-1","keyed":"origin","patch":{"status":"done","done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},"by":"alder"}
 {"ts":"<time>","node":"cedar","ev":"set","id":"cedar-2","keyed":"origin","patch":{"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]}}
 
@@ -805,6 +808,7 @@ by the well
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-1",
@@ -831,6 +835,7 @@ by the well
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-2",
@@ -865,6 +870,7 @@ by the well
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-3",
@@ -889,6 +895,7 @@ by the well
    "by": "alder",
    "depends_on": [],
    "resources": [],
+   "prepared": false,
    "_origin": {
     "node": "cedar",
     "id": "cedar-4",

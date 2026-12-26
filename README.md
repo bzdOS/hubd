@@ -334,7 +334,7 @@ Shipped, by level ([changelog](CHANGELOG.md) for every version):
   ground (0.9.86), and a defect closes with its class fixed in code and tests
   (0.9.92); a leading head and a reserve (0.9.90); `hub self-update` from a release
   (0.9.89) or the main line (0.9.92); project memory notes in recall (0.9.92);
-  cross-project review (0.9.92); blocks leased to the session that took them and
+  external review (0.9.92); blocks leased to the session that took them and
   sends that replace their own earlier orders (0.9.92, 0.9.93); a live board over
   Server-Sent Events (0.9.93); what must be true for a goal and how it is
   checked, task preparation, orders that wait for a time, a cold repository and a

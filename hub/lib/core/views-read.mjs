@@ -166,7 +166,7 @@ export function runTrajectory(a = {}) {
   // Same tag set the head sensor uses on the fleet side.
   const HOLD_TAGS = new Set(["hold", "parked", "owner-hold", "owner-blocked", "owner-held"]);
   const isHeld = (t) => (Array.isArray(t.tags) ? t.tags : []).some(x => HOLD_TAGS.has(String(x).toLowerCase()));
-  // Nor is one whose cross-project review is still out: it waits like a frozen root, and is
+  // Nor is one whose external review is still out: it waits like a frozen root, and is
   // listed apart (awaitingReview) so the count of ready work is not padded with it.
   const reviewIds = new Set(open.filter(t => !isHeld(t) && isReviewHeld(t)).map(t => String(t.id)));
   const awaitingReview = open.filter(t => reviewIds.has(String(t.id)));
@@ -318,7 +318,9 @@ export function runKanban({ doneWindowHours = 24, project = null } = {}) {
       assignee: t.assignee || null, depends_on: t.depends_on || [],
       resources: t.resources || [],
       blocked: isBlocked(t), overdue: !!(t.deadline && t.deadline < todayStr),
-      // waiting for the projects it touches to rule (cross-project review): not work to take yet
+      // where it stands on the way to the trunk, and a stop on the owner (tasks-stage.mjs)
+      ...(t.stage ? { stage: t.stage } : {}), ...(t.branch ? { branch: t.branch } : {}), ...(t.waits ? { waits: t.waits } : {}),
+      // waiting for the projects it touches to rule (external review): not work to take yet
       ...(isReviewHeld(t) ? { awaitingReview: reviewState(t).waiting } : {}),
     };
   }

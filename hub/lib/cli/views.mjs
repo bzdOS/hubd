@@ -156,8 +156,8 @@ command('inbox', () => {
   const P = (title, rows, fmt) => { if (rows.length) { console.log(`\n## ${title} (${rows.length})`); for (const x of rows) console.log('  ' + fmt(x)); } };
   P('BLOCKED', r.blocked, x => `${x.ts} [${x.project}/${x.agent}] ${x.text}`);
   P('OVERDUE', r.overdue, x => `#${x.id} [${x.project}] due ${x.deadline}${x.assignee ? ' @' + x.assignee : ''} — ${x.text}`);
-  P('UNASSIGNED', r.unassigned, x => `#${x.id} [${x.project}] ${x.importance || ''}${x.awaitingReview ? ' ⏸review' : ''} — ${x.text}`);
-  P('AWAITING CROSS-PROJECT REVIEW', r.awaitingReview || [], x => `#${x.id} [${x.project}] waiting for ${x.waiting.join(', ')} — ${x.text}   (hub task get ${x.id})`);
+  P('UNASSIGNED', r.unassigned, x => `#${x.id} [${x.project}] ${x.importance || ''}${x.awaitingReview ? ' ⏸external review' : ''} — ${x.text}`);
+  P('AWAITING EXTERNAL REVIEW', r.awaitingReview || [], x => `#${x.id} [${x.project}] waiting for ${x.waiting.join(', ')} — ${x.text}   (hub task get ${x.id})`);
   P('STALE CLAIMS', r.staleClaims, x => `${x.project}/${x.area} @${x.agent} since ${x.since} (ttl ${x.ttlMin}m, expired)`);
   done(0);
 });

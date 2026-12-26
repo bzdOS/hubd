@@ -227,7 +227,7 @@ export function runLint(a = {}) {
     }
   }
 
-  /* (9) A task held for cross-project review, one of whose projects has no live head: nobody can
+  /* (9) A task held for external review, one of whose projects has no live head: nobody can
    *     rule for it, so it is held for good — only an owner role can release it. And a task filed
    *     before the graph said two projects were tied, which the hub has never read again. */
   if (roster.size) {
@@ -238,7 +238,7 @@ export function runLint(a = {}) {
       if (st && st.held) {
         const headless = st.waiting.filter(p => !reviewRulers(p, roster).heads.length);
         if (headless.length) findings.push({ id: 'review-no-head', severity: 'high', project: t.project, task: t.id,
-          what: `#${t.id} [${t.project}] is held for cross-project review and ${headless.join(', ')} has no live head to rule on it — nobody but an owner role can release it`,
+          what: `#${t.id} [${t.project}] is held for external review and ${headless.join(', ')} has no live head to rule on it — nobody but an owner role can release it`,
           fix: `give ${headless[0]} a live head (hub resource set <role> --type role --attr rank=head --attr project=${headless[0]} --by <you>), or an owner role rules: hub task review ${t.id} agree|object "<text>" --project ${headless[0]} --by <owner role>` });
       }
       if (st && st.exempt) continue;

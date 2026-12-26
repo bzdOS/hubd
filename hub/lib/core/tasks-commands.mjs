@@ -37,7 +37,7 @@ export function runTaskReview(a = {}) {
     const t = db.tasks.find(x => String(x.id) === id);
     if (!t) throw new Error('no task #' + id);
     const st = reviewState(t);
-    if (!st) throw new Error(`#${t.id} has no cross-project review: it is not adjacent to another project (hub task get ${t.id} shows what the hub read from it)`);
+    if (!st) throw new Error(`#${t.id} has no external review: it is not adjacent to another project (hub task get ${t.id} shows what the hub read from it)`);
     if (t.status === 'done') throw new Error(`#${t.id} is closed: nothing is left to review`);
     const reg = roleRegistry();
     const owner = isOwnerRole(by);
@@ -80,7 +80,7 @@ export function runTaskReview(a = {}) {
   });
 }
 
-/** What the sensors read: the tasks of cross-project review that concern `project` — waiting for
+/** What the sensors read: the tasks of external review that concern `project` — waiting for
  *  its ruling, objected to by another project, or forked between two. Raw timestamps; the sensor
  *  owns the clock. Pure over its inputs. */
 export function reviewSensorInput(project, { tasks = loadTasks().tasks, reg = roleRegistry() } = {}) {
@@ -153,6 +153,7 @@ export function runTaskAdd(a) {
       created: now(), by: author,
       depends_on: deps,
       resources: Array.isArray(a.resources) ? a.resources.map(slugify) : [],
+      prepared: false,   // said outright: a board tells a task nobody prepared from one older than the field
       ...(accept ? { accept, acceptBy: author } : {}),
     };
     // adjacent to another project: the record rides in the add event, so the task is born held
@@ -195,7 +196,7 @@ export function runTaskList(a) {
   const offset = Math.max(0, parseInt(a.offset, 10) || 0);
   const limit = a.limit != null ? Math.max(1, parseInt(a.limit, 10) || 1) : null;
   if (offset || limit != null) list = list.slice(offset, limit != null ? offset + limit : undefined);
-  // A task under cross-project review carries its verdicts in full on hub_task_get; the list says only where it stands.
+  // A task under external review carries its verdicts in full on hub_task_get; the list says only where it stands.
   list = list.map(t => { const st = t.review ? reviewState(t) : null; return st ? { ...t, review: { held: st.held, exempt: st.exempt, waiting: st.waiting } } : t; });
   return { count: list.length, total, offset, tasks: list.map(markOff(switchedOffHolder())) };
 }
@@ -224,7 +225,7 @@ export function runTaskPrep(a = {}) {
     const before = prepState(t, taskRetros(db, t.id), lim);
     const write = (prep, said) => {
       const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
-      appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep } }, author));
+      appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { prep, prepared: true } }, author));
       rebuildTaskCache();
       journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', text: said + (before.state !== 'none' ? `, was ${before.state}` : '') });
       return { ok: true, id: t.id, project: t.project, prep, was: before.state };

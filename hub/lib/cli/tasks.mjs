@@ -3,6 +3,7 @@ import { runTrajectory } from '../core/views-read.mjs';
 import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep } from '../core/tasks-commands.mjs';
 import { TASK_CATS } from '../core/tasks-fields.mjs';
 import { runTaskUpdate, runTaskRetag } from '../core/tasks-update.mjs';
+import { runTaskStage } from '../core/tasks-stage.mjs';
 import { renderPrep } from '../prep.mjs';
 import { ATTEMPT_OUTCOMES } from '../core/tasks-store.mjs';
 import { runGoal, runHoldsRunAll, runHolds, runHoldsRun, runHoldSet } from '../core/rules-commands.mjs';
@@ -16,10 +17,10 @@ command(['plan', 'trajectory'], () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
   const r = runTrajectory({ project: proj });
   const label = (id) => { const t = r.ready.concat(r.blocked).find(x => String(x.id) === String(id)); return `#${id}${t ? ' ' + (t.text || '').slice(0, 40) : ''}`; };
-  console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
+  console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · external review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
   if (r.held && r.held.length) console.log('  HELD by the owner (not ready): ' + r.held.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
-  if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING CROSS-PROJECT REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
+  if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING EXTERNAL REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.offHeld) console.log('  ON A ROLE SWITCHED OFF (nobody holds, not ready): ' + r.offHeld.map(x => '#' + x.id).slice(0, 12).join(', '));
   console.log(`\nREADY NOW (${r.ready.length}):`);
   for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
@@ -92,7 +93,7 @@ command('task', () => {
       const ass = t.assignee ? ` @${t.assignee}${t.assigneeOff ? ` (${t.assigneeOff})` : ''}` : '';
       const mark = t.importance === 'high' ? '!' : t.importance === 'med' ? '~' : ' ';
       const res = (t.resources && t.resources.length) ? ' ' + t.resources.map(r => '⛬' + r).join(' ') : '';
-      const hold = t.review && t.review.held ? ' ⏸review' : '';   // held for cross-project review: not ready work
+      const hold = t.review && t.review.held ? ' ⏸external review' : '';   // held for external review: not ready work
       console.log(`${mark} #${t.id} [${t.project}]${dl}${ass}${res}${hold} ${t.text}`);
     }
     console.log(`(${data.count} tasks)`);
@@ -151,7 +152,7 @@ command('task', () => {
     const patch = { assignee: str('--assignee'), project: str('-p') ?? str('--project'), importance: str('-i'), deadline: str('-d'), text: str('--text'), status: str('--status'),
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
       accept: str('--accept'),
-      // the whole set of resources the task touches, replaced: a text or resource change is read again for cross-project review
+      // the whole set of resources the task touches, replaced: a text or resource change is read again for external review
       resources: args.includes('--resource') ? getFlags('--resource') : undefined };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
     let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), ...(args.includes('--force') ? { force: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
@@ -170,6 +171,15 @@ command('task', () => {
     console.log(`Task #${r.id}: ${r.project} ${r.verdict}${r.worker ? ` (analysis by ${r.worker})` : ''}` + (r.held ? ` — still held, waiting for ${r.waiting.join(', ')}` : ' — released: every project it touches has agreed'));
     if (r.note) console.log('  note: ' + r.note);
     if (r.verdict === 'object') console.log('  the hold stays; the author sees the objection in hub task get, and amends the task, or the head rules agree after talking it through');
+  } else if (sub === 'stage') {
+    const SU = 'Usage: hub task stage <id>|--branch <name> [--at review|ci|work|merged] [--state queued|running|red|returned] [--sha <commit>] [--waits "<what the owner must decide>"|--answered] --by <you>\n  <id> --branch <name> binds the branch to the task; later steps may name the branch alone';
+    let pos; try { pos = positionals(2, { values: ['--branch', '--at', '--state', '--sha', '--waits', '--by'], booleans: ['--answered', '--json'] }); } catch (e) { die(e.message + '\n' + SU); }
+    if (pos.length > 1) die(SU);
+    const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
+    let r; try { r = runTaskStage({ id: pos[0], branch: str('--branch'), at: str('--at'), state: str('--state'), sha: str('--sha'), waits: str('--waits'), answered: args.includes('--answered'), by: authorOrDie('--by') }); } catch (e) { die(e.message + '\n' + SU); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    if (r.note) console.log(r.note);
+    for (const t of r.tasks) console.log(`Task #${t.id}: ${t.ignored ? 'not moved, ' + t.ignored : stageLine(t)}`);
   } else if (sub === 'retag') {
     const apply = args.includes('--apply');
     const r = runTaskRetag({ apply, by: apply ? authorOrDie('--by') : undefined });
@@ -179,16 +189,25 @@ command('task', () => {
       ? `Moved ${r.moved}/${r.count} off-enum categories into tags${r.failed.length ? ' (failed: #' + r.failed.join(' #') + ')' : ''}`
       : `${r.count} task(s) carry an off-enum cat. Re-run with --apply --by <you> to move them into tags (append-only, nothing is rewritten).`);
   } else {
-    die('task subcommands: add, get, update, done, list, review, retag');
+    die('task subcommands: add, get, update, done, list, review, stage, retag');
   }
   done(0);
 });
 
-/* A task's cross-project review as `hub task get` prints it: who ruled, who still must, and with what command. */
+/* The stage of a task in words, with what it waits for. */
+function stageLine(t) {
+  const s = t.stage;
+  const at = !s ? 'in work' : s.at === 'review' ? 'awaiting review' : s.at === 'ci' ? `awaiting build and tests (${s.state})`
+    : s.at === 'merged' ? 'merged, awaiting release' : s.state === 'red' ? 'in work, build red' : 'in work, returned';
+  return at + (s ? ` since ${s.since}` : '') + (t.branch ? `, branch ${t.branch}` : '') +
+    (t.waits ? ` — waits for the owner since ${t.waits.ts}: ${t.waits.what} (asked by ${t.waits.by})` : '');
+}
+
+/* A task's external review as `hub task get` prints it: who ruled, who still must, and with what command. */
 function printReview(rv) {
-  console.log(rv.exempt ? 'review: ' + rv.note
-    : rv.held ? `review: HELD — not startable or closable until every project below has agreed (since ${rv.since || '?'})`
-    : 'review: released — every project it touches has agreed');
+  console.log(rv.exempt ? 'external review: ' + rv.note
+    : rv.held ? `external review: HELD — not startable or closable until every project below has agreed (since ${rv.since || '?'})`
+    : 'external review: released — every project it touches has agreed');
   for (const p of rv.projects) {
     const touch = (p.touches || []).length ? `  touches ${p.touches.join('; ')}` : '';
     const who = p.status === 'pending' ? `waiting for ${p.heads.length ? 'head ' + p.heads.join(' or ') : 'a head (none live)'}`

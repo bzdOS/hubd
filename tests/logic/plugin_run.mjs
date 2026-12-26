@@ -44,6 +44,21 @@ const filled = (cards) => ({
 const CASES = {
   empty: { cards: [], events: [], tail: [], presence: [], laws: [] },
   unlinked: filled([card('a-1'), card('a-2', { closed: true, status: 'done' })]),
+  // the way to the trunk, as a host that keeps a task's other fields puts it on the card
+  staged: (() => {
+    const at = (name, state) => ({ stage: { at: name, ...(state ? { state } : {}), since: '2027-01-03 09:00' } });
+    return filled([
+      card('s-1', { extra: at('review'), review: [{ project: 'x', said: 'object' }] }),
+      card('s-2', { extra: at('ci', 'queued') }),
+      card('s-3', { extra: at('work', 'red') }),
+      card('s-4', { extra: at('merged') }),
+      card('s-5', { extra: at('ci', 'running'), depends_on: ['s-1'] }),
+      card('s-6', { extra: { ...at('review'), waits: { by: 'lead', what: 'which one', ts: '2027-01-03 10:00' } } }),
+      card('s-7', { extra: { prepared: true } }),
+      card('s-8', { extra: { prepared: false } }),
+      card('s-9', { extra: at('work', 'returned'), depends_on: ['s-0'] }),
+    ]);
+  })(),
   reviewed: (() => {
     const c = filled([card('a-1'), card('a-2', { closed: true, status: 'done' }), card('a-3', { status: 'blocked' }), card('a-4')]);
     const need = (id) => ({ ev: 'review', id, node: 'one', ts: '2026-12-20 10:00', r: { kind: 'need', need: ['x', 'y'] } });
@@ -96,10 +111,24 @@ if CASE.resources then
   end
 end
 function hub_now() return "2027-01-03 10:00" end
-function hub_task_cards()
-  local open = 0
-  for _, c in ipairs(all()) do if not c.closed then open = open + 1 end end
-  return { total = #all(), open = open, items = all() }
+function hub_task_cards(_, fields)
+  local open, items = 0, {}
+  for _, c in ipairs(all()) do
+    if not c.closed then open = open + 1 end
+    -- as the host does it: only the fields asked for come in extra; an older
+    -- host takes no second argument and hands over neither extra nor review
+    local one = {}
+    for k, v in pairs(c) do one[k] = v end
+    one.extra = nil
+    if CASE.old then
+      one.review = nil
+    elseif fields and c.extra then
+      one.extra = {}
+      for _, key in ipairs(fields) do one.extra[key] = c.extra[key] end
+    end
+    items[#items + 1] = one
+  end
+  return { total = #all(), open = open, items = items }
 end
 function hub_task_card(id) for _, c in ipairs(all()) do if c.id == id then return c end end end
 dofile(${JSON.stringify(path.join(dir, 'hub.lua'))})
@@ -112,6 +141,13 @@ for _, w in ipairs(view.widgets) do
   local first = d.columns and d.columns[column] and d.columns[column][1]
   for _, c in ipairs(d.columns and d.columns.open or {}) do
     if c.checks then print("checks-" .. c.id, c.column or "-", table.concat(c.checks, ",")) end
+    for _, m in ipairs(c.marks or {}) do print("mark-" .. c.id, c.column or "-", m.text.en, m.tone or "-") end
+    print("column-" .. c.id, c.column or "-")
+  end
+  if d.board then
+    local ids = {}
+    for _, b in ipairs(d.board.columns) do ids[#ids + 1] = b.id end
+    print("board", table.concat(ids, ","))
   end
   if w.role == "tempo" then print("tempo", d.closed .. "/" .. d.total .. " " .. d.per_day .. " " .. d.span .. " " .. table.concat(d.days, ",") .. " " .. d.blocked) end
   if w.role == "machines" then print("machines", d.n) end
@@ -146,6 +182,7 @@ end
       ({ role, type, column, edges: +edges, items: +items, work: +work, collapsed })),
     value: (key) => lines.find((l) => l[0] === key)?.[1],
     line: (key) => lines.find((l) => l[0] === key)?.slice(1).join(' '),
+    lines: (key) => lines.filter((l) => l[0] === key).map((l) => l.slice(1).join(' | ')),
   };
 };
 
@@ -161,8 +198,27 @@ if (lua) {
   ok(unlinked.value('history') === 'add', 'one task tells what happened to it');
 
   const reviewed = run('reviewed', CASES.reviewed);
-  ok(reviewed.line('checks-a-1') === 'review agree,pending', 'the later verdict stands and a project not heard keeps the task under review');
-  ok(reviewed.line('checks-a-4') === '- object,agree', 'every project ruled: no review column, the objection stays marked');
+  ok(reviewed.line('checks-a-1') === 'work agree,pending', 'external review is no column of its own: the later verdict stands, a project not heard is marked');
+  ok(reviewed.lines('mark-a-1').join() === 'work | External review: waits y | warn', 'and the card says whom it waits for');
+  ok(reviewed.line('checks-a-4') === '- object,agree', 'every project ruled: the objection stays marked');
+
+  const staged = run('staged', CASES.staged);
+  const columns = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => staged.value(`column-s-${i}`)).join();
+  ok(columns === 'review,ci,work,merged,dep,owner,-,-,work', `the stage takes the column, a stop takes it over (${columns})`);
+  const marks = (id) => staged.lines(`mark-${id}`).map((l) => l.split(' | ')[1]).join(';');
+  ok(marks('s-1') === 'for 1 h;External review: against x', `an external review objection is a mark beside the wait (${marks('s-1')})`);
+  ok(marks('s-2') === 'queued;for 1 h' && marks('s-3') === 'build red' && marks('s-9') === 'returned', 'queued, red and returned say so');
+  ok(marks('s-5') === 'running;waits for #s-1;for 1 h', `a task waiting on an open one keeps its stage marks (${marks('s-5')})`);
+  ok(marks('s-6') === 'lead asks: which one;for 0 min', `the stop on the owner says who asks what, and counts from the question (${marks('s-6')})`);
+  ok(marks('s-8') === 'not prepared' && marks('s-7') === '', 'a task nobody prepared is told apart where the hub prepares tasks');
+  ok(staged.value('board') === 'open,work,review,ci,merged,dep,owner,closed', 'every column with a card is described, in order');
+  ok(reviewed.value('board') === 'open,work,review,ci,closed', 'an empty optional column is not listed');
+
+  // the same tasks on an older host: the board as before, with no stage
+  const noExtra = run('no-extra', { ...CASES.staged, old: true });
+  const was = [1, 2, 6, 8].map((i) => noExtra.value(`column-s-${i}`)).join();
+  ok(was === 'work,-,-,-', `an older host: the live task in work, the rest open (${was})`);
+  ok(noExtra.lines('mark-s-2').length === 0 && noExtra.value('board') === 'open,work,review,ci,dep,closed', 'no stage marks, and the waits for tasks still read');
   ok(reviewed.value('machines') === '2', 'the machines of the last week are counted');
   ok(reviewed.widgets.some((w) => w.role === 'tempo' && w.type === 'TempoLine')
     && reviewed.widgets.some((w) => w.role === 'machines' && w.type === 'MachinesPlate'), 'tempo and machines are drawn by their widgets');

@@ -140,7 +140,7 @@ command('card', () => args[1] === 'resolve', () => {
 /* card show: a card read back, so a script reads a section through hubd rather than cutting it out
  * of the file. One section prints its body alone and exits 1 when the card does not hold it. */
 /* `hub card link <project> <rel>:<slug> [<rel>:<slug> ...] --by <you>` — a typed edge on a project card
- * (depends_on:<project> is what the cross-project review reads); the rest of the card is left as it was. */
+ * (depends_on:<project> is what the external review reads); the rest of the card is left as it was. */
 command('card', () => args[1] === 'link', () => {
   const LU = 'Usage: hub card link <project> <rel>:<slug>[,<slug>] [<rel>:<slug> ...] --by <you> [--json]   (e.g. hub card link relay depends_on:ledger --by <you>)';
   let pos; try { pos = positionals(2, { values: ['--link', '--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + LU); }

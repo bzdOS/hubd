@@ -65,6 +65,8 @@ export function runTaskUpdate(a) {
       }
     }
     if (patch.deadline) patch.deadline = resolveDeadline(patch.deadline);
+    // a closed or reopened task stands on no stage and waits for nobody: the null is what every fold reads
+    if (a.status != null && a.status !== t.status) for (const k of ['stage', 'waits']) if (t[k]) patch[k] = null;
     if (a.accept != null) {
       const c = checkAccept(a.accept, t.project, author);
       patch.accept = c; patch.acceptBy = c ? author : null;
@@ -103,7 +105,7 @@ export function runTaskUpdate(a) {
     if (reclose) delete patch.status;
     else if (a.status === 'done') {
       /* Before the closer check, which lets a task with no assignee, its author and a fleet role
-       * through: a task held for cross-project review closes only after the review, whoever asks.
+       * through: a task held for external review closes only after the review, whoever asks.
        * Only an owner role closes past it. */
       const hold = ownerRoles().some(o => sameAuthor(author, o)) ? null : reviewHoldError(t, 'closed');
       if (hold) throw hold;
@@ -202,9 +204,9 @@ export function runTaskUpdate(a) {
       review = now1 ? reviewView(now1) : null;
       const st = now1 ? reviewState(now1) : null;
       depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []),
-        st ? (st.held ? `#${t.id} is HELD for cross-project review (${Object.keys(st.touches).join(', ')}): ${reviewWaitLines(now1, st, roleRegistry()).join('; ')}.`
+        st ? (st.held ? `#${t.id} is HELD for external review (${Object.keys(st.touches).join(', ')}): ${reviewWaitLines(now1, st, roleRegistry()).join('; ')}.`
                       : `#${t.id} touches ${Object.keys(st.touches).join(', ')}; filed by an owner role, so it is recorded and not held.`)
-           : `#${t.id} no longer touches another project: its cross-project review is released.`] };
+           : `#${t.id} no longer touches another project: its external review is released.`] };
     }
     return { ok: true, task, ...(review ? { review } : {}), ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });

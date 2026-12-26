@@ -308,7 +308,7 @@ export function foldTasks() {
       list.push({ ...e.r, task: fid, ts: e.ts });
       retros.set(fid, list);
     } else if (e.ev === 'review') {
-      /* A cross-project review: the record on the task is built here from its events, so it
+      /* A external review: the record on the task is built here from its events, so it
        * survives a rebuilt cache and a mesh merge like any other task state. Origin-keyed, as an
        * attempt is. `need` restates who must rule (the add event carries the first one inside the
        * task); `verdict` is one project's ruling, kept for ever — whether it still counts is read

@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 52 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 53 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -19,7 +19,7 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 | Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_card_link](#hub_card_link) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
 | Reports and laws | [hub_report](#hub_report) · [hub_reflect](#hub_reflect) · [hub_law](#hub_law) |
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
-| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_holds](#hub_holds) · [hub_hold_set](#hub_hold_set) · [hub_holds_run](#hub_holds_run) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
+| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_holds](#hub_holds) · [hub_hold_set](#hub_hold_set) · [hub_holds_run](#hub_holds_run) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_task_stage](#hub_task_stage) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
 | Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
@@ -110,7 +110,7 @@ Create or update a project card from just a name and a digest — no folder need
 
 ### hub_card_link
 
-Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project's own ties (the one the cross-project review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.
+Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project's own ties (the one the external review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -372,7 +372,7 @@ List backlog tasks. Filter by project and/or status; page with limit/offset. `to
 
 ### hub_task_update
 
-Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for cross-project review (the reply says whether the task is held, and hub_task_review is how its projects rule).
+Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for external review (the reply says whether the task is held, and hub_task_review is how its projects rule).
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -395,7 +395,7 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 
 ### hub_task_review
 
-A project's ruling on a task the hub holds for cross-project review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.
+A project's ruling on a task the hub holds for external review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -405,6 +405,21 @@ A project's ruling on a task the hub holds for cross-project review. The hub rea
 | `worker` | string |  | the worker role of the ruling project whose analysis this rests on; required while the project has a live worker |
 | `project` | string |  | owner roles only: the project the ruling is for |
 | `by` | string | yes | the head role of the project that rules |
+
+### hub_task_stage
+
+Where an open task stands on its way to the trunk, written by whoever runs the gate: review (the branch is handed in and awaits a decision), ci (accepted: state queued or running), work with state red (the build failed) or returned (the branch was sent back), merged (in the trunk, awaiting a release). id with branch binds the branch to the task; later steps may name the branch alone. A step about another commit than the one on the task is ignored; only review changes the commit. waits says the task is stopped on a decision of the owner, answered lifts it; the stage is kept. Closing the task drops both. A branch no task holds is not an error: the reply says so.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer or string |  | the task id; or give branch alone |
+| `branch` | string |  | the git branch of the task |
+| `at` | one of `review`, `ci`, `work`, `merged` |  |  |
+| `state` | one of `queued`, `running`, `red`, `returned` |  |  |
+| `sha` | string |  | the commit, hex |
+| `waits` | string |  | what the owner must decide, one line |
+| `answered` | boolean |  |  |
+| `by` | string | yes |  |
 
 ### hub_next
 

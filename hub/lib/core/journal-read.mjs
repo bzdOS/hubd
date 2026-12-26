@@ -19,7 +19,7 @@ onBaseChange(() => { journalLastMemo = null; });
  * rebuilt by folding all event files; it is gitignored (runtime, never synced).
  * Events: {ts,node,ev:'add',id,t} · {ts,node,ev:'set',id,patch} · {ts,node,ev:'del',id}
  * · {ts,node,ev:'attempt',id,keyed:'origin',aid,a} · {ts,node,ev:'review',id,keyed:'origin',r}
- * (a cross-project review: r.kind 'need' restates who must rule, 'verdict' is one ruling).
+ * (an external review: r.kind 'need' restates who must rule, 'verdict' is one ruling).
  * The fold is a deterministic reducer (order by ts,node,line) and resolves the
  * one residual hazard — two offline machines minting the same numeric id — by
  * keeping the first and remapping the later add to a fresh id.

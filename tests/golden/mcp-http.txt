@@ -747,7 +747,7 @@
   },
   {
    "name": "hub_task_update",
-   "description": "Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for cross-project review (the reply says whether the task is held, and hub_task_review is how its projects rule).",
+   "description": "Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for external review (the reply says whether the task is held, and hub_task_review is how its projects rule).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -844,7 +844,7 @@
   },
   {
    "name": "hub_task_review",
-   "description": "A project's ruling on a task the hub holds for cross-project review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.",
+   "description": "A project's ruling on a task the hub holds for external review. The hub reads, from the task and the cards, whether a task of one project touches another (a resource it names is part_of that project, or the two projects are tied by depends_on and the text names the other one); such a task is held, not startable and not closable, until the head of every project it touches has ruled agree. Rule only for your own project, with --by your head role, and on an analysis made by a worker of that project of its own code (worker): what exists, file and lines, whether the task duplicates or contradicts it, the options. A project with no live worker is ruled by its head alone, and the record says so. object keeps the task held and shows the text to the author; agree from every project releases it. New task text or resources start the review again. An owner role names the project. hub_task_get shows who has ruled and who still must.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -888,8 +888,63 @@
    }
   },
   {
+   "name": "hub_task_stage",
+   "description": "Where an open task stands on its way to the trunk, written by whoever runs the gate: review (the branch is handed in and awaits a decision), ci (accepted: state queued or running), work with state red (the build failed) or returned (the branch was sent back), merged (in the trunk, awaiting a release). id with branch binds the branch to the task; later steps may name the branch alone. A step about another commit than the one on the task is ignored; only review changes the commit. waits says the task is stopped on a decision of the owner, answered lifts it; the stage is kept. Closing the task drops both. A branch no task holds is not an error: the reply says so.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "integer",
+       "string"
+      ],
+      "description": "the task id; or give branch alone"
+     },
+     "branch": {
+      "type": "string",
+      "description": "the git branch of the task"
+     },
+     "at": {
+      "type": "string",
+      "enum": [
+       "review",
+       "ci",
+       "work",
+       "merged"
+      ]
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "queued",
+       "running",
+       "red",
+       "returned"
+      ]
+     },
+     "sha": {
+      "type": "string",
+      "description": "the commit, hex"
+     },
+     "waits": {
+      "type": "string",
+      "description": "what the owner must decide, one line"
+     },
+     "answered": {
+      "type": "boolean"
+     },
+     "by": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "by"
+    ]
+   }
+  },
+  {
    "name": "hub_card_link",
-   "description": "Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project's own ties (the one the cross-project review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.",
+   "description": "Write a typed edge on a PROJECT card: depends_on, part_of, related or any other relation, to a project or a resource. hub_resource_set edges only reach resource cards; a project's own ties (the one the external review reads is depends_on) were written by hand. The frontmatter block is created when the card has none, new targets are added to the ones the relation already holds, and the rest of the card is left byte for byte. A target that is neither a project card nor a resource card is refused.",
    "inputSchema": {
     "type": "object",
     "properties": {

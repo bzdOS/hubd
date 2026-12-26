@@ -81,7 +81,8 @@ main.wrap{padding-top:18px;padding-bottom:48px}
 .av.ag{border-radius:6px;border-color:transparent;background:var(--blueSoft);color:var(--blue)}
 .h0{color:var(--af1)}.h1{color:var(--af2)}.h2{color:var(--af3)}.h3{color:var(--af4)}.h4{color:var(--af5)}.h5{color:var(--af6)}
 .h0:not(.ag){background:var(--av1)}.h1:not(.ag){background:var(--av2)}.h2:not(.ag){background:var(--av3)}.h3:not(.ag){background:var(--av4)}.h4:not(.ag){background:var(--av5)}.h5:not(.ag){background:var(--av6)}
-.board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;margin-bottom:18px}
+.board{display:flex;overflow-x:auto;gap:12px;align-items:flex-start;margin-bottom:18px}
+.board>.col{flex:1 0 210px}
 .col{background:var(--sur2);border:1px solid var(--bd);border-radius:12px;padding:10px 9px 4px;min-width:0}
 .col-head{display:flex;align-items:center;gap:8px;padding:0 3px 9px}
 .cdot{width:8px;height:8px;border-radius:50%;flex:none}
@@ -248,9 +249,8 @@ details.item[open]>summary:after{content:'\2212'}
 .att-f{margin-top:6px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .att-f .k{color:var(--ink3);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;display:block}
 .att a,.st-line a{color:var(--blue)}
-@media(max-width:1100px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.t-grid,.t-grid.two,.w-grid{grid-template-columns:1fr}.feeds{grid-template-columns:1fr}}
-@media(max-width:720px){.wrap{padding:0 14px}.board{grid-template-columns:1fr}.col-body{max-height:none}.entry{grid-template-columns:70px minmax(0,1fr)}.entry .e-kind{display:none}.entry.m{grid-template-columns:70px minmax(0,1fr)}.tk-row{grid-template-columns:1fr;gap:4px}.tk-counts{text-align:left;white-space:normal}.top-r{margin-left:0}}
+@media(max-width:720px){.wrap{padding:0 14px}.board{flex-direction:column;align-items:stretch}.board>.col{flex:none}.col-body{max-height:none}.entry{grid-template-columns:70px minmax(0,1fr)}.entry .e-kind{display:none}.entry.m{grid-template-columns:70px minmax(0,1fr)}.tk-row{grid-template-columns:1fr;gap:4px}.tk-counts{text-align:left;white-space:normal}.top-r{margin-left:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -292,7 +292,11 @@ details.item[open]>summary:after{content:'\2212'}
   <div id="board" class="board pending">
     <section class="col"><div class="col-head"><i class="cdot q"></i><span class="col-title">Open</span><span class="col-count" id="cnt-q">0</span></div><div class="col-body" id="col-q"></div><div class="empty">no tasks</div></section>
     <section class="col"><div class="col-head"><i class="cdot p"></i><span class="col-title">In progress</span><span class="col-count" id="cnt-p">0</span></div><div class="col-body" id="col-p"></div><div class="empty">no tasks</div></section>
-    <section class="col"><div class="col-head"><i class="cdot r"></i><span class="col-title">Review</span><span class="col-count" id="cnt-r">0</span></div><div class="col-body" id="col-r"></div><div class="empty">nothing in review</div></section>
+    <section class="col" id="sec-r"><div class="col-head"><i class="cdot r"></i><span class="col-title">Awaiting review</span><span class="col-count" id="cnt-r">0</span></div><div class="col-body" id="col-r"></div><div class="empty">nothing awaits review</div></section>
+    <section class="col" id="sec-c"><div class="col-head"><i class="cdot r"></i><span class="col-title">Awaiting build and tests</span><span class="col-count" id="cnt-c">0</span></div><div class="col-body" id="col-c"></div><div class="empty">nothing awaits a build</div></section>
+    <section class="col" id="sec-m" style="display:none"><div class="col-head"><i class="cdot d"></i><span class="col-title">Merged, awaiting release</span><span class="col-count" id="cnt-m">0</span></div><div class="col-body" id="col-m"></div><div class="empty">no tasks</div></section>
+    <section class="col" id="sec-t" style="display:none"><div class="col-head"><i class="cdot q"></i><span class="col-title">Waits for another task</span><span class="col-count" id="cnt-t">0</span></div><div class="col-body" id="col-t"></div><div class="empty">no tasks</div></section>
+    <section class="col" id="sec-o" style="display:none"><div class="col-head"><i class="cdot q"></i><span class="col-title">Waits for you</span><span class="col-count" id="cnt-o">0</span></div><div class="col-body" id="col-o"></div><div class="empty">no tasks</div></section>
     <section class="col"><div class="col-head"><i class="cdot d"></i><span class="col-title">Done today</span><span class="col-count" id="cnt-d">0</span></div><div class="col-body" id="col-d"></div><div class="empty">no tasks</div></section>
   </div>
   <div class="feeds" id="feeds">
@@ -330,7 +334,9 @@ var lastK=null, lastP=[], presBy={}, lastLoad=0, liveReq=0;
 var feed=null, feedOk=false, feedRetry=null;
 var cardMap={}, openIds={}, boardDrawn=false, flyTimer=null;
 var actPrev=null, actFresh={};
-var KINDS=['q','p','r','d'];
+var KINDS=['q','p','r','c','m','t','o','d'];
+/* columns that appear only when something stands in them */
+var OPTIONAL={m:1,t:1,o:1};
 var later=typeof setTimeout==='function'?setTimeout:function(){return 0}, unlater=typeof clearTimeout==='function'?clearTimeout:function(){};
 
 /* A name keeps one of six hues, so the same person is the same colour in every card. */
@@ -373,9 +379,25 @@ function cardInner(t,kind,agent){
   if(t.assignee)f+=avatar(t.assignee,agent)+'<span class="c-who">'+esc(t.assignee)+'</span>';
   if(t.blocked&&t.depends_on&&t.depends_on.length)f+='<span class="tag bad">needs #'+t.depends_on.map(function(id){return esc(String(id))}).join(', #')+'</span>';
   if(t.deadline)f+='<span class="tag'+(t.overdue?' bad':t.deadline<=todayP3?' warn':'')+'">due '+esc(t.deadline)+'</span>';
-  if(t.awaitingReview&&t.awaitingReview.length)f+='<span class="tag rv" title="waiting for these projects to rule">review: '+[].concat(t.awaitingReview).map(esc).join(', ')+'</span>';
+  if(t.awaitingReview&&t.awaitingReview.length)f+='<span class="tag rv" title="waiting for these projects to rule">external review: waits '+[].concat(t.awaitingReview).map(esc).join(', ')+'</span>';
+  var s=t.stage;
+  if(s&&s.at==='work')f+='<span class="tag'+(s.state==='red'?' bad">build red':' warn">returned')+'</span>';
+  if(s&&s.at==='ci')f+='<span class="tag">'+esc(s.state)+'</span>';
+  if(t.waits)f+='<span class="tag warn">asks '+esc(t.waits.what)+' ('+esc(t.waits.by)+')</span>';
+  if(t.waits||(s&&s.at!=='work'))f+='<span class="tag">for '+since(t.waits?t.waits.ts:s.since)+'</span>';
   if(kind==='d')f+='<span class="tag done">done</span>';
   return f?h+'<div class="c-foot">'+f+'</div>':h;
+}
+/* how long since a hub stamp ("YYYY-MM-DD HH:MM", UTC) */
+function since(ts){
+  var min=Math.max(0,Math.round((Date.now()-Date.parse(String(ts).replace(' ','T')+'Z'))/60000));
+  return min<60?min+' min':min<2880?Math.round(min/60)+' h':Math.round(min/1440)+' d';
+}
+function columnOf(t,held){
+  if(t.waits)return 'o';
+  if(t.blocked)return 't';
+  var at=t.stage&&t.stage.at;
+  return at==='review'?'r':at==='ci'?'c':at==='merged'?'m':at==='work'?'p':held;
 }
 function cardCls(t,live){return 'card'+(live?' live':'')+(t.blocked?' blocked':'')+(hasMore(t)?' x':'')+(openIds[String(t.id)]?' open':'')}
 function cardWrap(t,kind,live,agent){return '<div class="'+cardCls(t,live)+'" data-id="'+esc(t.id)+'">'+cardInner(t,kind,agent)+'</div>'}
@@ -400,10 +422,13 @@ function reconcile(body,want){
   while(ref){var n=ref.nextSibling;body.removeChild(ref);ref=n}
 }
 function renderBoard(d){
-  var cols={q:[],p:[],r:[],d:d.doneToday||[]};
-  (d.queued||[]).forEach(function(t){(t.awaitingReview?cols.r:cols.q).push(t)});
-  (d.inProgress||[]).forEach(function(t){(t.awaitingReview?cols.r:cols.p).push(t)});
-  KINDS.forEach(function(k){document.getElementById('cnt-'+k).textContent=cols[k].length});
+  var cols={q:[],p:[],r:[],c:[],m:[],t:[],o:[],d:d.doneToday||[]};
+  (d.queued||[]).forEach(function(t){cols[columnOf(t,'q')].push(t)});
+  (d.inProgress||[]).forEach(function(t){cols[columnOf(t,'p')].push(t)});
+  KINDS.forEach(function(k){
+    document.getElementById('cnt-'+k).textContent=cols[k].length;
+    if(OPTIONAL[k])document.getElementById('sec-'+k).style.display=cols[k].length?'':'none';
+  });
   var board=document.getElementById('board');
   if(typeof document.createElement!=='function'){
     KINDS.forEach(function(k){
@@ -426,7 +451,7 @@ function renderBoard(d){
     var want=[];
     cols[k].forEach(function(t){
       var key=String(t.id), ag=!!presBy[t.assignee], live=isLiveCard(t,k);
-      var dsig=JSON.stringify([k,t.project,t.title,t.text,t.importance,t.deadline,t.assignee,t.depends_on,t.blocked,t.overdue,t.awaitingReview]);
+      var dsig=JSON.stringify([k,t.project,t.title,t.text,t.importance,t.deadline,t.assignee,t.depends_on,t.blocked,t.overdue,t.awaitingReview,t.stage,t.waits]);
       var lsig=(live?'1':'0')+(ag?'1':'0');
       var c=cardMap[key], fx='';
       if(!c){c=cardMap[key]={el:document.createElement('div'),dsig:'',lsig:'',t:0,anim:null};if(!first)fx='enter'}
