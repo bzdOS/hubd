@@ -109,18 +109,17 @@ declareFlags(
 
 /* Every flag of the CLI that takes a value. A test holds this list to what the families read. */
 export const VALUE_FLAGS = new Set([
-  '--at', '--branch', '--sha', '--waits',
-  '--accept', '--addr', '--address', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--attr',
-  '--builds-on', '--by', '--cat', '--check', '--class', '--claude', '--commandcode', '--commitment', '--cost', '--covered',
+  '--accept', '--addr', '--address', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--at', '--attr',
+  '--branch', '--builds-on', '--by', '--cat', '--check', '--class', '--claude', '--commandcode', '--commitment', '--cost', '--covered',
   '--cwd', '-d', '--days', '--db', '--digest', '--dir', '--empty', '--exec', '--exit-reason', '--file', '--for', '--from',
   '--group', '-h', '--harness', '--heir', '--holder', '--hours', '--hub', '--human', '-i', '--interval', '-k', '--keep',
   '--kind', '--law', '--lens', '--level', '--limit', '--link', '-m', '--min', '--model', '-n', '--needs', '--next',
   '--node', '--not-before', '--note', '-o', '--of', '--omp', '--only-tags', '--opencode', '--os', '--out', '-p', '--port',
   '--prefix', '--project', '--provider', '-q', '--reason', '--ref', '--reflect', '--reject', '--replace', '--replaces',
-  '--resource', '--result', '--retire', '--role', '--rows', '--said', '--scope', '--seconds', '--section', '--silent',
+  '--resource', '--result', '--retire', '--role', '--rows', '--said', '--scope', '--seconds', '--section', '--sha', '--silent',
   '--since', '--skip-tags', '--src', '--stale-days', '--state', '--status', '--step', '-t', '--tag', '--task', '--text',
   '--timeout', '--to', '--tokens-in', '--tokens-out', '--trap', '--tried', '--ttl', '--turn', '--turn-started',
-  '--type', '--unchecked', '--until', '--vars', '--verdict', '--why', '--with', '--worker',
+  '--type', '--unchecked', '--until', '--vars', '--verdict', '--waits', '--why', '--with', '--worker',
 ]);
 // the same words as plain switches of these commands
 const SWITCH_IN = { '--replace': ['task'], '--check': ['setup', 'stats'] };
