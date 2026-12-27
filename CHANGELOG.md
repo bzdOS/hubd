@@ -38,6 +38,17 @@ end of its turn or from a waiting `hub queue wait`.
   acked. The note lives in the ack log; a block's header and its delivered/acked lines are as before,
   so an older hubd reads the queue the same way and simply does not repeat it.
 
+**The hub page has the chat of a project** (package version 9). A project listed in
+`subscriber-roles.json` gets two tabs, Tasks and Chat.
+
+- The chat is the project's own queue as a feed: the last 200 messages in the order of time, those
+  written on other machines and the newest rotated archive included, with a count of what is new.
+- The answer typed there is appended to that queue as an ordinary block, so roles read it with
+  `hub queue wait` as before and nothing is copied by hand.
+- Tapping a card of the board opens the task with its full text and history.
+- The package describes the tabs, the feed, the input line and their actions; the application holds none
+  of their names. A host without the file functions shows the page as before, without the chat.
+
 ## 0.9.95 — 2026-12-26
 
 A task now says where it stands on the way to the trunk: waiting for review, being built and tested,
