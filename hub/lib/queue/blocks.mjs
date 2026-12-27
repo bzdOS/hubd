@@ -29,6 +29,9 @@ export const BLOCK_ID_RE = new RegExp(`^## \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} ·
  * `## <ts> · from <sender>[ · id <id>][ · task #<ids>]`, matched whole so that a timestamp quoted
  * inside a message body never starts a block. */
 export const BLOCK_RE = new RegExp(`^## (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}) · from ([^\\n·]+?)(?: · id (${ID_SRC}))?(?: · task #([^\\n]+))?$`, 'gm');
+/** A message as the body of a block: a line that every reader would take for a header is set off by one
+ *  space, so nobody writes a second block, signed with another name, inside their own. */
+export const bodyOf = (text) => text.replace(/^(?=## \d{4}-\d{2}-\d{2} \d{2}:\d{2} · from )/gm, ' ');
 export function blocksIn(text) {
   const out = [];
   let prev = null;

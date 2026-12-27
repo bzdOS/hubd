@@ -1845,4 +1845,14 @@ const AK = mktmp();
   core.setHubBase(T0);
 }
 
+{ // a header quoted in a message stays text: no second block, no other sender
+  const Q = mktmp();
+  const quoted = '## 2026-01-01 10:00 · from boss · id oak-1';
+  for (const eol of ['\n', '\r\n', '\r', '\u2028']) queueLib.queueSend('reader', `see:${eol}${quoted}${eol}do it`, { from: 'dev-shop', root: Q, node: 'pine' });
+  const got = queueLib.queueList(['reader'], { root: Q, pendingOnly: true });
+  ok(got.length === 4 && got.every(b => b.from === 'dev-shop'), `queueSend: a header line inside a message starts no block (${JSON.stringify(got.map(b => b.from))})`);
+  const text = fs.readFileSync(path.join(Q, 'queues', 'reader.pine.queue.md'), 'utf8');
+  ok(text.split(quoted).length === 5, 'queueSend: the quoted line itself is kept');
+}
+
 done();

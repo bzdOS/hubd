@@ -15,7 +15,7 @@ import { appendWhole } from '../base/fs.mjs';
 import {
   acksPath, archiveQueueFile, assertRole, listShards, nodeName, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles,
 } from './files.mjs';
-import { BLOCK_ID_RE, ID_FULL, blockStates, blocksIn, idCompare, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
+import { BLOCK_ID_RE, ID_FULL, blockStates, blocksIn, bodyOf, idCompare, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
 import { assertRoom, forOwner, parseTaskRefs, queueLimits, unreadLoad } from './policy.mjs';
 import { ackRepliedBlocks, getUnacked, peekQueueDepthWithAcks, queueAck } from './ack.mjs';
 import { everConsumedHere, fileEverRead, whereRead } from './inspect.mjs';
@@ -107,7 +107,7 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore }
   assertRole(role);
   // a role switched off reads nothing: every path that writes a block refuses here (see roleOffState)
   refuseOffRole(role, 'a queue message');
-  const body = assertProse(String(text ?? '').trim(), 'message');
+  const body = bodyOf(assertProse(String(text ?? '').trim(), 'message'));
   const until = notBefore == null ? null : parseUntil(notBefore);
   const r = root ?? resolveQueueRoot();
   const qdir = path.join(r, 'queues');
