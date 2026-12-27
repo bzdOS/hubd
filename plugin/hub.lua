@@ -993,9 +993,15 @@ local function chat_view(project)
     local items, unread = {}, 0
     for _, b in ipairs(messages) do
         local own = b.from == mine
-        local to, after = b.text:match("^([%w_-]+)[:,]()")
-        if not (to and roles[to] and b.text:sub(after, after):match("^%s?$")) then
+        -- "name: ..." to a role is its addressee: told beside the message, so
+        -- not twice in its text. The queue file keeps the text as written.
+        local text = b.text
+        local to, after = text:match("^([%w_-]+)[:,]()")
+        if not (to and roles[to] and text:sub(after, after):match("^%s?$")) then
             to = nil
+        else
+            local rest = text:sub(after):match("^%s*(.-)$")
+            text = rest ~= "" and rest or text
         end
         local note
         if b.task then
@@ -1005,7 +1011,7 @@ local function chat_view(project)
             end
             note = table.concat(tasks, ", ")
         end
-        items[#items + 1] = { id = b.id, author = b.from, text = b.text, at = b.at, own = own, to = to, note = note }
+        items[#items + 1] = { id = b.id, author = b.from, text = text, at = b.at, own = own, to = to, note = note }
         if read and not own then
             local of = read.files[b.file]
             if not of then

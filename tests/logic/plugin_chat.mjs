@@ -162,9 +162,14 @@ ok(v.feed?.tab === 'chat' && v.composer?.tab === 'chat' && v.widgets.filter((w) 
 ok(v.items.map((i) => i.id).join() === 'demo.queue.md:7,pine-1,oak-1,pine-2,oak-3,pine-3,demo.oak.queue.md:7,oak-2',
   `merged by time, file order within a minute, an id once (${v.items.map((i) => i.id)})`);
 ok(v.items[1].at === unix('2027-01-02 09:00') && v.items[1].author === 'lead', 'the time is UTC seconds and the author is the name as written');
-ok(v.items[1].text === 'boss: look at this\n## not a header\n## 2027-01-01 00:00 \u00b7 from x \u00b7 quoted', 'a line that is no whole header stays in the text');
+ok(v.items[1].text === 'look at this\n## not a header\n## 2027-01-01 00:00 \u00b7 from x \u00b7 quoted', 'a line that is no whole header stays in the text');
 ok(v.items[1].to === 'boss' && v.items[1].note === '#12, #pine-3', `to and the task numbers (${v.items[1].to}, ${v.items[1].note})`);
 ok(!v.items.find((i) => i.id === 'oak-1').to && !v.items.find((i) => i.id === 'oak-2').to, 'no "to" without a role name and a colon or comma at the start');
+ok(v.items[1].text.startsWith('look at this\n'), `the addressee is told beside the text, not twice in it (${v.items[1].text.split('\n')[0]})`);
+ok(fs.readFileSync(path.join(d.hub, 'queues/demo.pine.queue.md'), 'utf8').includes('boss: look at this'), 'the queue file keeps the line as written');
+ok(v.items.find((i) => i.id === 'oak-2').text === 'note: not a role', 'a word that names no role stays in the text');
+const addressed = device({ files: { ...listed, 'owner-roles.json': ['boss'], 'queues/demo.pine.queue.md': block(NOW, 'lead', 'pine-1', 'boss, ship it') + block(NOW, 'lead', 'pine-2', 'boss:') + block(NOW, 'lead', 'pine-3', '\u043f\u043b\u0430\u043d: \u0432\u044b\u043a\u0430\u0442\u0438\u0442\u044c') } }).view().items;
+ok(addressed.map((i) => i.text).join('|') === 'ship it|boss:|\u043f\u043b\u0430\u043d: \u0432\u044b\u043a\u0430\u0442\u0438\u0442\u044c' && !addressed[2].to, `a comma too; nothing but the name stays; a person's word stays (${addressed.map((i) => i.text).join('|')})`);
 ok(v.items.filter((i) => i.own).map((i) => i.id).join() === 'oak-1', 'own is what the device writes under: the first owner role');
 ok(v.composer.on.onSend.action === 'chat_say' && v.composer.on.onSend.args.project === 'demo' && v.composer.data.field === 'text'
   && v.composer.data.max > 0 && v.composer.data.hint.ru && v.feed.data.empty.ru, 'the field calls chat_say for the project');
