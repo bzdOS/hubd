@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**What a device sends is compared with the whole of the hub's history.**
+
+- `scripts/device-gate.sh`: a push whose history meets the hub's in two places is compared with both merged,
+  as git itself will merge it, and a push that carries another node's commits before the hub has them is
+  refused with a line saying so. A device and a hub that merged each other at the same time still pass.
+
 **A worker can hand its work in instead of closing it.**
 
 - With `closes: head` on a worker's role card (`hub resource set <role> --type role --attr closes=head`)

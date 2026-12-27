@@ -129,6 +129,35 @@ const a3 = commit(a);
 r = send(A, a);
 ok(r.code === 0 && at(A) === a3, `a rotated log passes (${r.out.trim()})`);
 
+// what is new on two sides of the hub's history: only the device's own files are its change
+g(oak, 'pull', '-q', '--no-rebase', 'origin', 'main', `refs/nodes/${A}`);
+const root = g(oak, 'rev-parse', 'HEAD');
+const on = (from, edit, ...parents) => {
+  g(oak, 'checkout', '-q', '--detach', from); edit(); g(oak, 'add', '-A');
+  const c = g(oak, 'commit-tree', g(oak, 'write-tree'), '-m', 'w', ...[from, ...parents].flatMap((p) => ['-p', p]));
+  g(oak, 'reset', '-q', '--hard', c);
+  return c;
+};
+const own = () => put(oak, `tasks.${A}.events.jsonl`, line('a-5'), 'a');
+const card = on(root, () => put(oak, 'projects/demo.md', 'a law\n', 'a')), log = on(root, () => put(oak, 'journal.elm.jsonl', line('elm-1')));
+const pushed = (c) => run(A, oak, 'push', '-q', url, `${c}:refs/nodes/${A}`);
+g(oak, 'checkout', '-q', 'main'); g(oak, 'merge', '-q', '--no-edit', card); g(oak, 'push', '-q', 'origin', 'main', `${log}:refs/nodes/elm`);
+r = pushed(on(card, own, log));
+ok(r.code !== 0 && /commits of another node/.test(r.out) && at(A) === a3, `a node's commits before the hub has them: refused (${(/device: .*/.exec(r.out) || [r.out])[0]})`);
+g(oak, 'checkout', '-q', 'main'); g(oak, 'merge', '-q', '--no-edit', log); g(oak, 'push', '-q', 'origin', 'main');
+for (const [from, other, re] of [[card, log, /journal\.elm\.jsonl, which is not a file/], [log, card, /projects\/demo\.md, a card the hub already has/]]) {
+  r = pushed(on(from, own, other));
+  ok(r.code !== 0 && re.test(r.out) && at(A) === a3, `one side of the history left out: refused (${(/device: .*/.exec(r.out) || [r.out])[0]})`);
+}
+const tip = g(oak, 'rev-parse', 'main'), mine = on(tip, own), theirs = on(tip, () => put(oak, 'journal.oak.jsonl', line('oak-9'), 'a'));
+g(oak, 'checkout', '-q', 'main'); g(oak, 'merge', '-q', '--ff-only', theirs); g(oak, 'merge', '-q', '--no-edit', mine); g(oak, 'push', '-q', 'origin', 'main');
+g(oak, 'checkout', '-q', '--detach', mine); g(oak, 'merge', '-q', '--no-edit', theirs);
+const both = on(g(oak, 'rev-parse', 'HEAD'), () => put(oak, `journal.${A}.jsonl`, line('a-6'), 'a'));
+ok(g(oak, 'merge-base', '--all', 'main', both).split('\n').length === 2, 'the device and the hub merged each other');
+r = pushed(both);
+ok(r.code === 0 && at(A) === both, `two merges that crossed pass (${r.out.trim()})`);
+g(oak, 'checkout', '-q', 'main');
+
 // the key runs nothing but git on this one repository
 const ask = (cmd) => spawnSync('sh', [GATE, 'serve', common, A], { env: { ...env, SSH_ORIGINAL_COMMAND: cmd }, encoding: 'utf8', input: '' });
 for (const cmd of ['', 'id', `git-upload-pack '${R}/oak'`, `git-receive-pack '${common}'; id`, `git-upload-archive '${common}'`]) {

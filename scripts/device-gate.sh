@@ -18,6 +18,7 @@
 #
 # A push passes when
 #   * it is one update, of refs/nodes/<node>, and descends from what was accepted before;
+#   * every commit in it that is not the device's own is in the common branch already;
 #   * since its common ancestor with the common branch it changed only the files written under its
 #     own name (list: allowed, below), each a plain file, or added the card of a project the hub
 #     does not have (projects/<slug>.md);
@@ -72,9 +73,19 @@ moved_aside() {
 check() {
   main="$(s rev-parse -q --verify HEAD^{commit})" || { echo "the hub has no common branch"; return; }
   [ "$(s cat-file -t "$3" 2>/dev/null)" = commit ] || { echo "the head is not a commit"; return; }
-  base="$(s merge-base "$main" "$3" 2>/dev/null)" || { echo "no common ancestor with the hub"; return; }
+  base="$(s merge-base --all "$main" "$3" 2>/dev/null)" || { echo "no common ancestor with the hub"; return; }
+  # A merge starts from every best common ancestor: two of them are merged first, and so they are here.
+  case "$(printf '%s\n' "$base" | wc -l | tr -d ' ')" in
+    1) ;;
+    2) base="$(s merge-tree --write-tree $base 2>/dev/null)" || { echo "it branched off in two places; take what is new and send again"; return; } ;;
+    *) echo "it branched off in several places; take what is new and send again"; return ;;
+  esac
   prev="$(s rev-parse -q --verify "refs/nodes/$1")"
   [ -z "$prev" ] || s merge-base --is-ancestor "$prev" "$3" || { echo "it does not descend from what was accepted before"; return; }
+  # Commits of other nodes come to a device through the common branch only: what is compared below is the
+  # device's change as long as the rest of its history is the hub's already.
+  [ "$(s rev-list --count "$3" --not "$main" $prev)" = "$(s rev-list --count "$3" --not "$main" $prev --exclude="refs/nodes/$1" --all)" ] ||
+    { echo "it carries commits of another node the hub does not have yet"; return; }
   T="$(mktemp -d "${TMPDIR:-/tmp}/device-gate.XXXXXX")" || { echo "no room for the check"; return; }
   trap 'rm -rf "$T"' EXIT
   trap 'exit 1' HUP INT TERM
