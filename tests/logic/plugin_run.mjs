@@ -57,6 +57,7 @@ const CASES = {
       card('s-7', { extra: { prepared: true } }),
       card('s-8', { extra: { prepared: false } }),
       card('s-9', { extra: at('work', 'returned'), depends_on: ['s-0'] }),
+      card('s-10', { extra: { stage: { at: {}, state: {}, since: {} }, waits: { by: {}, what: {}, ts: {} } } }),
     ]);
   })(),
   reviewed: (() => {
@@ -219,6 +220,7 @@ if (lua) {
   ok(marks('s-5') === 'running;waits for #s-1;for 1 h', `a task waiting on an open one keeps its stage marks (${marks('s-5')})`);
   ok(marks('s-6') === 'lead asks: which one;for 0 min', `the stop on the owner says who asks what, and counts from the question (${marks('s-6')})`);
   ok(marks('s-8') === 'not prepared' && marks('s-7') === '', 'a task nobody prepared is told apart where the hub prepares tasks');
+  ok(staged.value('column-s-10') === '-' && marks('s-10') === '', 'fields that are not words leave the card in the first column, unmarked');
   ok(staged.value('board') === 'open,work,review,ci,merged,dep,owner,closed', 'every column with a card is described, in order');
   ok(reviewed.value('board') === 'open,work,review,ci,closed', 'an empty optional column is not listed');
 

@@ -284,7 +284,7 @@ local function card_state(c, busy, review, open_ids, prepares, now)
         column = "dep"
         marks[#marks + 1] = mark("waits for " .. list, "\u{0436}\u{0434}\u{0451}\u{0442} " .. list)
     end
-    if waits and waits.what then
+    if waits and type(waits.what) == "string" then
         local by = tostring(waits.by or "?")
         column, since = "owner", waits.ts
         marks[#marks + 1] = mark(by .. " asks: " .. waits.what, by .. " \u{0441}\u{043F}\u{0440}\u{0430}\u{0448}\u{0438}\u{0432}\u{0430}\u{0435}\u{0442}: " .. waits.what, "warn")

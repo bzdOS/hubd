@@ -64,6 +64,8 @@ sent back, or merged and waiting for a release. Plus the hub page's resource car
   `hub task review` are unchanged.
 - **Preparation can be answered with "no new prep"** (`hub task prep <id> --keep "why"`), so a task
   that was looked at and needs none leaves the `hub prep` list until its text changes.
+- **Fixed:** a task whose `waits` holds something other than words no longer keeps the whole board from
+  being drawn (package version 10).
 - **The hub plugin** (package version 6) has a page of resource cards and their links, review marks,
   pace and machines, a done column, the history of one task, and describes its own columns to the
   application.
