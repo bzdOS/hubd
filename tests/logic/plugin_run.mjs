@@ -157,6 +157,12 @@ for _, w in ipairs(view.widgets) do
   print("widget", w.role, w.type, column, d.edges and #d.edges or 0, d.items and #d.items or 0, work, tostring(d.collapsed))
 end
 print("actions", #view.actions)
+for _, w in ipairs(view.widgets) do
+  if w.role == "kanban" then print("opens", w.on and w.on.onOpen and w.on.onOpen.action or "-") end
+end
+for _, a in ipairs(view.actions) do
+  if a.id == "task_get" then print("reading", tostring(a.writes), tostring(a.on)) end
+end
 for i, ask in ipairs(CASE.asks or {}) do
   local a = hub_call("resources", ask)
   local names = {}
@@ -195,6 +201,8 @@ if (lua) {
     'tasks without links: columns and no graph');
   ok(unlinked.widgets.some((w) => w.column === 'closed' && w.collapsed === 'false'), 'the done column is shown');
   ok(unlinked.value('list') === '2' && unlinked.value('get') === 'true', 'the list and one task answer');
+  ok(unlinked.lines('opens').join() === 'task_get,task_get', `every column of cards opens a task by the action it names (${unlinked.lines('opens')})`);
+  ok(unlinked.line('reading') === 'false nil', 'and that action is declared as reading, with no button');
   ok(unlinked.value('history') === 'add', 'one task tells what happened to it');
 
   const reviewed = run('reviewed', CASES.reviewed);

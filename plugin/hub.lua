@@ -66,6 +66,10 @@ local PRESENT_WITHIN_SECS = 24 * 60 * 60
 -- fallback_widget:end
 local FALLBACK_WIDGET = "HubFallback"
 
+-- A tapped card of the board calls this action for its task in full; the client
+-- adds the card's id and the project.
+local OPENS_CARD = { onOpen = { action = "task_get" } }
+
 -- Parts whose role the host's vocabulary parser does not know (it marks them
 -- "other"): their widget is found by name.
 local OWN_WIDGET = { tempo = "TempoLine", machines = "MachinesPlate", resources = "ResourceMap" }
@@ -1249,6 +1253,8 @@ local function offered()
         },
         { id = "report", writes = true },
         { id = "presence", writes = true },
+        -- not drawn (no "on"): a card opens it, see OPENS_CARD
+        { id = "task_get", writes = false },
     }
     if chat_host() then
         actions[#actions + 1] = { id = "chat_say", writes = true }
@@ -1338,6 +1344,9 @@ function hub_widget_view(room_id)
             if name ~= nil then
                 w.type = name
                 w.data = part
+                if role == "kanban" then
+                    w.on = OPENS_CARD
+                end
             else
                 w.type = FALLBACK_WIDGET
             end
