@@ -15,11 +15,11 @@ import {
 } from './tasks-store.mjs';
 import {
   TRIVIAL_ACCEPT, acceptBashOnly, acceptBashOnlyWhy, acceptMuteTail, acceptMuteWhy, checkAccept, dependsOnGuard, linkHints, normalizeCat,
-  requireTaskText, resolveDeadline,
+  pauseWarning, requireTaskText, resolveDeadline,
 } from './tasks-fields.mjs';
 import { REVIEW_TEXT_MAX, cutTo, reviewHash, reviewRecordFor, reviewRulers, reviewState, reviewView, reviewWaitLines } from './tasks-review-state.mjs';
 import { lastMoved, prepLimits, taskDossier, taskRetros, tsAgo } from './tasks-dossier.mjs';
-import { OFF_HOLDER, eligibleOpen, isOwnerTask, switchedOffHolder } from './views-next.mjs';
+import { OFF_HOLDER, eligibleOpen, isHeldTask, isOwnerTask, standing, switchedOffHolder } from './views-next.mjs';
 
 /** `hub task review <id> agree|object "<text>" --worker <role> --by <head>`: one project's ruling. */
 export function runTaskReview(a = {}) {
@@ -175,6 +175,8 @@ export function runTaskAdd(a) {
     // reads like a bug report and carries no defect tag: the class guard will not hold it (task 396)
     if (looksLikeDefect(t)) warns.push(`#${id} reads like a defect and has no defect tag: a defect closes only with its class fixed (class, sites, refactor code, refactor tests, guard in the ground). ` +
       `If it is one, tag it defect (tags: ["defect"], CLI --tag defect); if not, tag it not-defect and hub lint stops listing it.`);
+    const said = isHeldTask(t) ? null : pauseWarning(id, t.text);
+    if (said) warns.push(said);
     if (warns.length) out.warnings = warns;
     return out;
   });
@@ -198,7 +200,9 @@ export function runTaskList(a) {
   if (offset || limit != null) list = list.slice(offset, limit != null ? offset + limit : undefined);
   // A task under external review carries its verdicts in full on hub_task_get; the list says only where it stands.
   list = list.map(t => { const st = t.review ? reviewState(t) : null; return st ? { ...t, review: { held: st.held, exempt: st.exempt, waiting: st.waiting } } : t; });
-  return { count: list.length, total, offset, tasks: list.map(markOff(switchedOffHolder())) };
+  const still = standing(db.tasks);
+  const markPaused = (t) => { const p = still.get(String(t.id)); return p ? { ...t, pausedBy: p.root } : t; };
+  return { count: list.length, total, offset, tasks: list.map(markOff(switchedOffHolder())).map(markPaused) };
 }
 
 /** Write the prep of one task. The project's head or a fleet role only, as for an accept: the
@@ -295,6 +299,8 @@ export function runTaskGet(a) {
   if (a.dossier) out.dossier = taskDossier(t, db);
   const review = reviewView(t);
   if (review) out.review = review;
+  const paused = standing(all).get(String(t.id));
+  if (paused) out.paused = paused;
   return out;
 }
 

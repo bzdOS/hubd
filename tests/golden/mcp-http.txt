@@ -746,6 +746,55 @@
    }
   },
   {
+   "name": "hub_task_hold",
+   "description": "Pause a task: one record on it (reason, who, when), no text touched. Its parts (depends_on) stand with it when every open task that needs them is paused; one a live task also needs stays free (listed as `free`). Paused tasks are not handed out by next, agenda, the work queue or claim. Use it instead of writing \"do not start\" into texts.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "why": {
+      "type": "string",
+      "description": "whose word pauses it, and when; one line, 300 characters at most"
+     },
+     "by": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "why",
+     "by"
+    ]
+   }
+  },
+  {
+   "name": "hub_task_release",
+   "description": "Lift the pause of a task (hub_task_hold, or a hold tag): the task and everything that stood under it are ready again. A part that stands because of another task is released there.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "by": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "by"
+    ]
+   }
+  },
+  {
    "name": "hub_task_update",
    "description": "Update a task: close it (status=done), reassign, reprioritise, edit text/deadline/cat. New text or resources are read again for external review (the reply says whether the task is held, and hub_task_review is how its projects rule).",
    "inputSchema": {

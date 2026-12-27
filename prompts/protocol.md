@@ -9,14 +9,14 @@ policy) live in `AGENTS.md`, which is yours to write; this file is the tool's ma
 | you want to say | use | lives |
 | --- | --- | --- |
 | "I'm working on X — don't clobber" | `hub claim <proj> <area> <agent>` | transient, expires (TTL) |
-| "this needs doing" | `hub task add "<text>" -p <proj>` | until closed |
+| "this needs doing" | `hub task add "<text>" -p <proj>` (pause: `hub task hold`) | until closed |
 | "this is now true / decided / learned / shipped" | `hub report` (below) | durable — journal + card |
 | "agent, do this" | `hub queue send <role> "<text>" --from <you>` | until consumed |
 | a note between people | `INBOX.md`, newest on top — agents read it, never write it | by hand |
 | a trivial step ("starting", "looking", "still going") | NOTHING | — |
 
 Report SUBSTANCE, never play-by-play. "I'm on it / in progress" is a **claim**, not a
-report. Spamming the journal with progress is the failure mode this table exists to prevent.
+report. Journal spam is what this table prevents.
 
 A claim's `area` is a path glob relative to the project root — `src/**/*.ts`,
 `docs/{a,b}.md`, a bare directory, several joined with ` + ` — so that `hub claim check
@@ -224,6 +224,17 @@ number in the hub is counted on it, so it stays four values wide. Pass anything 
 it is kept as a **tag**, not silently accepted as a category — tags are the open
 vocabulary, use them freely (`--tag ci --tag release`). `hub task retag` shows which
 existing tasks carry an off-enum category and moves them into tags on `--apply`.
+
+**A pause is a record, not words.** `hub task hold <id> --why "<whose word, and when>" --by <you>`
+(MCP `hub_task_hold`) pauses a task with one mark and no edit of any text; `hub task release <id>`
+lifts it. A goal's pause reaches its parts (`depends_on`): a part stands when every open task that
+needs it stands, so one a live goal also needs stays free. `next`, `plan`, `agenda`, the work queue
+and `claim` hand out nothing that stands, and say the reason once. The tags `hold`, `parked`,
+`owner-hold`, `owner-blocked` and `owner-held` pause the same way. "Do not start until ..." written
+into a text pauses nothing: `task add`, `task update` and `hub lint` say so, and
+`hub task pause-text` lists such sentences (`--apply` takes them out of the tasks a mark already
+pauses; the old text stays as `previousText`). A hub not written in English lists its own phrases,
+as regular expressions, in `limits.json` → `pause.phrases`.
 
 ## What do I do now, and what do we know about X
 

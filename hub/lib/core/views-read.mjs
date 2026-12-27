@@ -12,7 +12,7 @@ import { activeClaims, loadClaims } from './claims-store.mjs';
 import { digestLag, journalEntries, journalSince, journalTail, lastJournalByProject } from './journal-read.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { isReviewHeld, reviewState } from './tasks-review-state.mjs';
-import { HOLD_TAGS, byUrgency, isOwnerTask, switchedOffHolder } from './views-next.mjs';
+import { byUrgency, isOwnerTask, pausedBy, standing, switchedOffHolder } from './views-next.mjs';
 
 export function runStatus(a = {}) {
   const staleDays = a.staleDays ?? 7;
@@ -141,7 +141,8 @@ export function runTrajectory(a = {}) {
   const all = loadTasks().tasks;
   const byId = new Map(all.map(t => [String(t.id), t]));
   const open = all.filter(t => t.status === 'open' && (!proj || t.project === proj));
-  const openIds = new Set(open.map(t => String(t.id)));
+  // a dependency on a task of another project waits as one of this project's does
+  const openIds = new Set(all.filter(t => t.status === 'open').map(t => String(t.id)));
   const short = (t) => ({ id: t.id, project: t.project, importance: t.importance, text: (t.text || '').slice(0, 80) });
 
   /* A task the OWNER alone may move is not ready work. It says so (owner_kind "human"), or it is
@@ -156,16 +157,14 @@ export function runTrajectory(a = {}) {
   const owners = new Set(ownerRoles());
   const isOwnerOnly = isOwnerTask(owners);
   const ownerOnly = open.filter(isOwnerOnly);
-  const ownerOnlyIds = new Set(ownerOnly.map(t => String(t.id)));
+  const ownerOnlyIds = new Set(all.filter(t => t.status === 'open' && isOwnerOnly(t)).map(t => String(t.id)));
   // deps that are THEMSELVES still open (i.e. actually blocking); a done/absent dep is satisfied.
   const openDeps = (t) => (Array.isArray(t.depends_on) ? t.depends_on.map(String) : [])
     .filter(d => openIds.has(d) && !ownerOnlyIds.has(d));
 
-  // A task under the owner's hold is NOT ready: a formal ready count otherwise
+  // A paused task, and a part only paused tasks need, is NOT ready: a formal ready count otherwise
   // reads as available work while the tasks are frozen by the owner's decision.
-  // Same tag set the head sensor uses on the fleet side.
-  const HOLD_TAGS = new Set(["hold", "parked", "owner-hold", "owner-blocked", "owner-held"]);
-  const isHeld = (t) => (Array.isArray(t.tags) ? t.tags : []).some(x => HOLD_TAGS.has(String(x).toLowerCase()));
+  const still = standing(all), isHeld = (t) => still.has(String(t.id));
   // Nor is one whose external review is still out: it waits like a frozen root, and is
   // listed apart (awaitingReview) so the count of ready work is not padded with it.
   const reviewIds = new Set(open.filter(t => !isHeld(t) && isReviewHeld(t)).map(t => String(t.id)));
@@ -181,15 +180,18 @@ export function runTrajectory(a = {}) {
     .map(t => ({ ...short(t), waitingOn: openDeps(t) }));
 
   // Kahn layers: layer 0 = ready now; layer k unlocks once all lower layers done.
-  const layers = []; const placed = new Set(heldIds);  // held = frozen root
-  let frontier = graphable.filter(t => openDeps(t).every(d => placed.has(d))).map(t => String(t.id));
+  const inGraph = new Set(graphable.map(t => String(t.id)));
+  // what a task waits on outside this graph (held, another project's) is a frozen root of it
+  const frozen = new Set([...heldIds, ...graphable.flatMap(openDeps).filter(d => !inGraph.has(d))]);
+  const layers = []; const placed = new Set(frozen);
+  let frontier = graphable.filter(t => !placed.has(String(t.id)) && openDeps(t).every(d => placed.has(d))).map(t => String(t.id));
   while (frontier.length) {
     layers.push(frontier); frontier.forEach(id => placed.add(id));
     frontier = graphable.filter(t => !placed.has(String(t.id)) && openDeps(t).every(d => placed.has(d)))
       .map(t => String(t.id));
   }
   const cyclic = graphable.filter(t => !placed.has(String(t.id))
-    && !openDeps(t).some(d => heldIds.has(d))).map(t => String(t.id)); // unplaceable = in/behind a cycle
+    && !openDeps(t).some(d => frozen.has(d))).map(t => String(t.id)); // unplaceable = in/behind a cycle
 
   // WEIGHT = MEASURED TIME, not a task count. Every closed task carries created and
   // done, so honest durations are already derivable; the estimate for an open task is
@@ -254,6 +256,7 @@ export function runTrajectory(a = {}) {
     ready: ready.map(short),
     ...(offHeld.length ? { offHeld: offHeld.map(short) } : {}),
     held: held.map(short),
+    ...(held.length ? { paused: pausedBy(held, still) } : {}),
     awaitingReview: awaitingReview.map(short),
     ownerOnly: ownerOnly.map(short),
     blocked,

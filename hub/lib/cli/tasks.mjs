@@ -2,7 +2,7 @@
 import { runTrajectory } from '../core/views-read.mjs';
 import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep } from '../core/tasks-commands.mjs';
 import { TASK_CATS } from '../core/tasks-fields.mjs';
-import { runTaskUpdate, runTaskRetag } from '../core/tasks-update.mjs';
+import { runTaskUpdate, runTaskRetag, runTaskHold, runTaskRelease, runTaskPauseText } from '../core/tasks-update.mjs';
 import { runTaskStage } from '../core/tasks-stage.mjs';
 import { renderPrep } from '../prep.mjs';
 import { ATTEMPT_OUTCOMES } from '../core/tasks-store.mjs';
@@ -18,7 +18,7 @@ command(['plan', 'trajectory'], () => {
   const r = runTrajectory({ project: proj });
   const label = (id) => { const t = r.ready.concat(r.blocked).find(x => String(x.id) === String(id)); return `#${id}${t ? ' ' + (t.text || '').slice(0, 40) : ''}`; };
   console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · external review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
-  if (r.held && r.held.length) console.log('  HELD by the owner (not ready): ' + r.held.map(x => '#' + x.id).slice(0, 12).join(', '));
+  for (const p of r.paused || []) console.log('  PAUSED (not ready): ' + p.text);
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING EXTERNAL REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.offHeld) console.log('  ON A ROLE SWITCHED OFF (nobody holds, not ready): ' + r.offHeld.map(x => '#' + x.id).slice(0, 12).join(', '));
@@ -94,7 +94,8 @@ command('task', () => {
       const mark = t.importance === 'high' ? '!' : t.importance === 'med' ? '~' : ' ';
       const res = (t.resources && t.resources.length) ? ' ' + t.resources.map(r => '⛬' + r).join(' ') : '';
       const hold = t.review && t.review.held ? ' ⏸external review' : '';   // held for external review: not ready work
-      console.log(`${mark} #${t.id} [${t.project}]${dl}${ass}${res}${hold} ${t.text}`);
+      const paused = t.pausedBy ? ` ⏸paused${String(t.pausedBy) === String(t.id) ? '' : ' by #' + t.pausedBy}` : '';
+      console.log(`${mark} #${t.id} [${t.project}]${dl}${ass}${res}${hold}${paused} ${t.text}`);
     }
     console.log(`(${data.count} tasks)`);
   } else if (sub === 'get') {
@@ -108,6 +109,7 @@ command('task', () => {
     }
     console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}${t.assigneeOff ? ` (${t.assigneeOff})` : ''}`);
     console.log(t.text);
+    if (r.paused) console.log(`paused by #${r.paused.root}: ${r.paused.why ? `${r.paused.why} (${r.paused.by}, ${r.paused.ts})` : 'tagged ' + r.paused.tag}`);
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
     if ((t.resources || []).length) console.log('resources: ' + t.resources.map(x => '⛬' + x).join(' '));
     if (r.review) printReview(r.review);
@@ -143,8 +145,8 @@ command('task', () => {
   } else if (sub === 'update') {
     // One task's fields, as hub_task_update sets them. Reassigning had no verb outside MCP, while
     // lint told the reader to run exactly this to move work off a role nobody runs.
-    const UU = 'Usage: hub task update <id> [--assignee <role>] [-p <project>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--resource <slug[,slug]>] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
-    let pos; try { pos = positionals(2, { values: ['--assignee', '-p', '--project', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--resource', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
+    const UU = 'Usage: hub task update <id> [--assignee <role>] [-p <project>] [-i high|med|normal] [-d <date>|+Nd] [--text "<text>" [--replace]] [--resource <slug[,slug]>] [--tag <t[,t]>] [--status open|done --why "<ground>"] [--needs <ids>] [--accept "<command>"|""] --by <you>';
+    let pos; try { pos = positionals(2, { values: ['--assignee', '-p', '--project', '-i', '-d', '--text', '--status', '--why', '--needs', '--accept', '--resource', '--tag', '--by'], booleans: ['--replace', '--force'] }); } catch (e) { die(e.message + '\n' + UU); }
     const id = pos[0];
     if (!id) die(UU);
     const str = (f) => { const v = getFlag(f); return typeof v === 'string' ? v : undefined; };
@@ -153,7 +155,8 @@ command('task', () => {
       depends_on: needs != null ? needs.split(',').map(s => s.trim()).filter(Boolean).map(s => { const n = parseInt(s, 10); return String(n) === s ? n : s; }) : undefined,
       accept: str('--accept'),
       // the whole set of resources the task touches, replaced: a text or resource change is read again for external review
-      resources: args.includes('--resource') ? getFlags('--resource') : undefined };
+      resources: args.includes('--resource') ? getFlags('--resource') : undefined,
+      tags: args.includes('--tag') ? getFlags('--tag') : undefined };
     if (Object.values(patch).every(v => v == null)) die('nothing to change\n' + UU);
     let r; try { r = runTaskUpdate({ id, ...patch, ...(args.includes('--replace') ? { replace: true } : {}), ...(args.includes('--force') ? { force: true } : {}), why: str('--why'), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     const t = r.task || {};
@@ -180,6 +183,29 @@ command('task', () => {
     if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
     if (r.note) console.log(r.note);
     for (const t of r.tasks) console.log(`Task #${t.id}: ${t.ignored ? 'not moved, ' + t.ignored : stageLine(t)}`);
+  } else if (sub === 'hold' || sub === 'release') {
+    const HU = sub === 'hold' ? 'Usage: hub task hold <id> --why "<whose word, and when>" --by <you>' : 'Usage: hub task release <id> --by <you>';
+    let pos; try { pos = positionals(2, { values: sub === 'hold' ? ['--why', '--by'] : ['--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + HU); }
+    if (pos.length !== 1) die(HU);
+    const why = getFlag('--why');
+    let r; try { r = (sub === 'hold' ? runTaskHold : runTaskRelease)({ id: pos[0], why: typeof why === 'string' ? why : undefined, by: authorOrDie('--by') }); } catch (e) { die(e.message + '\n' + HU); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    if (sub === 'release') console.log(`Task #${r.id} released: ${r.released} task(s) no longer stand` + (r.note ? '\n  ' + r.note : ''));
+    else {
+      console.log(`Task #${r.id} paused: ${r.stands} task(s) stand with it, itself included`);
+      for (const f of r.free || []) console.log(`  #${f.id} stays free: ${f.neededBy.map(x => '#' + x).join(' ')} also needs it`);
+    }
+  } else if (sub === 'pause-text') {
+    const PU = 'Usage: hub task pause-text [-p <proj>] [--apply --by <you> [--unheld]] [--json]';
+    try { positionals(2, { values: ['-p', '--by'], booleans: ['--apply', '--unheld', '--json'] }); } catch (e) { die(e.message + '\n' + PU); }
+    const proj = getFlag('-p'), apply = args.includes('--apply');
+    let r; try { r = runTaskPauseText({ project: typeof proj === 'string' ? proj : undefined, apply, unheld: args.includes('--unheld'), by: apply ? authorOrDie('--by') : undefined }); } catch (e) { die(e.message + '\n' + PU); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    for (const x of r.tasks) console.log(`  #${x.id} [${x.project}]${x.paused ? '' : ' (not paused)'} ${x.phrases.map(p => JSON.stringify(p)).join(' ')}`);
+    if (apply) {
+      console.log(`Changed ${r.changed.length} of ${r.count}; the old texts are kept as previousText`);
+      for (const x of r.left) console.log(`  left #${x.id}: ${x.why}`);
+    } else console.log(`${r.count} open task(s) pause themselves in words. --apply --by <you> takes those sentences out of the paused ones.`);
   } else if (sub === 'retag') {
     const apply = args.includes('--apply');
     const r = runTaskRetag({ apply, by: apply ? authorOrDie('--by') : undefined });
@@ -189,7 +215,7 @@ command('task', () => {
       ? `Moved ${r.moved}/${r.count} off-enum categories into tags${r.failed.length ? ' (failed: #' + r.failed.join(' #') + ')' : ''}`
       : `${r.count} task(s) carry an off-enum cat. Re-run with --apply --by <you> to move them into tags (append-only, nothing is rewritten).`);
   } else {
-    die('task subcommands: add, get, update, done, list, review, stage, retag');
+    die('task subcommands: add, get, update, done, list, hold, release, pause-text, review, stage, retag');
   }
   done(0);
 });
@@ -310,7 +336,8 @@ command(['now', 'whatnext'], () => {
   try { r = runNext({ project: proj || undefined, assignee: assignee || undefined, ...(role ? { for: role, onlyTags, skipTags } : {}) }); }
   catch (e) { die(e.message); }
   if (args.includes('--json')) { console.log(JSON.stringify(r, null, 2)); done(0); }
-  if (!r.task) { console.log('nothing to do: ' + r.why); done(0); }
+  const paused = () => { for (const p of r.paused || []) console.log('paused: ' + p.text); };
+  if (!r.task) { console.log('nothing to do: ' + r.why); if (!r.why.includes(' paused by #')) paused(); done(0); }
   const t = r.task;
   console.log(`#${t.id} [${t.project}]${t.deadline ? ' \u23f0' + t.deadline : ''}${t.assignee ? ' @' + t.assignee : ''}`);
   console.log(t.text);
@@ -322,6 +349,7 @@ command(['now', 'whatnext'], () => {
     console.log(`(${r.eligible} of ${r.ready} ready for ${role}, ${r.blockedCount} blocked` + (passed.length ? `; passed over: ${passed.join(', ')}` : '') +
       (r.runnerUp ? `; next after it: #${r.runnerUp.id}` : '') + ')');
   } else console.log(`(${r.eligible} ready, ${r.blockedCount} blocked` + (r.runnerUp ? `; next after it: #${r.runnerUp.id}` : '') + ')');
+  paused();
   done(0);
 });
 
@@ -419,7 +447,7 @@ command('agenda', () => {
   P('DUE SOON', r.dueSoon, line);
   P('OWNER BUTTONS (only a human can press)', r.ownerButtons, line);
   P('AGENT WORK, READY NOW', r.agentReady, line);
-  P('HELD BY THE OWNER (not ready)', r.held, line);
+  for (const p of r.paused || []) console.log(`\nPAUSED (not ready): ${p.text}`);
   P('BLOCKED', r.blocked, x => line(x) + '  \u2190 waits on #' + x.waitingOn.join(' #'));
   if (!r.counts.eligible && !r.counts.held && !r.counts.blocked && !r.offRoles) console.log('\nnothing open');
   done(0);

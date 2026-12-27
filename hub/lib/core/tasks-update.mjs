@@ -1,17 +1,19 @@
 /**\n * tasks-update.mjs — changing a task and retagging tasks.\n */
 import { signTaskEvent } from '../keys.mjs';
 import { isDefectTask, defectFields, defectRefusal, DEFECT_BYPASS } from '../defect.mjs';
-import { JOURNAL_NODE, TASK_EVENTS, now, slugify } from '../base/env.mjs';
+import { JOURNAL_NODE, TASK_EVENTS, now, oneLine, slugify } from '../base/env.mjs';
 import { assertProse, requireAuthor } from '../base/guard.mjs';
 import { withLock } from '../base/fs.mjs';
-import { canonProject, projectCards } from './cards-read.mjs';
+import { canonProject, projectCards, projectSlugSet } from './cards-read.mjs';
 import { ownerRoles, projectHeadFor, refuseOffRole, roleRegistry, sameAuthor } from './rules-read.mjs';
 import { releaseTaskClaims } from './claims-store.mjs';
 import { appendTaskEvent } from './journal-read.mjs';
+import { isHeldTask, isHoldTag, standing } from './views-next.mjs';
 import { journalAppend } from './journal-write.mjs';
 import { loadTasks, rebuildTaskCache, stampAfter } from './tasks-store.mjs';
 import {
-  TASK_CATS, checkAccept, checkCloser, checkTextOwner, dependsOnGuard, linkHints, normalizeCat, requireCloseWhy, requireTaskText, resolveDeadline,
+  TASK_CATS, checkAccept, checkCloser, checkTextOwner, dependsOnGuard, linkHints, normalizeCat, pausePhrases, pauseWarning, requireCloseWhy,
+  requireTaskText, resolveDeadline, stripPause,
 } from './tasks-fields.mjs';
 import { reviewHoldError, reviewState, reviewView, reviewWaitLines } from './tasks-review-state.mjs';
 import { staleResourceHint } from './tasks-dossier.mjs';
@@ -208,6 +210,11 @@ export function runTaskUpdate(a) {
                       : `#${t.id} touches ${Object.keys(st.touches).join(', ')}; filed by an owner role, so it is recorded and not held.`)
            : `#${t.id} no longer touches another project: its external review is released.`] };
     }
+    // a pause written into the text in words: said when this write wrote it, and nothing paused it
+    if (a.text != null && a.text !== t.text) {
+      const said = pauseWarning(t.id, a.text);
+      if (said && !standing(folded.tasks).has(String(t.id))) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), said] };
+    }
     return { ok: true, task, ...(review ? { review } : {}), ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });
   /* A closed task holds nothing. `hub claim --task` marks a task started, and closing it used to
@@ -225,6 +232,84 @@ export function runTaskUpdate(a) {
     }
   }
   return res;
+}
+
+/* ── A pause as one record ──
+ * The mark, the reason, who and when, on the one task paused; what only it needs stands with it
+ * (standing, views-next.mjs). The `hold` tag goes with the record, so a hubd from before it holds the
+ * task too. No text is touched, and nothing on the parts. */
+const HOLD_WHY_MAX = 300;
+function writeHold(a, change) {
+  if (a.id == null || a.id === '') throw new Error('id required: the task id as hub_task_list reports it');
+  const author = requireAuthor(a.by, 'by');
+  return withLock(TASK_EVENTS, () => {
+    const db = loadTasks();
+    const t = db.tasks.find(x => String(x.id) === String(a.id));
+    if (!t) throw new Error('no task #' + a.id);
+    if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status}: there is nothing to pause or release`);
+    const { patch, said } = change(t, author, db);
+    const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+    appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch }, author));
+    const after = rebuildTaskCache().tasks;
+    journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', text: `~ task #${t.id} ${said}` });
+    return { id: t.id, before: standing(db.tasks), after: standing(after), tasks: after };
+  });
+}
+
+export function runTaskHold(a = {}) {
+  const why = oneLine(a.why);
+  if (!why) throw new Error('why required: whose word pauses it, and when');
+  if (why.length > HOLD_WHY_MAX) throw new Error(`why is ${why.length} characters, ${HOLD_WHY_MAX} at most: the word and its date`);
+  assertProse(why, 'hold why');
+  const r = writeHold(a, (t, by) => ({ said: 'paused: ' + why,
+    patch: { hold: { why, by, ts: now() }, ...((t.tags || []).some(isHoldTag) ? {} : { tags: [...(t.tags || []), 'hold'] }) } }));
+  // what stands with it, and which of its parts stays free because something else needs it
+  const under = [...r.after].filter(([, p]) => String(p.root) === String(r.id)).map(([id]) => id);
+  const part = new Set([String(r.id), ...under]);
+  const stillFree = r.tasks.filter(x => x.status === 'open' && !r.after.has(String(x.id)) &&
+    r.tasks.some(g => part.has(String(g.id)) && (g.depends_on || []).map(String).includes(String(x.id))));
+  return { ok: true, id: r.id, why, stands: under.length,
+    ...(stillFree.length ? { free: stillFree.map(x => ({ id: x.id, neededBy: r.tasks.filter(g => g.status === 'open' && !r.after.has(String(g.id)) &&
+      (g.depends_on || []).map(String).includes(String(x.id))).map(g => g.id) })) } : {}) };
+}
+
+export function runTaskRelease(a = {}) {
+  const r = writeHold(a, (t, by, db) => {
+    if (!isHeldTask(t)) {
+      const p = standing(db.tasks).get(String(t.id));
+      throw new Error(p ? `#${t.id} is not paused itself: it stands because only #${p.root} needs it (hub task release ${p.root})` : `#${t.id} is not paused`);
+    }
+    return { said: 'released', patch: { ...(t.hold ? { hold: null } : {}), tags: (t.tags || []).filter(x => !isHoldTag(x)) } };
+  });
+  const still = r.after.get(String(r.id));
+  return { ok: true, id: r.id, released: [...r.before.keys()].filter(id => !r.after.has(id)).length,
+    ...(still ? { note: `#${r.id} still stands: only #${still.root} needs it` } : {}) };
+}
+
+/* The pause phrases already written into open tasks, taken out: listed first, applied on request.
+ * Only from a task that stands by a mark, since the words are otherwise all that pauses it. The old
+ * text stays on the task as previousText. */
+export function runTaskPauseText(a = {}) {
+  const tasks = loadTasks().tasks;
+  const still = standing(tasks);
+  const set = a.project ? projectSlugSet(a.project) : null;
+  const rows = tasks.filter(t => t.status === 'open' && (!set || set.has(t.project)))
+    .map(t => ({ id: t.id, project: t.project, paused: still.has(String(t.id)), phrases: pausePhrases(t.text), text: t.text }))
+    .filter(x => x.phrases.length);
+  const shown = rows.map(({ text, ...x }) => x);
+  if (!a.apply) return { apply: false, count: rows.length, tasks: shown };
+  const by = requireAuthor(a.by, 'by');
+  const done = [], left = [];
+  for (const x of rows) {
+    const text = stripPause(x.text);
+    if (!x.paused && !a.unheld) left.push({ id: x.id, why: 'nothing pauses it but these words: hub task hold first' });
+    else if (!text) left.push({ id: x.id, why: 'the pause is all its text says' });
+    else try { runTaskUpdate({ id: x.id, text, replace: true, by, quiet: true }); done.push(x.id); }
+    catch (e) { left.push({ id: x.id, why: e.message }); }
+  }
+  if (done.length) journalAppend({ ts: now(), project: 'general', agent: by, kind: 'note',
+    text: `pause phrases taken out of ${done.length} task text(s), the old texts kept as previousText` });
+  return { apply: true, count: rows.length, changed: done, left, tasks: shown };
 }
 
 /* Soft migration for the off-enum categories already in a base: move each one into `tags`.

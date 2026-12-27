@@ -27,7 +27,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out; lift the pause: everything that stood under it is ready again; sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
@@ -176,7 +176,7 @@ Also: `hub where`
 ## task
 
 - `hub task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>` — a new task; --accept: the check that closes it (hub sweep)
-- `hub task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
+- `hub task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--tag <t[,t]>] [--needs <ids>] [--accept "<cmd>"] --by <you>` — change one task (reassign it)
 
   new text or --resource (the whole set) is read again for external review: the rulings on the old text stop counting
 - `hub task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>` — a head rules for its project on a task that touches it
@@ -190,6 +190,9 @@ Also: `hub where`
 - `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
 - `hub task prep <id> --keep "<why>" --by <head>` — record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
+- `hub task hold <id> --why "<whose word, and when>" --by <you>` — pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
+- `hub task release <id> --by <you>` — lift the pause: everything that stood under it is ready again
+- `hub task pause-text [-p proj] [--apply --by <you> [--unheld]]` — sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
 ## sweep
@@ -531,6 +534,7 @@ The commands each flag appears with, in their usage lines.
 | `--trunk` | [self-update](#self-update) |
 | `--ttl` | [heartbeat](#heartbeat) |
 | `--type` | [resource](#resource), [graph](#graph) |
+| `--unheld` | [task](#task) |
 | `--uninstall` | [setup](#setup) |
 | `--until` | [queue](#queue) |
 | `--urgent` | [queue](#queue) |

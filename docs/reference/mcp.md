@@ -2,7 +2,7 @@
 
 # MCP tools
 
-What the MCP server, `hubd`, offers a client: 53 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
+What the MCP server, `hubd`, offers a client: 55 tools, 4 prompts, and the instructions it sends when a client connects. A tool's description is what the client's model reads, word for word. A parameter under another (`reflect.goal`, `replace[].from`) is a field of that object, and "yes" under Required means required whenever the object is given.
 
 Over HTTP (`hubd --http`, [Self-hosting](../self-hosting.md)) every tool is offered but the local-only ones, and `HUBD_AGENT` fills no author: each call names its own ([Environment](env.md)). `hubd commons` serves none of this: it passes a public commons' tools through a guard that keeps this hub's names out ([The commons](../commons.md#if-you-have-a-hub-of-your-own)).
 
@@ -19,7 +19,7 @@ Shared sync point for all project folders and agents. New here? Call hub_onboard
 | Projects and cards | [hub_context](#hub_context) · [hub_get](#hub_get) · [hub_status](#hub_status) · [hub_search](#hub_search) · [hub_recall](#hub_recall) · [hub_card_set](#hub_card_set) · [hub_card_link](#hub_card_link) · [hub_section_add](#hub_section_add) · [hub_sync](#hub_sync) |
 | Reports and laws | [hub_report](#hub_report) · [hub_reflect](#hub_reflect) · [hub_law](#hub_law) |
 | Catching up | [hub_onboarding](#hub_onboarding) · [hub_whatsnew](#hub_whatsnew) · [hub_brief](#hub_brief) · [hub_inbox](#hub_inbox) |
-| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_holds](#hub_holds) · [hub_hold_set](#hub_hold_set) · [hub_holds_run](#hub_holds_run) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_review](#hub_task_review) · [hub_task_stage](#hub_task_stage) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
+| Tasks | [hub_task_add](#hub_task_add) · [hub_task_get](#hub_task_get) · [hub_task_prep](#hub_task_prep) · [hub_prep](#hub_prep) · [hub_holds](#hub_holds) · [hub_hold_set](#hub_hold_set) · [hub_holds_run](#hub_holds_run) · [hub_attempt](#hub_attempt) · [hub_task_list](#hub_task_list) · [hub_task_update](#hub_task_update) · [hub_task_hold](#hub_task_hold) · [hub_task_release](#hub_task_release) · [hub_task_review](#hub_task_review) · [hub_task_stage](#hub_task_stage) · [hub_next](#hub_next) · [hub_agenda](#hub_agenda) · [hub_trajectory](#hub_trajectory) · [hub_kanban](#hub_kanban) |
 | Claims and presence | [hub_claim](#hub_claim) · [hub_claim_check](#hub_claim_check) · [hub_release](#hub_release) · [hub_heartbeat](#hub_heartbeat) · [hub_presence](#hub_presence) |
 | Queues | [hub_queue_send](#hub_queue_send) · [hub_queue_wait](#hub_queue_wait) · [hub_queue_wait_all](#hub_queue_wait_all) · [hub_queue_ack](#hub_queue_ack) · [hub_queue_forward](#hub_queue_forward) |
 | Resources and the graph | [hub_resource_set](#hub_resource_set) · [hub_resource_list](#hub_resource_list) · [hub_resource_get](#hub_resource_get) · [hub_graph](#hub_graph) |
@@ -392,6 +392,25 @@ Update a task: close it (status=done), reassign, reprioritise, edit text/deadlin
 | `depends_on` | (integer or string)[] |  | task ids this task waits on |
 | `resources` | string[] |  | resource slugs this task touches |
 | `accept` | string |  | one line, run with sh -c in the assignee's working folder on its node by hub sweep; exit 0 closes the task; "" clears it on the ground "accept: &lt;command> → 0". The project's head or a fleet role only; a command that cannot fail (true, echo) is refused. |
+
+### hub_task_hold
+
+Pause a task: one record on it (reason, who, when), no text touched. Its parts (depends_on) stand with it when every open task that needs them is paused; one a live task also needs stays free (listed as `free`). Paused tasks are not handed out by next, agenda, the work queue or claim. Use it instead of writing "do not start" into texts.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer or string | yes |  |
+| `why` | string | yes | whose word pauses it, and when; one line, 300 characters at most |
+| `by` | string | yes |  |
+
+### hub_task_release
+
+Lift the pause of a task (hub_task_hold, or a hold tag): the task and everything that stood under it are ready again. A part that stands because of another task is released there.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | integer or string | yes |  |
+| `by` | string | yes |  |
 
 ### hub_task_review
 

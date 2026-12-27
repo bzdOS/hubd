@@ -38,7 +38,7 @@ function readOnlyRun() {
     case 'reflect': return !args.includes('--accept') && !args.includes('--reject');
     case 'resource': case 'res': return sub === 'list' || sub === 'get';
     case 'role': return sub === 'list';
-    case 'task': return sub === 'list' || sub === 'get';
+    case 'task': return sub === 'list' || sub === 'get' || (sub === 'pause-text' && dry);
     case 'claim': return sub === 'check';
     case 'card': return sub === 'show';
     case 'queue': return sub === 'status' || (['gc', 'repair', 'dedupe'].includes(sub) && dry);

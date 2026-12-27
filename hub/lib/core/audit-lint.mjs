@@ -10,6 +10,8 @@ import { lawFor, lawsLimit, ownerRoles, projectLaws, roleRegistry, rulesConfig }
 import { envObservations } from './env-checks.mjs';
 import { loadPresence, presenceAlive, presenceSnapshots } from './presence-presence.mjs';
 import { loadTasks } from './tasks-store.mjs';
+import { pausePhrases } from './tasks-fields.mjs';
+import { standing } from './views-next.mjs';
 import { adjacencyContext, reviewRulers, reviewState, taskAdjacency } from './tasks-review-state.mjs';
 import { cardLimits } from './cards-edit.mjs';
 import { readList, readObject } from '../base/fs.mjs';
@@ -112,6 +114,18 @@ export function runLint(a = {}) {
       findings.push({ id: 'button-without-prep', severity: 'med', project: t.project, task: t.id,
         what: `#${t.id} [${t.project}] is a human-owned communicative task with no prep it depends on — the owner has to both prepare and decide`,
         fix: 'split it: an agent task that prepares the package, and this one depending on it (hub_task_update depends_on)' });
+    }
+  }
+
+  /* A pause written in words, with no mark: the task is handed out as ready. */
+  {
+    const all = loadTasks().tasks, still = standing(all);
+    for (const t of all) {
+      if (t.status !== 'open' || (restrict && !restrict.includes(t.project)) || still.has(String(t.id))) continue;
+      const [said] = pausePhrases(t.text);
+      if (said) findings.push({ id: 'pause-in-text', severity: 'med', project: t.project, task: t.id,
+        what: `#${t.id} [${t.project}] is paused in words only ("${said.slice(0, 80)}"): the hub hands it out as ready`,
+        fix: `hub task hold ${t.id} --why "<whose word, and when>" --by <you>` });
     }
   }
 
@@ -252,6 +266,7 @@ export function runLint(a = {}) {
   }
 
   const LINT_DEFAULTS = {
+    'pause-in-text': 'A pause the hub cannot read pauses nothing: it is a record on the task (hub task hold), not a sentence in it.',
     'review-no-head': 'A task held for another project\'s review is released by that project\'s head; with no live head it is held for good.',
     'review-unrecorded': 'The hub reads adjacency when a task is filed or edited; a tie drawn later holds nothing until the task is read again.',
     'gate-without-date': 'A gate is a date plus a criterion; without a date it is an intention.',

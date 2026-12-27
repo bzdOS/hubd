@@ -6,6 +6,25 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**A pause is one record on a goal, not words in every task.**
+
+- **`hub task hold <id> --why "<whose word, and when>"`** and **`hub task release <id>`** (MCP
+  `hub_task_hold`, `hub_task_release`): the reason, who and when on that one task, with the `hold` tag
+  so an older hubd holds the task itself too. No text changes.
+- **A pause reaches the parts.** A task stands when it is paused, or when every open task that needs it
+  (`depends_on`) stands; one that a live task also needs stays free. This applies to the hold tags
+  (`hold`, `parked`, `owner-hold`, `owner-blocked`, `owner-held`) already on tasks: after the upgrade
+  the parts of a tagged goal are no longer handed out.
+- `next`, `plan`, `agenda`, the work queue and `claim` give out nothing that stands; the reason is said
+  once, with how many stand under it.
+- A pause written into a text is warned about by `task add`, `task update` and `hub lint` (English
+  phrases built in, more in `limits.json` → `pause.phrases`). **`hub task pause-text`** lists such
+  sentences; `--apply` takes them out of the tasks a mark pauses, keeping `previousText`.
+- `hub task update --tag` sets a task's tags from the command line.
+- **Fixed:** `hub plan <project>` counted a dependency on another project's task as closed and showed
+  the waiting task as ready.
+- **Fixed:** MCP `hub_task_add` dropped the warnings of the write.
+
 **New mail is announced on whatever you call next.** A session used to learn of a message only at the
 end of its turn or from a waiting `hub queue wait`.
 

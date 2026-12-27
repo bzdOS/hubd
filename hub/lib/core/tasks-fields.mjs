@@ -1,5 +1,7 @@
 /**\n * tasks-fields.mjs — the fields of a task and what is refused in them: text, acceptance command, closer, deadline, dependencies.\n */
-import { slugify } from '../base/env.mjs';
+import path from 'node:path';
+import { HUB, slugify } from '../base/env.mjs';
+import { readObject } from '../base/fs.mjs';
 import { canonProject, projectSlugSet } from './cards-read.mjs';
 import { lawRuler, ownerRoles, roleRegistry, rulesConfig, sameAuthor } from './rules-read.mjs';
 
@@ -263,4 +265,39 @@ export function linkHints(db, { id, text, deps, tags }) {
     for (const d of list) if (isEpic(byId.get(d))) out.push(`#${d} is an epic: the epic waits on its parts, not a part on the epic — put #${id || 'this task'} in #${d}'s depends_on instead`);
   }
   return out;
+}
+
+/* ── A pause written in words ──
+ * The hub does not read a text: a task that says "do not start" is handed out all the same. The words
+ * are found to say so to whoever writes them, with the command that does pause. English phrases are
+ * built in; a hub written in another language lists its own, as regular expressions, in limits.json
+ * pause.phrases (\b there is an ASCII word edge only). */
+const PAUSE_PHRASES = [
+  "\\bdo(?: not|n't) (?:start|begin|take)(?: (?:this|it|the task|work))? (?:until|before|without|yet)\\b",
+  '\\bnot to be started\\b',
+  '\\bon hold\\b',
+  '\\bpaused (?:until|by|pending)\\b',
+];
+function pauseRes() {
+  let own = null; try { own = readObject(path.join(HUB, 'limits.json'), {})?.pause?.phrases; } catch {}
+  return [...PAUSE_PHRASES, ...(Array.isArray(own) ? own : [])].flatMap(p => { try { return p ? [new RegExp(p, 'iu')] : []; } catch { return []; } });
+}
+/* A text in sentences, each with what follows it, so that joining them gives the text back. A full
+ * stop inside a date or a version ends nothing: a sentence ends where a space or a line end follows. */
+const sentences = (text) => String(text || '').match(/[^\n]*?(?:[.!?;](?=\s|$)|(?=\n)|$)\s*/g).filter(Boolean);
+/** The sentences of `text` that pause it, trimmed. */
+export function pausePhrases(text) {
+  const res = pauseRes();
+  return sentences(text).map(s => s.trim()).filter(s => res.some(re => re.test(s)));
+}
+/** `text` without those sentences. */
+export function stripPause(text) {
+  const res = pauseRes();
+  return sentences(text).map(s => (res.some(re => re.test(s.trim())) ? (/\n\s*$/.test(s) ? '\n' : '') : s)).join('')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+export function pauseWarning(id, text) {
+  const [said] = pausePhrases(text);
+  return said ? `#${id} is paused in words the hub does not read ("${said.slice(0, 80)}"), so it is handed out as ready: ` +
+    `hub task hold ${id} --why "<whose word, and when>" --by <you>` : null;
 }

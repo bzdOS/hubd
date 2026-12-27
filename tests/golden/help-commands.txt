@@ -68,7 +68,7 @@
 == task --help
   task add "<text>" -p <proj> [-i high|med] [-d YYYY-MM-DD|+Nd] [--cat <cat>] [--tag <t>] [--assignee <who>] [--needs 1,2] [--resource <slug>] [--accept "<cmd>"] --by <you>
                                    a new task; --accept: the check that closes it (hub sweep)
-  task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--needs <ids>] [--accept "<cmd>"] --by <you>
+  task update <id> [--assignee <role>] [-p <project>] [-i <imp>] [-d <date>] [--text <t> [--replace]] [--resource <slug[,slug]>] [--tag <t[,t]>] [--needs <ids>] [--accept "<cmd>"] --by <you>
                                    change one task (reassign it)
     new text or --resource (the whole set) is read again for external review: the rulings on the old text stop counting
   task review <id> agree|object "<what the analysis showed>" [--worker <role>] [--project <slug>] --by <head>
@@ -86,6 +86,11 @@
   task prep <id> --keep "<why>" --by <head>
                                    record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
   task get <id> [--json]           one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
+  task hold <id> --why "<whose word, and when>" --by <you>
+                                   pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
+  task release <id> --by <you>     lift the pause: everything that stood under it is ready again
+  task pause-text [-p proj] [--apply --by <you> [--unheld]]
+                                   sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText
   task retag [--apply --by <you>]  move categories off the fixed list into tags (dry run without --apply)
 == sweep --help
   sweep [--force] [--dry] [--json] run the open tasks' accept commands here; exit 0 closes the task

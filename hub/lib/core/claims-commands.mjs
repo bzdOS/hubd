@@ -12,6 +12,7 @@ import { loadTasks } from './tasks-store.mjs';
 import { reviewHoldError } from './tasks-review-state.mjs';
 import { taskDossier } from './tasks-dossier.mjs';
 import { runTaskGet } from './tasks-commands.mjs';
+import { pausedBy, standing } from './views-next.mjs';
 
 /** Is `path` inside somebody's live claim? Pure read; exit-code semantics live in the CLI. */
 export function runClaimCheck(a = {}) {
@@ -41,6 +42,8 @@ export function runClaim(a) {
     taskId = a.task;
     const t = runTaskGet({ id: a.task }).task;
     if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status} — there is nothing to start`);
+    const [pause] = pausedBy([t], standing(loadTasks().tasks));
+    if (pause) throw Object.assign(new Error(`task #${t.id} is paused by #${pause.id}: ${pause.why}; nothing was claimed (hub task release ${pause.id} lifts it)`), { code: 'task-paused' });
     const hold = reviewHoldError(t, 'started');
     if (hold) throw hold;
     a = { ...a, project: a.project || t.project, area: taskClaimArea(t.id) };
