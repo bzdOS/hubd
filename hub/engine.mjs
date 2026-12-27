@@ -33,6 +33,8 @@ import { runRecall } from './lib/recall.mjs';
 import { queueWait, queueWaitAll } from './lib/queue/wait.mjs';
 import { queueAck, queueDefer } from './lib/queue/ack.mjs';
 import { queueSendChecked } from './lib/queue/send.mjs';
+import { mailNotice } from './lib/queue/notice.mjs';
+import { noticeFromServer } from './lib/queue/files.mjs';
 import { queueForward } from './lib/queue/views.mjs';
 import { sessionId, subscriberId } from './lib/session.mjs';
 import { runHeavy } from './lib/heavy.mjs';
@@ -160,7 +162,7 @@ const DISPATCH = {
   // repoints the HUB global while hub_queue_wait's promise is still pending.
   // from: required like every other author (was `|| 'mcp'` — a transport name, i.e. a
   // placeholder); an omitted from is filled by the HUBD_AGENT floor in withAuthorFloor.
-  hub_queue_send: (a) => queueSendChecked(a.role, a.text, { from: a.from, root: teamRoot(), task: a.task, remote: a.local === false, newReader: a.new_reader === true, replaces: a.replaces, notBefore: a.not_before, ownerClass: a.owner_class }),
+  hub_queue_send: (a) => queueSendChecked(a.role, a.text, { from: a.from, root: teamRoot(), task: a.task, remote: a.local === false, newReader: a.new_reader === true, replaces: a.replaces, notBefore: a.not_before, ownerClass: a.owner_class, urgent: a.urgent === true }),
   // subscriber: subscriberId() — stable across a respawn (HUBD_SUBSCRIBER / HUBD_SESSION /
   // HUBD_AGENT before the process id), so a restarted role resumes its own position.
   // Resolved from THIS process, never from the caller's arguments — the
@@ -492,6 +494,11 @@ async function handleMessage(msg, mode = 'stdio') {
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'Error: ' + name + ' is not offered by this server (HUBD_TOOLS=' + String(process.env.HUBD_TOOLS || '').trim() + ').' }], isError: true } };
     const fn = DISPATCH[name];
     if (!fn) return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'Error: unknown tool: ' + name }], isError: true } };
+    // New mail for this session, on whatever it called (lib/queue/notice.mjs): read after the call,
+    // so that what the call itself took or acked is not announced. A shared server has no session.
+    const mail = () => (mode === 'stdio'
+      ? mailNotice({ root: teamRoot(), names: [params?.arguments, withAuthorFloor(params?.arguments || {})].flatMap(a => AUTHOR_KEYS.map(k => a?.[k])) })
+      : null);
     try {
       // HUBD_AGENT is the floor for attribution: it is set by whoever configured this
       // server, so "the caller forgot to say who it is" degrades to a real name from
@@ -521,12 +528,16 @@ async function handleMessage(msg, mode = 'stdio') {
       // Under HUBD_PRESET=small without the indentation, about a sixth of every answer.
       const indent = SMALL ? 0 : 1;
       const capped = OUTPUT_PLANS[name] ? capOutput(r, OUTPUT_PLANS[name], { full: !!argv.full, indent }) : r;
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(capped, null, indent) }, ...extra], isError: false } };
+      const newMail = mail();
+      const answer = newMail && capped && typeof capped === 'object' && !Array.isArray(capped) ? { ...capped, newMail } : capped;
+      if (newMail && answer === capped) extra.unshift({ type: 'text', text: newMail });
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(answer, null, indent) }, ...extra], isError: false } };
     } catch (e) {
       // A refusal the caller acts on by kind carries its code (queue-full), the way an exit code would.
       const code = e && typeof e.code === 'string' && /^[a-z]+(?:-[a-z]+)+$/.test(e.code) ? ' [' + e.code + ']' : '';
       const msg = mode === 'commons' ? serverDirs().reduce((m, d) => m.split(d).join('<hub>'), String(e.message)) : e.message;
-      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'Error' + code + ': ' + msg }], isError: true } };
+      const newMail = mail();
+      return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'Error' + code + ': ' + msg }, ...(newMail ? [{ type: 'text', text: newMail }] : [])], isError: true } };
     }
   }
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found: ' + method } };
@@ -662,6 +673,7 @@ const httpPortArg = (() => {
 // env, which is only the caller's environment on a local (stdio) transport.
 const SERVE_MODE = httpPortArg ? 'http' : 'stdio';
 setAuthorTransport(SERVE_MODE);
+if (SERVE_MODE === 'stdio') noticeFromServer();
 
 // `hubd commons`: not a server of this hub but a guarded way out of it, to the public commons
 // (lib/commons.mjs). It reads this hub and writes nothing to it, HUBD.md included.

@@ -74,7 +74,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `queues/<role>.queue.md` | A queue from before per-node files: read, never written. | older hubd | yes |
 | `queues/read/<role>.<node>.json` | How far `<role>`'s reader on this node got, so every node counts what is unread the same way. | `hub queue wait`, `hub_queue_ack` | yes |
 | `queues/archive/` | Queue files nobody read, retired, and the copies of one message folded out of a queue (`<role>.<node>.folded-<time>.md`): moved, never deleted. | `hub gc --apply`, `hub queue gc --apply`, `hub queue dedupe --apply` | yes |
-| `.qstate/` | This node's read offsets (`<file>.offset`), waiter marks (`<role>.waiter`), message id counters (`ids.<node>`), and one folder of cursors per broadcast reader. | `hub queue` | no |
+| `.qstate/` | This node's read offsets (`<file>.offset`), waiter marks (`<role>.waiter`), message id counters (`ids.<node>`), one folder of cursors per broadcast reader, and what each session waited on and was told of new mail (`_mail/`). | `hub queue` | no |
 
 ## Elsewhere
 

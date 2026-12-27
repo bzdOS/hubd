@@ -34,11 +34,11 @@ function printWork(role, r) {
 command('queue', () => {
   const sub = args[1];
   if (sub === 'send') {
-    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--class <owner class>] [--new-reader] [--json]\n' +
+    const USAGE = 'Usage: hub queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--urgent] [--class <owner class>] [--new-reader] [--json]\n' +
       '       hub queue send <role> --text "<text>" --from <who>     (text may start with "-")\n' +
       '       hub queue send <role> - --from <who> < file             (text from stdin)';
     let pos;
-    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces', '--not-before', '--class'], booleans: ['--new-reader', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
+    try { pos = positionals(2, { values: ['--from', '--agent', '--task', '--text', '--replaces', '--not-before', '--class'], booleans: ['--new-reader', '--urgent', '--json'] }); } catch (e) { die(e.message + '\n' + USAGE); }
     const role = pos[0];
     const textFlag = getFlag('--text');
     let text = typeof textFlag === 'string' ? textFlag : pos[1];
@@ -60,7 +60,7 @@ command('queue', () => {
     const replaces = getFlags('--replaces');
     if (args.includes('--replaces') && !replaces.length) die(`--replaces takes the ids of your earlier blocks, comma-separated: --replaces pine-4,pine-5\n${USAGE}`);
     let sent;
-    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), replaces: replaces.length ? replaces : undefined, notBefore: args.includes('--not-before') ? getFlag('--not-before') : undefined, ownerClass: getFlag('--class') }); }
+    try { sent = queueSendChecked(role, text, { from: authorOrDie(fromFlag), task: typeof taskRef === 'string' ? taskRef : undefined, newReader: args.includes('--new-reader'), urgent: args.includes('--urgent'), replaces: replaces.length ? replaces : undefined, notBefore: args.includes('--not-before') ? getFlag('--not-before') : undefined, ownerClass: getFlag('--class') }); }
     catch (e) {
       // A full queue exits 4, apart from every other failure: the message is fine, its reader is not.
       if (e.code === 'queue-full') { console.error('Error [queue-full]: ' + e.message); done(4); return; }
@@ -75,6 +75,7 @@ command('queue', () => {
     // --json: the whole result as one object, `id` the block's id (what `hub queue list` shows, what an ack names)
     if (args.includes('--json')) { console.log(JSON.stringify({ ok: true, role, ...sent })); done(0); return; }
     console.log(`→ ${path.basename(sent.file)} delivered, id ${sent.id}` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
+    if (sent.urgent) console.log('  urgent: repeated to its reader on every call until acked');
     if (sent.notBefore) console.log(`  held until ${sent.notBefore}: not handed out before`);
     if (sent.replaced) console.log(`  replaced ${sent.replaced.join(', ')}: acked`);
     for (const f of sent.replaceFailed || []) console.error(`  warning: could not ack ${f.id}: ${f.error}`);

@@ -3,8 +3,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { HUB, JOURNAL_NODE, escRe } from '../base/env.mjs';
-import { readDir, readList, readText, replaceFile, HubReadError } from '../base/fs.mjs';
+import { HUB, JOURNAL_NODE, escRe, slugify } from '../base/env.mjs';
+import { readDir, readList, readObject, readText, replaceFile, HubReadError } from '../base/fs.mjs';
+import { sessionId, subscriberId } from '../session.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
 // code checkout never has. NOT `.git` (that is a code repo, not a hub) and NOT a
@@ -35,7 +36,7 @@ let _warnedFallback = false;
  *
  * @returns {{ root: string, via: 'env' | 'walk-up' | 'fallback' }}
  */
-export function resolveQueueRootInfo() {
+export function resolveQueueRootInfo({ quiet = false } = {}) {
   const env = process.env.HUBD_TEAM_DIR || process.env.HUBD_QUEUE_DIR;
   if (env) return { root: env, via: 'env' };
 
@@ -49,7 +50,7 @@ export function resolveQueueRootInfo() {
     d = parent;
   }
 
-  if (sawRepo && !_warnedFallback) {
+  if (sawRepo && !_warnedFallback && !quiet) {
     _warnedFallback = true;
     process.stderr.write(
       `hubd: cwd is inside a git repo but no hub found above it — using ${HUB}. ` +
@@ -275,3 +276,44 @@ export const writeCursor = (offFile, off, mark) => {
 // blocks to detect zombie consumers that read but never responded.
 
 export function acksPath(qfile) { return qfile.replace(/\.queue\.md$/, '.acks'); }
+
+/* ── What hubd remembers of one session ──
+ * <queue root>/.qstate/_mail/<session>.json, this node's and never synced: the queues the session
+ * waited on, and what its new-mail line already said (notice.mjs). */
+let server = false;
+/** The MCP server says so once: its parent is the client for as long as the session lives, where a
+ *  CLI call's parent is a shell of its own each time and identifies nothing. */
+export const noticeFromServer = () => { server = true; };
+export const serverSession = () => (server ? sessionId() : null);
+/** The keys a session is remembered by: the reader's own name when the harness gives one (the same
+ *  across its MCP server and its CLI calls), and the server's session. */
+export function sessionKeys() {
+  const named = ['HUBD_SUBSCRIBER', 'HUBD_SESSION', 'HUBD_AGENT', 'HUBD_SUBSCRIBER_AS'].some(k => (process.env[k] || '').trim()) ? subscriberId() : null;
+  return [...new Set([named, serverSession()].filter(Boolean))];
+}
+export const statePath = (root, key) => path.join(root, '.qstate', '_mail', slugify(key).slice(0, 100) + '.json');
+export function readState(file) { try { return readObject(file, {}); } catch { return {}; } }
+const STATE_KEEP_MS = 30 * 86400000;
+export function writeState(file, state) {
+  if (!fs.existsSync(file)) {   // a new session is when the old ones' files are dropped
+    const dir = path.dirname(file);
+    for (const f of readDir(dir)) {
+      try { const p = path.join(dir, f); if (Date.now() - fs.statSync(p).mtimeMs > STATE_KEEP_MS) fs.unlinkSync(p); } catch {}
+    }
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  replaceFile(file, JSON.stringify(state) + '\n');
+}
+/** A queue wait on `role`: from now on the session reads it. `subscriber` is its own cursor on a
+ *  broadcast role, null for the shared one. */
+export function noteWaited(root, role, subscriber = null) {
+  try {
+    for (const key of sessionKeys()) {
+      const file = statePath(root, key);
+      const state = readState(file);
+      if (state.waited && state.waited[role] === subscriber) continue;
+      (state.waited ??= {})[role] = subscriber;
+      writeState(file, state);
+    }
+  } catch { /* a hint that cannot be kept never fails a wait */ }
+}

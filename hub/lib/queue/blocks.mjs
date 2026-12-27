@@ -57,6 +57,16 @@ export function writeAck(acksFile, id, status, extra = null) {
   shareMode(acksFile);
 }
 
+/* ── Urgent ──
+ * A line of the ack log with no `id` and no `status`, {urgent: <block id>}: it says something of a
+ * block and is no state of it, so a reader from before it (on this node or another) reads the log as
+ * it always did, and the block's header stays as every reader parses it. */
+export function writeUrgent(acksFile, id, by) {
+  appendWhole(acksFile, JSON.stringify({ urgent: id, ts: now(), by }) + '\n');
+  shareMode(acksFile);
+}
+export const urgentIn = (acks) => new Set(acks.filter(a => a.urgent != null).map(a => idOf(a.urgent)));
+
 /* ── Not before a time ──
  * An order can name a moment it must wait for: "not before 08:41, the soak ends then". The queue had no
  * place for that, so the worker that took such an order could only leave it unacked, its loop handed it

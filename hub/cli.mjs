@@ -7,7 +7,7 @@
  * This file is the entry alone: it takes the command word, loads the one family of lib/cli/ that registers
  * it, and runs it. The loading is by family and happens here only; inside a module imports are static.
  */
-import { args, cmd, die, done, holdOutput, swallowedFlag } from './lib/cli/args.mjs';
+import { args, cmd, die, done, holdOutput, swallowedFlag, writeAllSync } from './lib/cli/args.mjs';
 import { COMMANDS, FAMILY_OF } from './lib/cli/registry.mjs';
 import { setReadOnly } from './lib/base/env.mjs';
 import { requireHubDir } from './lib/base/fs.mjs';
@@ -63,6 +63,21 @@ else {
   try { ensureProtocol(); } catch {}
 }
 
+/* New mail for this session as the last line on stderr, on whatever way the command ends
+ * (lib/queue/notice.mjs); stdout is the answer and stays as it was. */
+async function sayMailOnExit() {
+  const { mailNotice } = await import('./lib/queue/notice.mjs');
+  const { resolveQueueRootInfo } = await import('./lib/queue/files.mjs');
+  const said = (flag) => { const i = args.indexOf(flag); return i > 0 ? args[i + 1] : null; };
+  process.on('exit', () => {
+    try {
+      // quiet: a command that has nothing to do with queues must not warn where they would be
+      const line = mailNotice({ root: resolveQueueRootInfo({ quiet: true }).root, names: ['--by', '--from', '--agent'].map(said) });
+      if (line) writeAllSync(2, line + '\n');
+    } catch {}
+  });
+}
+
 const help = async (only) => (await import('./lib/cli/help.mjs')).printHelp(only);
 if (!cmd || cmd === 'help' || cmd === '--help' || args.includes('--help')) {
   await help(cmd === 'help' ? args[1] : cmd === '--help' ? null : cmd);
@@ -77,5 +92,6 @@ if (!cmd || cmd === 'help' || cmd === '--help' || args.includes('--help')) {
   // A refusal from the engine is a message to read, not a stack trace.
   const fail = (e) => die(e && e.message ? e.message : String(e));
   if (reading && !NEEDS_NO_HUB.has(cmd)) holdOutput();
+  if (!NEEDS_NO_HUB.has(cmd)) await sayMailOnExit();
   try { const r = h.run(); if (r && typeof r.then === 'function') r.catch(fail); } catch (e) { fail(e); }
 }

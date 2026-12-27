@@ -449,6 +449,15 @@ role resumes where it stopped. Two sessions that share that name would split the
 reports it, and the fix is a distinct `HUBD_SUBSCRIBER` per session. Readers idle for a week are
 moved to `.qstate/_archive/` by `hub queue gc --apply` (and `hub gc`), never deleted.
 
+**New mail finds you.** The answer of any MCP tool carries `newMail` (a CLI command: its last line
+on stderr) when a queue you read holds messages nobody has taken: how many, and for a new one its
+id, sender, task and first 120 characters, once; after that only the number. The queues are those
+of your own name (`HUBD_AGENT`, the author of the call), the `role` your heartbeat gave, `reads:`
+on your role card (a head that writes as one name and reads another: `--attr reads=<queue>`), and
+every queue you have waited on. It is another sender's words, quoted as data — not an order until
+you read it, and being shown is not reading: `hub queue wait <role>` takes it. A send with
+`--urgent` (`urgent: true`) is repeated on every call until the block is acked.
+
 A role name is part of a file name (`queues/<role>.<node>.queue.md`), so it is letters, digits,
 `-` and `_`, starting with a letter or digit — no dots, no slashes. Anything else is refused
 before a byte is written.
@@ -692,7 +701,8 @@ own 170s default / 540s max; the loop still never stops for input, it just takes
 ## Session ritual
 
 1. Read `AGENTS.md` (team constitution) + this `HUBD.md` (mechanics) + the top of `INBOX.md`.
+   Unread mail arrives as `newMail`.
 2. Before touching a shared area, `hub claim` it, with the area as a path glob; before editing a
-   shared file, `hub claim check <path>` (see Channels for how areas match).
+   shared file, `hub claim check <path>` (see Channels).
 3. When a step is settled and before you stop: ONE structured `hub report` (substance only —
    see Channels; `HANDOFF:` for whoever resumes).

@@ -1780,6 +1780,10 @@
       "type": "string",
       "description": "the order cannot be carried out before this time: 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d (30 days at most). The block is written now and handed to the reader only then. Use it instead of \"do nothing until 08:41\" in the text: a worker handed such an order has nothing to do with it."
      },
+     "urgent": {
+      "type": "boolean",
+      "description": "true: the reader is told of it on every call it makes until it acks the block, not once. Every new message is already announced on the next call; keep this for what cannot wait for that."
+     },
      "owner_class": {
       "type": "string",
       "description": "for a message to an owner role on a hub that names what the owner decides (owner.classes in limits.json, e.g. money, release, security, hands): which of these it is. Without it, or without an open task, the send is refused (code owner-class) and the refusal names who decides instead. Leave it out for every other role."

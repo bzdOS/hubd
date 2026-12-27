@@ -4,6 +4,21 @@ All notable changes to `@bzdos/hubd`. Dates are release-commit dates.
 The file format (markdown + JSONL, append-only logs) is the stable contract;
 a version here never migrates or deletes data.
 
+## Unreleased
+
+**New mail is announced on whatever you call next.** A session used to learn of a message only at the
+end of its turn or from a waiting `hub queue wait`.
+
+- Every MCP answer can carry `newMail`, and a CLI command says the same as its last line on stderr
+  (stdout is unchanged): the message's id, sender, task and first 120 characters, once; then only the
+  number. At most 400 characters, and nothing when there is no mail.
+- "Your" queues are those of your own name (`HUBD_AGENT`, the author of the call), the `role` your
+  heartbeat gave, `reads:` on your role card, and every queue you have waited on.
+- Showing a message is not reading it: nothing about its delivery or ack changes.
+- **`hub queue send --urgent`** (MCP `urgent: true`): repeated on every call until the block is
+  acked. The note lives in the ack log; a block's header and its delivered/acked lines are as before,
+  so an older hubd reads the queue the same way and simply does not repeat it.
+
 ## 0.9.95 — 2026-12-26
 
 A task now says where it stands on the way to the trunk: waiting for review, being built and tested,

@@ -15,7 +15,7 @@ import { appendWhole } from '../base/fs.mjs';
 import {
   acksPath, archiveQueueFile, assertRole, listShards, nodeName, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles,
 } from './files.mjs';
-import { BLOCK_ID_RE, ID_FULL, blockStates, blocksIn, bodyOf, idCompare, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
+import { BLOCK_ID_RE, ID_FULL, blockStates, blocksIn, bodyOf, idCompare, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, urgentIn, writeAck, writeUrgent } from './blocks.mjs';
 import { assertRoom, forOwner, parseTaskRefs, queueLimits, unreadLoad } from './policy.mjs';
 import { ackRepliedBlocks, getUnacked, peekQueueDepthWithAcks, queueAck } from './ack.mjs';
 import { everConsumedHere, fileEverRead, whereRead } from './inspect.mjs';
@@ -89,7 +89,11 @@ function rotateReadQueue(root, role, qfile) {
     const name = path.basename(qfile);
     if ((unreadLoad(role, { root }).files || []).some(w => w.file === name)) return null;
     // a block put off is behind the cursor and still to be handed out: its file stays
-    if ([...blockStates(readAcks(acksPath(qfile))).values()].some(e => !e.acked && e.until)) return null;
+    const log = readAcks(acksPath(qfile));
+    const states = blockStates(log);
+    if ([...states.values()].some(e => !e.acked && e.until)) return null;
+    // and an urgent one is repeated to its reader until acked, out of this file
+    if ([...urgentIn(log)].some(id => !states.get(id)?.acked)) return null;
     return archiveQueueFile(root, name);
   } catch { return null; }
 }
@@ -97,7 +101,7 @@ function rotateReadQueue(root, role, qfile) {
 /* The block a send wrote, as its caller can name it: {file, id}. The id is the one in the block's
  * header (`pine-12`), the one a reader acks it by and `hub queue list` shows, so a sender can ack,
  * forward or quote its own message later. queueSend keeps returning the file, as it always did. */
-export function queueSendBlock(role, text, { from, root, node, task, notBefore } = {}) {
+export function queueSendBlock(role, text, { from, root, node, task, notBefore, urgent = false } = {}) {
   // A queue block is a durable, mesh-synced write that says "from <sender>" forever —
   // so the sender is held to the same rule as every other author. This used to default
   // to 'unknown' (CLI) / 'mcp' (server): exactly the placeholders requireAuthor refuses
@@ -134,12 +138,13 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore }
 
   // before the block itself: a reader that sees the block must already see that it waits
   if (until) writeAck(acksPath(qfile), blockId, 'deferred', { until, by: sender });
+  if (urgent) writeUrgent(acksPath(qfile), blockId, sender);
   appendWhole(qfile, entry);
   shareMode(qfile);          // a queue file another user must append to as well
   // A queue reply is the one write that never touches the journal, and it is exactly how an
   // owner answers a button — so presence would miss the human's most characteristic act.
   touchPresenceIfOwner(sender);
-  return { file: qfile, id: blockId, ...(until ? { notBefore: until } : {}) };
+  return { file: qfile, id: blockId, ...(until ? { notBefore: until } : {}), ...(urgent ? { urgent: true } : {}) };
 }
 
 /** Append a message to a role's queue; returns the queue file it went to. */
@@ -175,7 +180,7 @@ export function queueLastRead(role, { root } = {}) {
     try {
       const fd = fs.openSync(path.join(qdir, f), 'r'); const size = fs.fstatSync(fd).size;
       const len = Math.min(size, 4096); const buf = Buffer.alloc(len); fs.readSync(fd, buf, 0, len, size - len); fs.closeSync(fd);
-      for (const l of buf.toString('utf8').split('\n')) { try { const j = JSON.parse(l); if (j && j.ts) seen(parseTs(j.ts).getTime()); } catch {} }
+      for (const l of buf.toString('utf8').split('\n')) { try { const j = JSON.parse(l); if (j && j.status && j.ts) seen(parseTs(j.ts).getTime()); } catch {} }
     } catch {}
   }
   for (const f of names.filter(n => roleFileRe(role).test(n))) {
@@ -310,7 +315,7 @@ function openOrdersAbout(role, sender, tasks, root, skip) {
 export const openOrdersNote = (role, task, open) =>
   `your earlier unacked orders to ${role} on #${task}: ${open.map(o => `${o.id} (${o.at})`).join(', ')} — if this one supersedes them, resend with --replaces or ack them`;
 
-export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore, ownerClass } = {}) {
+export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore, ownerClass, urgent = false } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
   refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
@@ -335,12 +340,12 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     text = `(replaces ${replacing.ids.join(', ')}: ${many ? 'those orders are' : 'that order is'} cancelled; drop ${many ? 'them' : 'it'}, this one stands)\n\n${String(text ?? '').trim()}`;
   }
   text = forOwner(role, text, { from, cls: ownerClass, task: task === '' ? null : task });
-  const { file, id } = queueSendBlock(role, text, { from, root: r, task, notBefore });
+  const { file, id } = queueSendBlock(role, text, { from, root: r, task, notBefore, urgent });
   const replaced = [], replaceFailed = [];
   for (const old of replacing?.pending || []) {
     try { queueAck(role, old, { root: r }); replaced.push(old); } catch (e) { replaceFailed.push({ id: old, error: e.message }); }
   }
-  const replaceInfo = { ...(notBefore ? { notBefore } : {}), ...(replaced.length ? { replaced } : {}), ...(replaceFailed.length ? { replaceFailed } : {}) };
+  const replaceInfo = { ...(notBefore ? { notBefore } : {}), ...(urgent ? { urgent: true } : {}), ...(replaced.length ? { replaced } : {}), ...(replaceFailed.length ? { replaceFailed } : {}) };
   /* A send about a task says which of the sender's earlier orders to this role about it are still
    * open, after this write and its replaces: the ones it left standing. Never fatal, and never for a
    * send about no task. */

@@ -11,7 +11,7 @@ import { loadTasks } from '../core/tasks-store.mjs';
 import { loadClaims, activeClaims, taskClaimArea } from '../core/claims-store.mjs';
 import { eligibleOpen, byUrgency } from '../core/views-next.mjs';
 import { taskTitle } from '../core/views-read.mjs';
-import { acksPath, assertRole, assertSubscriber, nodeName, pidAlive, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberRoles } from './files.mjs';
+import { acksPath, assertRole, assertSubscriber, nodeName, noteWaited, pidAlive, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberRoles } from './files.mjs';
 import { publishPositions } from './marks.mjs';
 import { ackedBlocks, blockStates, blocksIn, heldNow, readAcks, writeAck } from './blocks.mjs';
 import { QueueStalled, cursorStalls, drainFile, markNotWritten } from './drain.mjs';
@@ -247,6 +247,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
     const bad = cursorStalls(stateDir, sourceFiles());
     if (bad.length) throw new QueueStalled(bad[0].file, { code: bad[0].code });
   }
+  noteWaited(r, role, fanout ? subscriber : null);   // the session reads this queue from now on
   const reader = { role, sub: fanout ? subscriber : null, holder: fanout ? null : holder };
   // Never fatal: a mark that could not be written only leaves the other nodes' counts behind.
   try { publishPositions(qdir, stateDir, sourceFiles(), reader); } catch (e) { markNotWritten(e); }
