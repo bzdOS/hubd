@@ -796,9 +796,51 @@ local function queue_blocks(file, got)
     return blocks
 end
 
+local function sorted_keys(map)
+    local keys = {}
+    for key in pairs(map) do
+        keys[#keys + 1] = key
+    end
+    table.sort(keys)
+    return keys
+end
+
+-- archived_segments:start
+--   purpose: A queue file that was read through and grew past its size moves to
+--            queues/archive/ under the same name, later ones with a number. The
+--            newest such segment of each of the project's queue files.
+--   input:   project slug
+--   output:  array of { name, key } in key order: the file in the archive and
+--            the queue file it was
+--   sideEffects: none
+-- archived_segments:end
+local function archived_segments(project)
+    local newest = {}
+    for _, f in ipairs(hub_files("queues/archive")) do
+        local stem = f.name:match("^(.+)%.queue%.md$")
+        if stem then
+            local base, n = stem:match("^(.-)%.(%d+)$")
+            if not base then
+                base, n = stem, "1"
+            end
+            if base == project or base:match("^([^.]+)%.[^.]+$") == project then
+                local key = base .. ".queue.md"
+                if not newest[key] or tonumber(n) > newest[key].n then
+                    newest[key] = { name = f.name, key = key, n = tonumber(n) }
+                end
+            end
+        end
+    end
+    local out = {}
+    for _, key in ipairs(sorted_keys(newest)) do
+        out[#out + 1] = newest[key]
+    end
+    return out
+end
+
 -- chat_read:start
---   purpose: The conversation of a project: the tails of its queue files, one
---            per writing machine, merged by time (file order within a minute),
+--   purpose: The conversation of a project: the tails of its queue files and of
+--            their newest archived segments, one per writing machine, merged by time (file order within a minute),
 --            a block id once, the last CHAT_MESSAGES.
 --   input:   project slug
 --   output:  messages; map file -> its blocks; set of role names seen (queue
@@ -818,16 +860,28 @@ local function chat_read(project)
         end
     end
     table.sort(names)
-    for order, name in ipairs(names) do
-        local got = hub_file_tail("queues/" .. name, CHAT_TAIL_BYTES)
-        if got then
-            files[name] = queue_blocks(name, got)
-            for _, b in ipairs(files[name]) do
-                b.order, b.file = order, name
-                all[#all + 1] = b
-                roles[b.from] = true
-            end
+    local order = 0
+    -- "key" is the queue file a segment was written as: the read mark is per
+    -- queue file, and a rotation must not turn read messages unread
+    local function take(path, key)
+        local got = hub_file_tail("queues/" .. path, CHAT_TAIL_BYTES)
+        if not got then
+            return
         end
+        order = order + 1
+        files[key] = files[key] or {}
+        for _, b in ipairs(queue_blocks(path, got)) do
+            b.order, b.file = order, key
+            files[key][#files[key] + 1] = b
+            all[#all + 1] = b
+            roles[b.from] = true
+        end
+    end
+    for _, seg in ipairs(archived_segments(project)) do
+        take("archive/" .. seg.name, seg.key)
+    end
+    for _, name in ipairs(names) do
+        take(name, name)
     end
     table.sort(all, function(a, b)
         if a.at ~= b.at then
@@ -872,15 +926,6 @@ local function mark_read(text)
         mark.files[file] = { at = tonumber(at), ids = set }
     end
     return mark
-end
-
-local function sorted_keys(map)
-    local keys = {}
-    for key in pairs(map) do
-        keys[#keys + 1] = key
-    end
-    table.sort(keys)
-    return keys
 end
 
 local function mark_text(mark)

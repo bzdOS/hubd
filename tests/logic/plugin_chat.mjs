@@ -37,9 +37,11 @@ const device = ({ node = 'cedar', files = {}, host = true } = {}) => {
   for (const [rel, text] of Object.entries(files)) put(rel, typeof text === 'string' ? text : JSON.stringify(text));
   const state = {};
   const call = (what, { now = NOW, expectError = false } = {}) => {
-    const listing = fs.readdirSync(path.join(hub, 'queues')).sort().map((name) => ({ name, size: 0, at: 0 }));
+    const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
+      .filter((e) => e.isFile()).map((e) => e.name).sort().map((name) => ({ name, size: 0, at: 0 }));
+    const listing = list(path.join(hub, 'queues')), archived = list(path.join(hub, 'queues', 'archive'));
     const script = `
-local ROOT, NODE, LIST, STATE = ${lit(hub)}, ${lit(node)}, ${lit(listing)}, ${lit(state)}
+local ROOT, NODE, LIST, ARCHIVE, STATE = ${lit(hub)}, ${lit(node)}, ${lit(listing)}, ${lit(archived)}, ${lit(state)}
 local MAY_WRITE, MAY_KEEP = false, false
 function hub_widgets_vocab() return { names = { "TaskCard" }, by_role = { kanban = { "TaskCard" } } } end
 function hub_rooms() return {} end
@@ -52,7 +54,7 @@ function hub_task_cards() return { total = 0, open = 0, items = {} } end
 function hub_now() return ${lit(now)} end
 function hub_node() return NODE end
 ${host ? `
-function hub_files(d) assert(d == "queues", "undeclared dir " .. d) return LIST end
+function hub_files(d) if d == "queues/archive" then return ARCHIVE end assert(d == "queues", "undeclared dir " .. d) return LIST end
 function hub_file_tail(p, max)
   assert(max <= 256 * 1024, "over the host's cap")
   local f = io.open(ROOT .. "/" .. p, "rb")
@@ -225,6 +227,22 @@ w.put('queues/demo.cedar.queue.md', '');
 ok(w.say('after the file was moved away').id === 'cedar-chat-5', 'and past what the device kept');
 const spelled = device({ node: 'cedar', files: { ...listed, 'queues/demo.Cedar.queue.md': '' } });
 ok(spelled.say('x', { expectError: true }).why.includes('demo.Cedar.queue.md'), 'no second spelling of a file is started');
+
+// ── a queue file that was read through moves to the archive ──
+const moved = device({ files: { ...listed, 'queues/demo.pine.queue.md': block(NOW, 'lead', 'pine-1', 'oldest') } });
+moved.seen({});
+fs.mkdirSync(path.join(moved.hub, 'queues', 'archive'), { recursive: true });
+const rotate = (as) => fs.renameSync(path.join(moved.hub, 'queues', 'demo.pine.queue.md'), path.join(moved.hub, 'queues', 'archive', as));
+rotate('demo.pine.queue.md');
+let kept = moved.view();
+ok(kept.items.map((i) => i.text).join() === 'oldest', 'the archived conversation stays in the chat');
+ok(!kept.tab.badge, 'and what was read stays read');
+moved.put('queues/demo.pine.queue.md', block(NOW, 'lead', 'pine-2', 'second'));
+rotate('demo.pine.2.queue.md');
+moved.put('queues/demo.pine.queue.md', block(NOW, 'lead', 'pine-3', 'third'));
+moved.put('queues/archive/other.pine.queue.md', block(NOW, 'ann', 'pine-9', 'another queue'));
+kept = moved.view();
+ok(kept.items.map((i) => i.text).join() === 'second,third', `the newest archived segment and the current file (${kept.items.map((i) => i.text).join()})`);
 
 // ── the hub CLI reads it ──
 const h = device({ node: 'cedar', files: { ...listed, 'owner-roles.json': ['boss'] } });
