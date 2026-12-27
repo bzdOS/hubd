@@ -410,7 +410,8 @@ export function runReport(a) {
     if (id) {
       try {
         const r = runTaskUpdate({ id, status: 'done', by, why: reportGround });
-        (r.noop === 'already-done' ? summary.doneAlready : summary.done).push(id);
+        if (r.handedIn) (summary.handedIn ||= []).push({ id, to: r.handedIn });
+        else (r.noop === 'already-done' ? summary.doneAlready : summary.done).push(id);
         if (r.released) summary.released = (summary.released || 0) + r.released;
         if (r.claimsKept) summary.claimsKept = r.claimsKept;
       } catch (e) {
@@ -428,12 +429,13 @@ export function runReport(a) {
   /* A DONE: is the last word a role says about a task, so it answers the blocks the role was sent
    * about it, as a send about the task does (ackRepliedBlocks): without it the block stayed unacked,
    * the role's loop took the turn for undone and ordered the closed task again. Only a task this
-   * report closed, or one that was closed already, counts: a DONE: the hub refused (not yours, no
+   * report closed or handed in, or one that was closed already, counts: a DONE: the hub refused (not yours, no
    * ground, a defect without its lines) is no answer, and a report without DONE: acks nothing. A
    * failed ack never fails the report. */
-  if (reportReplyAck && (summary.done.length || summary.doneAlready.length)) {
+  const answered = [...summary.done, ...summary.doneAlready, ...(summary.handedIn || []).map(x => x.id)];
+  if (reportReplyAck && answered.length) {
     const acked = [];
-    for (const id of new Set([...summary.done, ...summary.doneAlready].map(String))) { try { acked.push(...reportReplyAck(by, id)); } catch {} }
+    for (const id of new Set(answered.map(String))) { try { acked.push(...reportReplyAck(by, id)); } catch {} }
     if (acked.length) summary.repliedAcked = acked;
   }
   /* START_REPORT_TASK_NAMES_EXISTING

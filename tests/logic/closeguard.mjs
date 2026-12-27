@@ -67,6 +67,33 @@ ok(/may not close/.test(err(() => core.runTaskUpdate({ id: t8.id, status: 'done'
   ok(!err(() => core.runTaskUpdate({ id: to.id, status: 'done', why: W, by: 'app-ops' })) && !/^closed by/.test(core.runTaskGet({ id: to.id }).task.why),
     'the assignee\'s own close carries no such mark');
 }
+// a worker whose card says `closes: head` hands its work in; its head closes
+{
+  role('box-dev', { rank: 'worker', project: 'app', head: '[[app-head]]', closes: 'head' });
+  const box = (by = 'app-head') => core.runTaskAdd({ project: 'app', text: 'the root is built from nothing', assignee: 'box-dev', by }).task;
+  const on = (id) => core.runTaskGet({ id }).task;
+  const tb = box();
+  ok(/needs a ground/.test(err(() => core.runTaskUpdate({ id: tb.id, status: 'done', by: 'box-dev' }))) && on(tb.id).assignee === 'box-dev', 'handing in needs a ground, as closing does');
+  const cb = cli(['task', 'done', tb.id, '--why', W, '--by', 'box-dev'], { env });
+  const b = on(tb.id);
+  ok(cb.code === 0 && /handed in to app-head/.test(cb.out) && b.status === 'open' && b.assignee === 'app-head' && b.stage.at === 'review' && !b.done && !b.why,
+    `the task stays open, in review, with the head (${cb.out.trim().slice(0, 80)})`);
+  const line = core.journalSince(1).find(e => e.task === tb.id && e.kind === 'handoff');
+  ok(line && line.agent === 'box-dev' && line.text.includes(W), 'the journal says who handed it in and on what ground');
+  ok(/may not close/.test(err(() => core.runTaskUpdate({ id: tb.id, status: 'done', why: W, by: 'box-dev' }))), 'handed in, it is not the worker\'s to close');
+  core.runTaskUpdate({ id: tb.id, assignee: 'box-dev', by: 'app-head' });
+  const rb = core.runReport({ project: 'app', by: 'box-dev', text: `FACT: ${W}\nDONE: ${tb.id}` });
+  ok(rb.handedIn && rb.handedIn[0].to === 'app-head' && !rb.done.length && st(tb.id) === 'open', 'returned and reported DONE: handed in again, not counted as closed');
+  core.runTaskUpdate({ id: tb.id, status: 'done', why: W, by: 'app-head' });
+  ok(on(tb.id).status === 'done' && !on(tb.id).stage, 'the head closes it');
+  const own = box('box-dev');
+  core.runTaskUpdate({ id: own.id, status: 'done', why: W, by: 'box-dev' });
+  ok(st(own.id) === 'done', 'a task the worker filed itself is its own to close');
+  role('app-head', { status: 'off' });
+  const late = core.runTaskAdd({ project: 'app', text: 'nobody is left to check this', assignee: 'box-dev', by: 'fleet-desk' }).task;
+  core.runTaskUpdate({ id: late.id, status: 'done', why: W, by: 'box-dev' });
+  ok(st(late.id) === 'done', 'with its head switched off there is nobody to hand in to: it closes');
+}
 const S = mktmp(); core.setHubBase(S); core.ensureHubDirs();
 const s1 = core.runTaskAdd({ project: 'app', text: 'solo work', assignee: 'someone', by: 'solo-dev' }).task;
 ok(!err(() => core.runTaskUpdate({ id: s1.id, status: 'done', why: W, by: 'solo-ops' })), 'no role cards: anyone closes, as before');

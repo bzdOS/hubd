@@ -6,6 +6,7 @@ import { JOURNAL_NODE, TASK_EVENTS, now } from '../base/env.mjs';
 import { assertProse, requireAuthor } from '../base/guard.mjs';
 import { withLock } from '../base/fs.mjs';
 import { appendTaskEvent } from './journal-read.mjs';
+import { nextStage } from './tasks-fields.mjs';
 import { loadTasks, rebuildTaskCache, stampAfter } from './tasks-store.mjs';
 
 /* ── The stage of a task ──
@@ -23,19 +24,6 @@ export const STAGE_STATES = { review: [], ci: ['queued', 'running'], work: ['red
 const WAITS_MAX = 300;
 const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
 const SHA = /^[0-9a-f]{7,64}$/;
-
-/** The stage after `step`, or `{ ignored }` when the step speaks of a commit that is no longer the
- *  one on the task. Only handing a branch in (review) may change the commit. Pure. */
-export function nextStage(was, step, ts) {
-  const { at, state, sha } = step;
-  if (at !== 'review' && was && was.sha && sha && was.sha !== sha)
-    return { ignored: `the task stands at ${was.sha.slice(0, 12)}, not ${sha.slice(0, 12)}` };
-  if (at === 'work' && !state) return { stage: null };
-  const commit = sha || (was && was.sha) || null;
-  // the wait is counted from entering the column: queued and running are one wait
-  const since = was && was.at === at && was.sha === commit ? was.since : ts;
-  return { stage: { at, ...(state ? { state } : {}), ...(commit ? { sha: commit } : {}), since, ts } };
-}
 
 /** `hub task stage`: move one task, or every open task bound to a branch. */
 export function runTaskStage(a = {}) {

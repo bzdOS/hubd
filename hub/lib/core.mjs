@@ -40,7 +40,8 @@ export {
 } from './core/tasks-review-state.mjs';
 export { loopLimits, prepLimits, taskDossier } from './core/tasks-dossier.mjs';
 export { reviewSensorInput, runAttemptAdd, runPrep, runTaskAdd, runTaskGet, runTaskList, runTaskPrep, runTaskReview } from './core/tasks-commands.mjs';
-export { STAGE_STATES, nextStage, runTaskStage } from './core/tasks-stage.mjs';
+export { STAGE_STATES, runTaskStage } from './core/tasks-stage.mjs';
+export { nextStage } from './core/tasks-fields.mjs';
 export { runTaskRetag, runTaskUpdate } from './core/tasks-update.mjs';
 export {
   byUrgency, claimedTaskIds, eligibleOpen, isHeldTask, isOwnerTask, nobodysWork, ownerWaiting, pickForRole, runAgenda, runNext, stoodDownTasks,

@@ -215,6 +215,7 @@ command('report', () => {
   if (r.next) parts.push('next set');
   if (r.handoff) parts.push(`handoff → ## ${r.handoff}${r.handoffReplaced ? ' (replaced the one of ' + r.handoffReplaced + ')' : ''}`);
   if (r.done.length) parts.push('closed #' + r.done.join(' #'));
+  if (r.handedIn) parts.push(r.handedIn.map(x => `handed in #${x.id} to ${x.to}, who closes it`).join(', '));
   if (r.doneAlready && r.doneAlready.length) parts.push('already closed #' + r.doneAlready.join(' #'));
   if (r.released) parts.push('released ' + r.released + ' task claim' + (r.released > 1 ? 's' : ''));
   if (r.claimsKept) parts.push(r.claimsKept);

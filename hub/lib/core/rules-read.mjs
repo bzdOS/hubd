@@ -66,6 +66,7 @@ export function ownerRoles() {
  *
  *   type: role          rank: head | worker | fleet (a fleet-level coordinator above the heads)
  *   project: <slug>     head: [[<head role>]]  (a worker's head)
+ *   closes: head        a worker that hands its work in: `done` gives the task to its head, who closes it
  *   status: live | off  and any attribute the tooling needs (repo, base, plan, idle_min ...)
  *
  * The registry is whatever cards exist; an empty registry means "not declared", and every reader

@@ -6,6 +6,13 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**A worker can hand its work in instead of closing it.**
+
+- With `closes: head` on a worker's role card (`hub resource set <role> --type role --attr closes=head`)
+  its `task done`, and a `DONE:` line in its report, leave the task open: it goes to the head the card
+  names, on the `review` stage, with the worker's ground in the journal. The head checks and closes it,
+  or gives it back by the assignee. A task the worker filed itself is closed as before.
+
 **A pause is one record on a goal, not words in every task.**
 
 - **`hub task hold <id> --why "<whose word, and when>"`** and **`hub task release <id>`** (MCP

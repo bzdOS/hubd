@@ -3,7 +3,7 @@ import path from 'node:path';
 import { HUB, slugify } from '../base/env.mjs';
 import { readObject } from '../base/fs.mjs';
 import { canonProject, projectSlugSet } from './cards-read.mjs';
-import { lawRuler, ownerRoles, roleRegistry, rulesConfig, sameAuthor } from './rules-read.mjs';
+import { lawRuler, ownerRoles, roleOffState, roleRegistry, rulesConfig, sameAuthor } from './rules-read.mjs';
 
 /* Canonical task category vocabulary: technical | communicative | decision | chore.
  * `cat` is the single field for this; `kind` is a legacy alias.
@@ -157,6 +157,29 @@ export function checkCloser(t, by, a) {
     `If what you finished was a dispatch of your own, close that task's id.`);
   e.notYours = t.assignee;
   throw e;
+}
+/** The stage after `step`, or `{ ignored }` when the step speaks of a commit that is no longer the
+ *  one on the task. Only handing a branch in (review) may change the commit. Pure. */
+export function nextStage(was, step, ts) {
+  const { at, state, sha } = step;
+  if (at !== 'review' && was && was.sha && sha && was.sha !== sha)
+    return { ignored: `the task stands at ${was.sha.slice(0, 12)}, not ${sha.slice(0, 12)}` };
+  if (at === 'work' && !state) return { stage: null };
+  const commit = sha || (was && was.sha) || null;
+  // the wait is counted from entering the column: queued and running are one wait
+  const since = was && was.at === at && was.sha === commit ? was.since : ts;
+  return { stage: { at, ...(state ? { state } : {}), ...(commit ? { sha: commit } : {}), since, ts } };
+}
+
+/* A worker that judges its own work closed a build task with a file holding the word its own check
+ * looked for. Where nothing else stands between the work and "done", the worker's card says
+ * `closes: head`: its close is a hand-in, and the head it names closes the task. A task the worker
+ * filed itself stays its own. Returns the head, or null. */
+export function handsInTo(t, by) {
+  const reg = roleRegistry();
+  const me = reg.get(slugify(by)) || [...reg.values()].find(r => sameAuthor(by, r.role));
+  if (!me || me.rank !== 'worker' || me.attrs.closes !== 'head' || !me.head) return null;
+  return sameAuthor(by, t.by) || sameAuthor(by, me.head) || roleOffState(me.head, reg) ? null : me.head;
 }
 export function checkTextOwner(t, text, by) {
   const reg = roleRegistry();

@@ -78,6 +78,7 @@ command('task', () => {
     let r; try { r = runTaskUpdate({ id, status: 'done', why: typeof why === 'string' ? why : undefined, ...(args.includes('--force') ? { force: true } : {}), by: authorOrDie('--by') }); } catch (e) { die(e.message); }
     console.log(r.noop === 'already-done'
       ? `Task #${id} was already closed${r.closedAt ? ' ' + r.closedAt : ''} — nothing changed`
+      : r.handedIn ? `Task #${id} handed in to ${r.handedIn}: they check it and close it`
       : `Task #${id} closed`);
     if (r.defectBypass) console.error(`  note: a defect closed without ${r.defectBypass.join(', ')}: journaled as a bypass, and hub audit lists it`);
     if (r.released) console.log(`  released ${r.released} claim${r.released > 1 ? 's' : ''} on it`);

@@ -89,7 +89,9 @@ flowchart BT
 ```
 
 A worker hands work in; its head accepts or rejects it and rules on the rules its
-workers propose. A head that cannot unblock its track escalates to a fleet role. The
+workers propose. With `closes: head` on the worker's card the hub holds to that: `task
+done` by the worker gives the task to its head for review instead of closing it. A head
+that cannot unblock its track escalates to a fleet role. The
 owner sees, on one screen, only what waits for them: their queue, the tasks assigned to
 them, the escalations nobody has answered.
 

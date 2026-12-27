@@ -12,7 +12,7 @@ import { isHeldTask, isHoldTag, standing } from './views-next.mjs';
 import { journalAppend } from './journal-write.mjs';
 import { loadTasks, rebuildTaskCache, stampAfter } from './tasks-store.mjs';
 import {
-  TASK_CATS, checkAccept, checkCloser, checkTextOwner, dependsOnGuard, linkHints, normalizeCat, pausePhrases, pauseWarning, requireCloseWhy,
+  SWEEP_CLOSE, TASK_CATS, checkAccept, checkCloser, checkTextOwner, dependsOnGuard, handsInTo, linkHints, nextStage, normalizeCat, pausePhrases, pauseWarning, requireCloseWhy,
   requireTaskText, resolveDeadline, stripPause,
 } from './tasks-fields.mjs';
 import { reviewHoldError, reviewState, reviewView, reviewWaitLines } from './tasks-review-state.mjs';
@@ -103,7 +103,7 @@ export function runTaskUpdate(a) {
      * saw two closes and the task's own lifespan silently grew by the gap. The attempt is
      * still worth a line in the journal: it says two sessions believed they owned it. */
     const reclose = a.status === 'done' && t.status === 'done';
-    let defectBypass = null;
+    let defectBypass = null, handedIn = null;
     if (reclose) delete patch.status;
     else if (a.status === 'done') {
       /* Before the closer check, which lets a task with no assignee, its author and a fleet role
@@ -122,6 +122,13 @@ export function runTaskUpdate(a) {
         }
       }
       if (foreign) patch.why = foreign + patch.why;
+      const head = a[SWEEP_CLOSE] ? null : handsInTo(t, author);
+      if (head) {
+        handedIn = { to: head, why: patch.why };
+        for (const k of ['status', 'done', 'why']) delete patch[k];
+        patch.assignee = head;
+        patch.stage = nextStage(t.stage, { at: 'review' }, now()).stage;
+      }
     }
     else if (a.status != null && t.status === 'done') patch.why = null;   // reopened: the old ground no longer holds
     if (reclose && !Object.keys(patch).length) {
@@ -183,7 +190,9 @@ export function runTaskUpdate(a) {
     if (!a.quiet) {
       const bits = [];
       if (a.status && a.status !== 'done') bits.push(a.status);
-      if (patch.assignee != null) bits.push('@' + patch.assignee);
+      if (patch.assignee != null && !handedIn) bits.push('@' + patch.assignee);
+      if (handedIn) journalAppend({ ts: now(), project: t.project, agent: author, kind: 'handoff', task: t.id,
+        text: `#${t.id} handed in to ${handedIn.to}, who closes it: ${handedIn.why}` });
       if (patch.done) {
         journalAppend({ ts: now(), project: t.project, agent: author, kind: 'done', task: t.id, why: patch.why,
           text: '#' + t.id + ' ' + String(t.text || '').slice(0, 160) + ' — why: ' + (patch.why.length > 160 ? patch.why.slice(0, 159) + '…' : patch.why) });
@@ -196,7 +205,7 @@ export function runTaskUpdate(a) {
     // a defect closed past its guard is a line of its own, whatever else this write says or keeps quiet
     if (defectBypass) journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', task: t.id, bypass: 'defect-ground',
       text: `! defect #${t.id} closed with force, without ${defectBypass.join(', ')} in its ground` });
-    const resourceHint = a.status === 'done' ? staleResourceHint(t) : null;
+    const resourceHint = patch.done ? staleResourceHint(t) : null;
     const task = { ...t, ...patch };
     if (patch.status && patch.status !== 'done') delete task.done;   // as the fold does
     if (ownerWarning) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), ownerWarning] };
@@ -215,7 +224,7 @@ export function runTaskUpdate(a) {
       const said = pauseWarning(t.id, a.text);
       if (said && !standing(folded.tasks).has(String(t.id))) depGuard = { ...depGuard, warnings: [...(depGuard.warnings || []), said] };
     }
-    return { ok: true, task, ...(review ? { review } : {}), ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
+    return { ok: true, task, ...(handedIn ? { handedIn: handedIn.to } : {}), ...(review ? { review } : {}), ...(defectBypass ? { defectBypass } : {}), ...(resourceHint ? { resourceHint } : {}), ...(depGuard.warnings && depGuard.warnings.length ? { warnings: depGuard.warnings } : {}) };
   });
   /* A closed task holds nothing. `hub claim --task` marks a task started, and closing it used to
    * leave that mark live until its TTL ran out: the role's work queue still showed the task as
