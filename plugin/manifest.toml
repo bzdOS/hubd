@@ -12,7 +12,7 @@
 # manifest:end
 
 name = "hub"
-version = "6"
+version = "7"
 matrix_identity = "@hubd:hubd"
 
 data = ["m.hub.project", "m.hub.task", "m.hub.journal"]
@@ -21,9 +21,22 @@ data = ["m.hub.project", "m.hub.task", "m.hub.journal"]
 room = "!hubd-hub:hubd"
 rights = ["subscribe"]
 
+# the chat of a project: its queue files, and who is who
+[[files]]
+path = "queues"
+rights = ["read", "append"]
+
+[[files]]
+path = "subscriber-roles.json"
+rights = ["read"]
+
+[[files]]
+path = "owner-roles.json"
+rights = ["read"]
+
 [min_widget_set]
 name = "hub-widgets"
-version = "1.0.1"
+version = "1.2.0"
 
 [design]
 mxc = "mxc://hubd/hub-view-0.9.0.rfwtxt"

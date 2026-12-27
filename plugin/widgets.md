@@ -13,3 +13,5 @@ naming the view role it serves.
 - `TempoLine` — tempo
 - `MachinesPlate` — machines
 - `ResourceMap` — resources
+- `Feed` — chat
+- `Composer` — chat

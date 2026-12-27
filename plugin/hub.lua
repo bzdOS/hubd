@@ -1,8 +1,9 @@
--- plugins/hub/hub.lua — read-only view over the node's hub state.
--- The host binds the hub_* natives to this node's hub directory at load time;
--- this module only aggregates them. No storage of its own and no writes to the
--- hub: role answers and ✅/❌ reactions leave only through the host's hub_send
--- outbox as typed {kind, card, value} payloads, drained by the hub tick.
+-- plugins/hub/hub.lua — the view over the node's hub state and the actions on it.
+-- The host binds the hub_* natives to this node's hub directory at load time.
+-- The hub is written only inside an action declared with writes = true; role
+-- answers and ✅/❌ reactions leave through the host's hub_send outbox as typed
+-- {kind, card, value} payloads, drained by the hub tick. The one state of the
+-- plugin's own is how far the chat was read on this device (hub_local_*).
 -- Widget names come exclusively from the vocabulary served by
 -- hub_widgets_vocab(): a part with nothing to show is left out of the view, and
 -- a part with content whose role the vocabulary lacks is served as HubFallback.
@@ -664,6 +665,334 @@ local function graph_part(cards)
     return filled(graph.edges, graph)
 end
 
+-- chat: the queue named after a project, shown as a conversation. A project has
+-- one when subscriber-roles.json lists it (every reader of such a queue gets
+-- every message) and the host lets the plugin reach the files.
+local CHAT_MESSAGES = 200
+local CHAT_TAIL_BYTES = 64 * 1024
+local CHAT_TEXT_CHARS = 4000
+local CHAT_TEXT_BYTES = 16384 -- the hub's own limit for one message
+local DOT = " \u{B7} "
+local BLOCK_START = "^## %d%d%d%d%-%d%d%-%d%d %d%d:%d%d \u{B7} from "
+
+local function chat_host()
+    return hub_files and hub_file_tail and hub_file_append and hub_local_get and hub_local_set and true or false
+end
+
+-- name_list:start
+--   purpose: A list of names the hub keeps as a JSON array of strings.
+--   input:   path inside the hub
+--   output:  array of names, empty without the file
+--   sideEffects: none
+-- name_list:end
+local function name_list(path)
+    local got = hub_file_tail(path, CHAT_TAIL_BYTES)
+    local list = {}
+    if got and got.text:match("^%s*%[") then
+        for name in got.text:gmatch('"([^"\\\n]+)"') do
+            list[#list + 1] = name
+        end
+    end
+    return list
+end
+
+local function chat_project(project)
+    if not (chat_host() and project and project:match("^%w[%w_-]*$")) then
+        return false
+    end
+    for _, name in ipairs(name_list("subscriber-roles.json")) do
+        if name == project then
+            return true
+        end
+    end
+    return false
+end
+
+-- The name this device writes under.
+local function chat_name()
+    return name_list("owner-roles.json")[1] or hub_node()
+end
+
+-- block_header:start
+--   purpose: A line as the header of a queue block, the way hubd reads one:
+--            "## <ts> · from <who>[ · id <id>][ · task #<ids>]", matched whole.
+--   input:   one line
+--   output:  { ts, from, id?, task? } or nil
+--   sideEffects: none
+-- block_header:end
+local function block_header(line)
+    local ts, rest = line:match("^## (%d%d%d%d%-%d%d%-%d%d %d%d:%d%d) \u{B7} from (.+)$")
+    if not ts then
+        return nil
+    end
+    local at = rest:find(DOT, 1, true)
+    local head = { ts = ts, from = at and rest:sub(1, at - 1) or rest }
+    if head.from:find("\u{B7}", 1, true) then
+        return nil
+    end
+    if at then
+        rest = rest:sub(at + #DOT)
+        local id, after = rest:match("^id ([%l%d_-]+)(.*)$")
+        if id and (id:match("^%d+$") or id:match("^[%l%d_-]+%-%d+$")) then
+            head.id, rest = id, after
+            if rest ~= "" then
+                if rest:sub(1, #DOT) ~= DOT then
+                    return nil
+                end
+                rest = rest:sub(#DOT + 1)
+            end
+        end
+        if rest ~= "" then
+            head.task = rest:match("^task #(.+)$")
+            if not head.task then
+                return nil
+            end
+        end
+    end
+    return head
+end
+
+-- queue_blocks:start
+--   purpose: The blocks of the tail of one queue file. Text before the first
+--            header (a block the tail cut) is left out.
+--   input:   file name, hub_file_tail() result
+--   output:  array of { ts, from, id, task?, text, at, pos } in file order. A
+--            bare number is an id of its own file only, and a block without an
+--            id is named by its place in the file.
+--   sideEffects: none
+-- queue_blocks:end
+local function queue_blocks(file, got)
+    local text, blocks, open = got.text, {}, nil
+    local epoch = minute_of("1970-01-01")
+    local function close(upto)
+        if open then
+            open.text = text:sub(open.body, upto):gsub("\r", ""):gsub("^\n+", ""):gsub("%s+$", "")
+            blocks[#blocks + 1], open = open, nil
+        end
+    end
+    local pos = 1
+    while pos <= #text do
+        local stop = text:find("\n", pos, true) or #text + 1
+        local head = block_header((text:sub(pos, stop - 1):gsub("\r$", "")))
+        if head then
+            close(pos - 1)
+            head.pos = (got.from or 0) + pos - 1
+            head.body = stop + 1
+            head.at = (minute_of(head.ts) - epoch) * 60
+            if not head.id then
+                head.id = file .. "@" .. head.pos
+            elseif head.id:match("^%d+$") then
+                head.id = file .. ":" .. head.id
+            end
+            open = head
+        end
+        pos = stop + 1
+    end
+    close(#text)
+    return blocks
+end
+
+-- chat_read:start
+--   purpose: The conversation of a project: the tails of its queue files, one
+--            per writing machine, merged by time (file order within a minute),
+--            a block id once, the last CHAT_MESSAGES.
+--   input:   project slug
+--   output:  messages; map file -> its blocks; set of role names seen (queue
+--            file names and authors)
+--   sideEffects: none
+-- chat_read:end
+local function chat_read(project)
+    local all, files, roles = {}, {}, {}
+    local names = {}
+    for _, f in ipairs(hub_files("queues")) do
+        local role = f.name:match("^([^.]+)%.queue%.md$") or f.name:match("^([^.]+)%.[^.]+%.queue%.md$")
+        if role then
+            roles[role] = true
+            if role == project then
+                names[#names + 1] = f.name
+            end
+        end
+    end
+    table.sort(names)
+    for order, name in ipairs(names) do
+        local got = hub_file_tail("queues/" .. name, CHAT_TAIL_BYTES)
+        if got then
+            files[name] = queue_blocks(name, got)
+            for _, b in ipairs(files[name]) do
+                b.order, b.file = order, name
+                all[#all + 1] = b
+                roles[b.from] = true
+            end
+        end
+    end
+    table.sort(all, function(a, b)
+        if a.at ~= b.at then
+            return a.at < b.at
+        end
+        if a.order ~= b.order then
+            return a.order < b.order
+        end
+        return a.pos < b.pos
+    end)
+    local once, seen = {}, {}
+    for _, b in ipairs(all) do
+        if not seen[b.id] then
+            seen[b.id] = true
+            once[#once + 1] = b
+        end
+    end
+    local last = {}
+    for i = math.max(1, #once - CHAT_MESSAGES + 1), #once do
+        last[#last + 1] = once[i]
+    end
+    return last, files, roles
+end
+
+-- The read mark: the time of the first showing and, per queue file, the newest
+-- minute read with the ids of that minute. Per file, because a machine's file
+-- can arrive late with messages older than what another machine already showed.
+-- As text: "<since>;<file>=<at>:<id>,<id>;..."
+local function mark_read(text)
+    if type(text) ~= "string" then
+        return nil
+    end
+    local mark = { since = tonumber(text:match("^%d+")), files = {} }
+    if not mark.since then
+        return nil
+    end
+    for file, at, ids in text:gmatch(";([^;=]+)=(%d+):([^;]*)") do
+        local set = {}
+        for id in ids:gmatch("[^,]+") do
+            set[id] = true
+        end
+        mark.files[file] = { at = tonumber(at), ids = set }
+    end
+    return mark
+end
+
+local function sorted_keys(map)
+    local keys = {}
+    for key in pairs(map) do
+        keys[#keys + 1] = key
+    end
+    table.sort(keys)
+    return keys
+end
+
+local function mark_text(mark)
+    local out = { tostring(mark.since) }
+    for _, file in ipairs(sorted_keys(mark.files)) do
+        local of = mark.files[file]
+        out[#out + 1] = file .. "=" .. of.at .. ":" .. table.concat(sorted_keys(of.ids), ",")
+    end
+    return table.concat(out, ";")
+end
+
+-- Takes one file's read position into the mark; the mark never goes back.
+local function mark_take(mark, file, at, ids)
+    local of = mark.files[file]
+    if not of or at > of.at then
+        of = { at = at, ids = {} }
+        mark.files[file] = of
+    end
+    if at == of.at then
+        for id in pairs(ids) do
+            of.ids[id] = true
+        end
+    end
+end
+
+-- The mark after everything in these files is read.
+local function mark_of(files, since)
+    local mark = { since = since, files = {} }
+    for file, blocks in pairs(files) do
+        for _, b in ipairs(blocks) do
+            mark_take(mark, file, b.at, { [b.id] = true })
+        end
+    end
+    return mark
+end
+
+local function now_stamp()
+    local day, clock = tostring(hub_now()):match("^(%d%d%d%d%-%d%d%-%d%d)[ T](%d%d:%d%d)")
+    if not day then
+        error("unreadable hub time", 0)
+    end
+    return day .. " " .. clock
+end
+
+local function chat_key(project)
+    return "chat:" .. project
+end
+
+-- chat_view:start
+--   purpose: The "Chat" tab of a project: the feed, the field to answer in and
+--            the number of others' messages past the read mark (none before the
+--            tab was first shown on this device).
+--   input:   project slug
+--   output:  { badge?, widgets = {Feed, Composer}, shown }: shown carries the
+--            mark of exactly what this view holds, for chat_seen to keep
+--   sideEffects: none
+-- chat_view:end
+local function chat_view(project)
+    local messages, files, roles = chat_read(project)
+    local mine = chat_name()
+    for _, name in ipairs(name_list("owner-roles.json")) do
+        roles[name] = true
+    end
+    local read = mark_read(hub_local_get(chat_key(project)))
+    local items, unread = {}, 0
+    for _, b in ipairs(messages) do
+        local own = b.from == mine
+        local to, after = b.text:match("^([%w_-]+)[:,]()")
+        if not (to and roles[to] and b.text:sub(after, after):match("^%s?$")) then
+            to = nil
+        end
+        local note
+        if b.task then
+            local tasks = {}
+            for id in b.task:gmatch("[^%s,#]+") do
+                tasks[#tasks + 1] = "#" .. id
+            end
+            note = table.concat(tasks, ", ")
+        end
+        items[#items + 1] = { id = b.id, author = b.from, text = b.text, at = b.at, own = own, to = to, note = note }
+        if read and not own then
+            local of = read.files[b.file]
+            if not of then
+                unread = unread + (b.at >= read.since and 1 or 0)
+            elseif b.at > of.at or (b.at == of.at and not of.ids[b.id]) then
+                unread = unread + 1
+            end
+        end
+    end
+    local epoch = minute_of("1970-01-01")
+    local since = read and read.since or (minute_of(now_stamp()) - epoch) * 60
+    local feed = { empty = words("No messages yet", "\u{041F}\u{043E}\u{043A}\u{0430} \u{043D}\u{0435}\u{0442} \u{0441}\u{043E}\u{043E}\u{0431}\u{0449}\u{0435}\u{043D}\u{0438}\u{0439}") }
+    -- an empty table has no kind of its own, so none is sent
+    if items[1] then
+        feed.items = items
+    end
+    return {
+        badge = unread > 0 and unread or nil,
+        widgets = {
+            { type = "Feed", role = "chat", tab = "chat", data = feed },
+            {
+                type = "Composer",
+                role = "chat_input",
+                tab = "chat",
+                data = {
+                    field = "text",
+                    hint = words("Write a message", "\u{041D}\u{0430}\u{043F}\u{0438}\u{0448}\u{0438}\u{0442}\u{0435} \u{0441}\u{043E}\u{043E}\u{0431}\u{0449}\u{0435}\u{043D}\u{0438}\u{0435}"),
+                    max = CHAT_TEXT_CHARS,
+                },
+                on = { onSend = { action = "chat_say", args = { project = project } } },
+            },
+        },
+        shown = { action = "chat_seen", args = { project = project, mark = mark_text(mark_of(files, since)) } },
+    }
+end
+
 -- offered:start
 --   purpose: The actions of the view. "on" says where the client draws one
 --            ("task": in a card's dialog, it adds id; "project": a button, it
@@ -881,7 +1210,7 @@ local function choice(value, en, ru)
 end
 
 local function offered()
-    return {
+    local actions = {
         {
             id = "task_add",
             on = "project",
@@ -921,6 +1250,11 @@ local function offered()
         { id = "report", writes = true },
         { id = "presence", writes = true },
     }
+    if chat_host() then
+        actions[#actions + 1] = { id = "chat_say", writes = true }
+        actions[#actions + 1] = { id = "chat_seen", writes = false, keeps = true }
+    end
+    return actions
 end
 
 -- hub_widget_view:start
@@ -1011,11 +1345,23 @@ function hub_widget_view(room_id)
             by_role[role] = w.type
         end
     end
-    return {
+    local view = {
         data = { view = "HubWhole", by_role = next(by_role) and by_role or nil },
         widgets = widgets,
         actions = offered(),
     }
+    local project = room:match("^!hub%-(.-):hubd$")
+    if chat_project(project) then
+        local chat = chat_view(project)
+        view.tabs = {
+            { id = "tasks", label = words("Tasks", "\u{0417}\u{0430}\u{0434}\u{0430}\u{0447}\u{0438}") },
+            { id = "chat", label = words("Chat", "\u{0427}\u{0430}\u{0442}"), badge = chat.badge, shown = chat.shown },
+        }
+        for _, w in ipairs(chat.widgets) do
+            widgets[#widgets + 1] = w
+        end
+    end
+    return view
 end
 
 -- named_project:start
@@ -1235,6 +1581,89 @@ function ACTIONS.presence(args)
         })
     end
     return { people = people_data(hub_presence()) }
+end
+
+local function chat_of(args)
+    local project = named_project(args)
+    if not chat_project(project) then
+        error("no chat for this project", 0)
+    end
+    return project
+end
+
+-- chat_say:start
+--   purpose: One message into the project's queue, as a block hubd reads, in
+--            this device's own queue file. A line of the text that would read
+--            as a block header is set off by one space. The block id is
+--            <node>-chat-<N>: hubd numbers its own <node>-<N> from a counter the
+--            plugin cannot reach, so the plugin keeps a series apart.
+--   input:   project, text
+--   output:  { id, project }
+--   sideEffects: appends to queues/<project>.<node>.queue.md; keeps the counter
+-- chat_say:end
+function ACTIONS.chat_say(args)
+    local project = chat_of(args)
+    local text = required(args, "text"):gsub("\r\n", "\n"):gsub("\r", "\n"):gsub("\u{2028}", "\n"):gsub("\u{2029}", "\n")
+    text = text:match("^%s*(.-)%s*$")
+    if text == "" then
+        error("missing text", 0)
+    end
+    if #text > CHAT_TEXT_BYTES then
+        error("the message is too long", 0)
+    end
+    text = ("\n" .. text):gsub("\n[^\n]*", function(line)
+        return line:sub(2):match(BLOCK_START) and "\n " .. line:sub(2) or line
+    end):sub(2)
+
+    local node = hub_node()
+    local series = node:lower():gsub("[^%l%d_-]+", "-") .. "-chat-"
+    local file = project .. "." .. node .. ".queue.md"
+    -- a second spelling of a file that is there would be one file on some disks
+    for _, f in ipairs(hub_files("queues")) do
+        if f.name ~= file and f.name:lower() == file:lower() then
+            file = f.name
+            break
+        end
+    end
+    local path = "queues/" .. file
+    local n = tonumber(hub_local_get("chat-n")) or 0
+    local got = hub_file_tail(path, CHAT_TAIL_BYTES)
+    for _, b in ipairs(got and queue_blocks(file, got) or {}) do
+        if b.id:sub(1, #series) == series then
+            n = math.max(n, tonumber(b.id:sub(#series + 1)) or 0)
+        end
+    end
+    local id = series .. (n + 1)
+    local from = chat_name()
+    hub_file_append(path, "\n## " .. now_stamp() .. DOT .. "from " .. from .. DOT .. "id " .. id .. "\n" .. text .. "\n")
+    hub_local_set("chat-n", tostring(n + 1))
+    return { id = id, project = project }
+end
+
+-- chat_seen:start
+--   purpose: Keep how far this device has read a project's chat. "mark" is the
+--            one the view handed out with what it showed; without it, all that
+--            is there now. A kept mark never goes back.
+--   input:   project, mark?
+--   output:  { project }
+--   sideEffects: this device's own state only
+-- chat_seen:end
+function ACTIONS.chat_seen(args)
+    local project = chat_of(args)
+    local seen = mark_read(args.mark)
+    if not seen then
+        local _, files = chat_read(project)
+        seen = mark_of(files, (minute_of(now_stamp()) - minute_of("1970-01-01")) * 60)
+    end
+    local kept = mark_read(hub_local_get(chat_key(project)))
+    if kept then
+        for file, of in pairs(seen.files) do
+            mark_take(kept, file, of.at, of.ids)
+        end
+        seen = kept
+    end
+    hub_local_set(chat_key(project), mark_text(seen))
+    return { project = project }
 end
 
 -- hub_call:start
