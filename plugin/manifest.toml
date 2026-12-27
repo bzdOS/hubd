@@ -34,6 +34,12 @@ rights = ["read"]
 path = "owner-roles.json"
 rights = ["read"]
 
+# how an application lists the plugin; a host that does not know the section skips it
+[app]
+title = { en = "Hub", ru = "\u0425\u0430\u0431" }
+icon = "hub"
+sync = "git"
+
 [min_widget_set]
 name = "hub-widgets"
 version = "1.2.0"

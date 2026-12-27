@@ -333,7 +333,12 @@ git_busy() {
   pids="$(pgrep '^git' 2>/dev/null)" || pids="$(ps -A -o pid= -o comm= 2>/dev/null | awk '$2 ~ /(^|\/)git/ {print $1}')"
   for p in $pids; do
     cwd="$(readlink "/proc/$p/cwd" 2>/dev/null)"
-    if [ -z "$cwd" ]; then kill -0 "$p" 2>/dev/null || [ -d "/proc/$p" ] || continue; return 0; fi
+    if [ -z "$cwd" ]; then
+      # one that has ended and waits for its parent works nowhere, and may stay for days
+      case "$(ps -o stat= -p "$p" 2>/dev/null)" in Z*) continue ;; esac
+      kill -0 "$p" 2>/dev/null || [ -d "/proc/$p" ] || continue
+      return 0
+    fi
     case "$cwd/" in "$top"/*) return 0 ;; esac
     tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -qF -- "$top" && return 0
   done

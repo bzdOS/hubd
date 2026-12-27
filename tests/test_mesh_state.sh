@@ -59,8 +59,11 @@ ok "$(is test -f "$M/fir/.git/refs/heads/held.lock")" "leftovers: a lock is left
 exec 9>&-; wait "$HOLD"; HOLD=""
 run fir
 ok "$(is test -f "$M/fir/.git/refs/heads/held.lock")" "leftovers: a lock younger than the age is left alone"
+# a git that has ended and was not waited for by its parent holds nothing
+sh -c 'git version >/dev/null & exec sleep 60' & HOLD=$!; sleep 1
 run fir HUBD_SYNC_LOCK_AGE=0
-ok "$(is test ! -e "$M/fir/.git/refs/heads/held.lock")" "leftovers: an old lock nobody holds is moved aside"
+ok "$(is test ! -e "$M/fir/.git/refs/heads/held.lock")" "leftovers: an old lock nobody holds is moved aside, an ended git beside it or not"
+kill "$HOLD"; wait "$HOLD" 2>/dev/null; HOLD=""
 
 # the same in the mirror every node goes through: a push cut off there
 note() { printf '{"ts":"2026-09-01 12:00","kind":"note","text":"%s"}\n' "$1" >> "$M/fir/journal.fir.jsonl"; }

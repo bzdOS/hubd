@@ -38,7 +38,10 @@ end of its turn or from a waiting `hub queue wait`.
   acked. The note lives in the ack log; a block's header and its delivered/acked lines are as before,
   so an older hubd reads the queue the same way and simply does not repeat it.
 
-**The hub page has the chat of a project** (package version 9). A project listed in
+**Fixed: a sync kept an abandoned git lock for as long as an ended git process waited for its
+parent.** Such a process works nowhere; it no longer counts as one at work in the hub or its mirror.
+
+**The hub page has the chat of a project** (package version 10). A project listed in
 `subscriber-roles.json` gets two tabs, Tasks and Chat.
 
 - The chat is the project's own queue as a feed: the last 200 messages in the order of time, those
@@ -48,6 +51,7 @@ end of its turn or from a waiting `hub queue wait`.
 - Tapping a card of the board opens the task with its full text and history.
 - The package describes the tabs, the feed, the input line and their actions; the application holds none
   of their names. A host without the file functions shows the page as before, without the chat.
+- The package names itself for the application that lists it (`[app]`: title, icon, synchronised).
 
 ## 0.9.95 — 2026-12-26
 
