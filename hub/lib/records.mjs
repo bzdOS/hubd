@@ -37,49 +37,42 @@ const countable = (e) => !badRecordKind(e && e.kind);
 const kindOf = (e) => String((e && e.kind) || '');
 
 /* Per-day measures from that day's entries. */
-function dayMeasures(entries) {
-  const agents = new Set();
-  const byHour = new Map(); // hour -> Set(agent)
-  let closed = 0, accepted = 0, decisions = 0, blocked = 0;
-  for (const e of entries) {
-    if (!countable(e)) continue;
-    const ag = e.agent ? String(e.agent) : '';
-    const ms = entryMs(e);
-    if (ag) {
-      agents.add(ag);
-      if (ms != null) {
-        const h = localHour(ms);
-        let s = byHour.get(h); if (!s) { s = new Set(); byHour.set(h, s); }
-        s.add(ag);
-      }
-    }
-    const k = kindOf(e);
-    if (k === 'done') closed++;
-    else if (k === 'verdict' && e.verdict === 'accept') accepted++;
-    else if (k === 'decision') decisions++;
-    else if (k === 'blocked') blocked++;
-  }
-  let agentsHour = 0;
-  for (const s of byHour.values()) if (s.size > agentsHour) agentsHour = s.size;
-  return { agents: agents.size, agents_hour: agentsHour, closed, accepted, decisions, blocked };
-}
-
 function buildDays(entries, { project } = {}) {
-  const byDay = new Map();
   const proj = project ? String(project) : null;
+  const byDay = new Map(); // day -> measure accumulators
+  const milestoneEvents = []; // countable entries in scan order, for milestone walk
   for (const e of entries) {
     if (!e || !e.ts) continue;
     if (proj && e.project !== proj) continue;
     const ms = entryMs(e);
     if (ms == null) continue;
     const day = localDay(ms);
-    let a = byDay.get(day); if (!a) { a = []; byDay.set(day, a); }
-    a.push(e);
+    let m = byDay.get(day);
+    if (!m) { m = { agents: new Set(), byHour: new Map(), closed: 0, accepted: 0, decisions: 0, blocked: 0 }; byDay.set(day, m); }
+    if (!countable(e)) continue;
+    const ag = e.agent ? String(e.agent) : '';
+    if (ag) {
+      m.agents.add(ag);
+      const h = localHour(ms);
+      let s = m.byHour.get(h); if (!s) { s = new Set(); m.byHour.set(h, s); }
+      s.add(ag);
+    }
+    const k = kindOf(e);
+    if (k === 'done') m.closed++;
+    else if (k === 'verdict' && e.verdict === 'accept') m.accepted++;
+    else if (k === 'decision') m.decisions++;
+    else if (k === 'blocked') m.blocked++;
+    milestoneEvents.push({ ms, day, kind: k, agent: ag, ts: e.ts || '' });
   }
   const days = [...byDay.keys()].sort();
   const measures = new Map();
-  for (const d of days) measures.set(d, dayMeasures(byDay.get(d)));
-  return { days, measures };
+  for (const d of days) {
+    const m = byDay.get(d);
+    let agentsHour = 0;
+    for (const s of m.byHour.values()) if (s.size > agentsHour) agentsHour = s.size;
+    measures.set(d, { agents: m.agents.size, agents_hour: agentsHour, closed: m.closed, accepted: m.accepted, decisions: m.decisions, blocked: m.blocked });
+  }
+  return { days, measures, milestoneEvents };
 }
 
 function zero() { return { agents: 0, agents_hour: 0, closed: 0, accepted: 0, decisions: 0, blocked: 0 }; }
@@ -112,27 +105,17 @@ function rankOf(measures, field, value) {
 }
 
 const DEFS = [
-  { id: 'agents',      title: { en: 'Agents writing', ru: 'Agents writing' }, unit: 'agents', of: 'day' },
-  { id: 'agents_hour', title: { en: 'Agents in one hour', ru: 'Agents in one hour' }, unit: 'agents', of: 'day' },
-  { id: 'closed',      title: { en: 'Tasks closed', ru: 'Tasks closed' }, unit: 'tasks', of: 'day' },
-  { id: 'accepted',    title: { en: 'Works accepted', ru: 'Works accepted' }, unit: 'works', of: 'day' },
-  { id: 'decisions',   title: { en: 'Decisions', ru: 'Decisions' }, unit: 'decisions', of: 'day' },
-  { id: 'closed_streak', title: { en: 'Days in a row with closed tasks', ru: 'Days in a row with closed tasks' }, unit: 'days', of: 'streak' },
-  { id: 'no_blocked_streak', title: { en: 'Days in a row without blocked', ru: 'Days in a row without blocked' }, unit: 'days', of: 'streak' },
+  { id: 'agents',      title: { en: 'Agents writing', ru: '\u0410\u0433\u0435\u043D\u0442\u043E\u0432 \u043F\u0438\u0441\u0430\u043B\u043E' }, unit: 'agents', of: 'day' },
+  { id: 'agents_hour', title: { en: 'Agents in one hour', ru: '\u0410\u0433\u0435\u043D\u0442\u043E\u0432 \u0437\u0430 \u0447\u0430\u0441' }, unit: 'agents', of: 'day' },
+  { id: 'closed',      title: { en: 'Tasks closed', ru: '\u0417\u0430\u0434\u0430\u0447 \u0437\u0430\u043A\u0440\u044B\u0442\u043E' }, unit: 'tasks', of: 'day' },
+  { id: 'accepted',    title: { en: 'Works accepted', ru: '\u0420\u0430\u0431\u043E\u0442 \u043F\u0440\u0438\u043D\u044F\u0442\u043E' }, unit: 'works', of: 'day' },
+  { id: 'decisions',   title: { en: 'Decisions', ru: '\u0420\u0435\u0448\u0435\u043D\u0438\u0439' }, unit: 'decisions', of: 'day' },
+  { id: 'closed_streak', title: { en: 'Days in a row with closed tasks', ru: '\u0414\u043D\u0435\u0439 \u043F\u043E\u0434\u0440\u044F\u0434 \u0441 \u0437\u0430\u043A\u0440\u044B\u0442\u044B\u043C\u0438 \u0437\u0430\u0434\u0430\u0447\u0430\u043C\u0438' }, unit: 'days', of: 'streak' },
+  { id: 'no_blocked_streak', title: { en: 'Days in a row without blocked', ru: '\u0414\u043D\u0435\u0439 \u043F\u043E\u0434\u0440\u044F\u0434 \u0431\u0435\u0437 \u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u043E\u043A' }, unit: 'days', of: 'streak' },
 ];
 
-function milestonesOf(entries, { project } = {}) {
-  const proj = project ? String(project) : null;
-  const list = [];
-  for (const e of entries) {
-    if (!e || !e.ts) continue;
-    if (proj && e.project !== proj) continue;
-    const ms = entryMs(e);
-    if (ms == null) continue;
-    if (!countable(e)) continue;
-    list.push({ e, ms, day: localDay(ms) });
-  }
-  list.sort((a, b) => a.ms - b.ms || String(a.e.ts || '').localeCompare(String(b.e.ts || '')));
+function milestonesOf(milestoneEvents) {
+  const list = [...milestoneEvents].sort((a, b) => a.ms - b.ms || String(a.ts).localeCompare(String(b.ts)));
 
   const thresholds = [];
   for (let p = 0; p <= 9; p++) {
@@ -147,21 +130,20 @@ function milestonesOf(entries, { project } = {}) {
   const agentsSeen = new Set();
   let nextClosed = nextTh(0);
   let nextAgents = nextTh(0);
-  for (const { e, day } of list) {
-    const k = kindOf(e);
-    if (k === 'done') {
+  for (const e of list) {
+    if (e.kind === 'done') {
       closedTotal++;
       while (nextClosed != null && closedTotal >= nextClosed) {
-        out.push({ id: `closed_${nextClosed}`, title: { en: 'Tasks closed total', ru: 'Tasks closed total' }, value: nextClosed, unit: 'tasks', day, total: closedTotal });
+        out.push({ id: `closed_${nextClosed}`, title: { en: 'Tasks closed total', ru: '\u0417\u0430\u043A\u0440\u044B\u0442\u043E \u0437\u0430\u0434\u0430\u0447 \u0432\u0441\u0435\u0433\u043E' }, value: nextClosed, unit: 'tasks', day: e.day, total: closedTotal });
         nextClosed = nextTh(nextClosed);
       }
     }
-    const ag = e.agent ? String(e.agent) : '';
+    const ag = e.agent;
     if (ag && !agentsSeen.has(ag)) {
       agentsSeen.add(ag);
       const n = agentsSeen.size;
       while (nextAgents != null && n >= nextAgents) {
-        out.push({ id: `agents_total_${nextAgents}`, title: { en: 'Different agents total', ru: 'Different agents total' }, value: nextAgents, unit: 'agents', day, total: n });
+        out.push({ id: `agents_total_${nextAgents}`, title: { en: 'Different agents total', ru: '\u0420\u0430\u0437\u043D\u044B\u0445 \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u0432\u0441\u0435\u0433\u043E' }, value: nextAgents, unit: 'agents', day: e.day, total: n });
         nextAgents = nextTh(nextAgents);
       }
     }
@@ -181,7 +163,7 @@ function bestStreak(measures, days, pred) {
 
 export function computeRecords(entries, { day, project, nowMs } = {}) {
   const targetDay = day ? String(day) : localDay(nowMs == null ? Date.now() : nowMs);
-  const { days, measures } = buildDays(entries, { project });
+  const { days, measures, milestoneEvents } = buildDays(entries, { project });
   const today = measures.get(targetDay) || zero();
 
   const items = DEFS.map(def => {
@@ -200,6 +182,7 @@ export function computeRecords(entries, { day, project, nowMs } = {}) {
         id: def.id, title: def.title, unit: def.unit, of: def.of,
         value,
         best: { value: best.value, day: best.day },
+        previous: { value: prevBest.value, day: prevBest.day },
         rank: greater + 1,
         record: value > 0 && value > prevBest.value,
       };
@@ -211,12 +194,13 @@ export function computeRecords(entries, { day, project, nowMs } = {}) {
       id: def.id, title: def.title, unit: def.unit, of: def.of,
       value,
       best: { value: best.value, day: best.day },
+      previous: { value: prevBest.value, day: prevBest.day },
       rank: rankOf(measures, def.id, value),
       record: value > 0 && value > prevBest.value,
     };
   });
 
-  const milestones = milestonesOf(entries, { project });
+  const milestones = milestonesOf(milestoneEvents);
   return { day: targetDay, measures: items, milestones };
 }
 
@@ -233,8 +217,9 @@ export function formatRecordsHuman(r) {
   for (const m of r.measures) {
     const name = m.title.en;
     const best = m.best || { value: 0, day: null };
+    const prev = m.previous || { value: 0, day: null };
     if (m.record) {
-      lines.push(`${name}: today ${m.value} ${m.unit} — record, previous ${best.value} (${best.day || '—'})`);
+      lines.push(`${name}: today ${m.value} ${m.unit} — record, previous ${prev.value} (${prev.day || '—'})`);
     } else if (best.value > 0) {
       lines.push(`${name}: today ${m.value} ${m.unit} — place ${m.rank}, best ${best.value} (${best.day || '—'})`);
     } else {

@@ -47,7 +47,8 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
   const by = Object.fromEntries(r.measures.map(m => [m.id, m]));
   ok(by.agents.value === 4, 'agents: 4 on A (alice,bob,head,carol)');
   ok(by.agents.best.value === 4 && by.agents.best.day === A, 'agents: best is A');
-  ok(by.agents.record === true, 'agents: record on A (no prior)');
+  ok(by.agents.previous && by.agents.previous.value === 2 && by.agents.previous.day === B, 'agents: previous excludes A (B has 2)');
+  ok(by.agents.record === true, 'agents: record on A (beats B)');
   ok(by.agents_hour.value === 2, 'agents_hour: 2 agents in 09:xx hour');
   ok(by.closed.value === 2, 'closed: 2');
   ok(by.accepted.value === 1, 'accepted: 1');
@@ -59,6 +60,8 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
   ok(byB.agents.value === 2, 'agents on B: 2');
   ok(byB.agents.record === false, 'agents on B: not a record (A was 3)');
   ok(byB.agents.rank === 2, 'agents on B: rank 2');
+  ok(byB.agents.best.value === 4 && byB.agents.best.day === '2026-11-14', 'agents on B: best is A');
+  ok(byB.agents.previous.value === 4 && byB.agents.previous.day === '2026-11-14', 'agents on B: previous is A');
   ok(byB.closed_streak.value === 2, 'closed_streak on B: 2 days in a row');
   ok(byB.closed_streak.record === true, 'closed_streak on B: record');
   ok(byB.no_blocked_streak.value === 1, 'no_blocked_streak on B: 1 (A had blocked)');
@@ -170,6 +173,11 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
   ok(j.ok === true && Array.isArray(j.measures), 'cli records --json: shape');
   const agents = j.measures.find(m => m.id === 'agents');
   ok(agents.best.value === 68 && agents.best.day === '2026-11-14', 'cli records --json: best agents day is 2026-11-14 (68)');
+  ok(Object.prototype.hasOwnProperty.call(agents, 'previous'), 'cli records --json: has previous field');
+  ok(agents.previous.value === 68 && agents.previous.day === '2026-11-14', 'cli records --json: previous excludes today (best before today)');
+  for (const m of j.measures) {
+    ok(/[\u0400-\u04FF]/.test(m.title.ru), `ru title has Cyrillic: ${m.id}`);
+  }
   ok(!JSON.stringify(j).includes('/opt/') && !JSON.stringify(j).includes('/home/'), 'cli records --json: no paths');
 }
 
