@@ -22,6 +22,8 @@ a version here never migrates or deletes data.
   `plugins/hub/` in one step. `hub doctor` names a `.gitignore` line that would keep it from the other machines.
 - **The hub page has a chat for every project.** It had one only for a project listed in `subscriber-roles.json`;
   a queue that is not listed gives each message to one reader, as before. Plugin version 12.
+- **An own message of that chat says sent, delivered or read,** in English and Russian: what the ack logs and the
+  read marks of the queue say; an answer to the owner makes everything before it read.
 
 **`hub records`: what a day was the best at.**
 

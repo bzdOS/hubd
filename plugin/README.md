@@ -25,6 +25,9 @@ lists is read whole by every reader of it; any other queue gives a message to on
   block `hub queue` reads, under the first name in `owner-roles.json`, or the node's name without
   one. A line that would read as a block header gets a space before it. Ids are `<node>-chat-<N>`,
   a series apart from the ids hubd gives.
+- Under a message of the device's own: "sent"; "delivered" once a reader was handed it or saw it
+  spelled out on an answer (the `.acks` log beside the queue file, `queues/read/`); "read" once
+  it is acked, or a reader has answered the owner after it.
 - The number on the tab counts others' messages that came after the tab was last shown on this
   device; what was there before it was first shown counts as read. The mark is the device's own
   state and is not replicated.

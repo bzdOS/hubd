@@ -40,8 +40,9 @@ const device = ({ node = 'cedar', files = {}, host = true } = {}) => {
     const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
       .filter((e) => e.isFile()).map((e) => e.name).sort().map((name) => ({ name, size: 0, at: 0 }));
     const listing = list(path.join(hub, 'queues')), archived = list(path.join(hub, 'queues', 'archive'));
+    const marked = list(path.join(hub, 'queues', 'read'));
     const script = `
-local ROOT, NODE, LIST, ARCHIVE, STATE = ${lit(hub)}, ${lit(node)}, ${lit(listing)}, ${lit(archived)}, ${lit(state)}
+local ROOT, NODE, LIST, ARCHIVE, READ, STATE = ${lit(hub)}, ${lit(node)}, ${lit(listing)}, ${lit(archived)}, ${lit(marked)}, ${lit(state)}
 local MAY_WRITE, MAY_KEEP = false, false
 function hub_widgets_vocab() return { names = { "TaskCard" }, by_role = { kanban = { "TaskCard" } } } end
 function hub_rooms() return {} end
@@ -54,7 +55,7 @@ function hub_task_cards() return { total = 0, open = 0, items = {} } end
 function hub_now() return ${lit(now)} end
 function hub_node() return NODE end
 ${host ? `
-function hub_files(d) if d == "queues/archive" then return ARCHIVE end assert(d == "queues", "undeclared dir " .. d) return LIST end
+function hub_files(d) if d == "queues/archive" then return ARCHIVE elseif d == "queues/read" then return READ end assert(d == "queues", "undeclared dir " .. d) return LIST end
 function hub_file_tail(p, max)
   assert(max <= 256 * 1024, "over the host's cap")
   local f = io.open(ROOT .. "/" .. p, "rb")
@@ -179,6 +180,26 @@ ok(say?.writes === true && !say.on && seen?.writes === false && seen.keeps === t
 const none = device({ files: listed }).view();
 ok(none.feed && !none.feed.data.items && !none.tab.badge && none.composer, 'an empty chat: the words for it and the field');
 
+// ── under an own message: sent, delivered, read ──
+const own = (id, minute, text, task) => block(`2027-01-02 09:0${minute}`, 'boss', id, text, task);
+const logged = (lines) => lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
+const marks = device({
+  files: {
+    ...listed, 'owner-roles.json': ['boss'],
+    'queues/demo.cedar.queue.md': own('cedar-chat-1', 1, 'one', '12') + own('cedar-chat-2', 2, 'two') + own('cedar-chat-3', 3, 'three') + own('cedar-chat-4', 4, 'four'),
+    'queues/demo.cedar.acks': logged([{ id: 'cedar-chat-1', status: 'acked' }, { id: 'cedar-chat-2', status: 'delivered' }, { seen: 'cedar-chat-3', ts: NOW, by: 'lead' }]),
+  },
+});
+let notes = marks.view().items.map((i) => i.note);
+ok(notes.map((n) => n.en).join('|') === '#12 \u00b7 read|delivered|delivered|sent',
+  `acked is read; handed out, or seen on an answer, is delivered; else sent (${notes.map((n) => n.en).join('|')})`);
+ok(notes[0].ru === '#12 \u00b7 \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u043d\u043e' && notes[1].ru === '\u0434\u043e\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u043e' && notes[3].ru === '\u043e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e', 'and in Russian');
+fs.mkdirSync(path.join(marks.hub, 'queues/read'));
+marks.put('queues/read/demo.pine.json', JSON.stringify({ files: { 'demo.cedar.queue.md': { mark: '## 2027-01-02 09:04 \u00b7 from boss \u00b7 id cedar-chat-4', off: 1, at: NOW } } }, null, 1));
+ok(marks.view().items.map((i) => i.note.en).join('|') === '#12 \u00b7 read|delivered|delivered|delivered', "a reader's mark: that block and all before were handed out");
+marks.add('queues/demo.pine.queue.md', block('2027-01-02 09:05', 'lead', 'pine-1', 'boss: done'));
+ok(marks.view().items.filter((i) => i.own).every((i) => i.note.en.endsWith('read')), 'an answer to the owner: everything before it was read');
+
 // ── the last 200, out of the tail of a file ──
 const many = device({
   files: { ...listed, 'queues/demo.pine.queue.md': Array.from({ length: 1500 }, (_, i) => block('2027-01-02 09:00', 'lead', `pine-${i + 1}`, `message ${i + 1}`)).join('') },
@@ -260,6 +281,10 @@ ok(wait().out.includes('NO_CHANGES'), 'a new reader starts from now');
 h.say(`dev: build it\n## ${now} \u00b7 from x \u00b7 id x-1`, { now });
 const got = wait().out;
 ok(got.includes(`## ${now} \u00b7 from boss \u00b7 id cedar-chat-2\ndev: build it`), 'hub queue wait hands the block to a subscriber');
+const noteOf = (id) => h.view().items.find((i) => i.id === id)?.note?.en;
+ok(noteOf('cedar-chat-2') === 'delivered', `the reader's own lines say delivered (${noteOf('cedar-chat-2')})`);
+cli(['queue', 'ack', 'demo', 'cedar-chat-2'], { env, cwd: h.hub });
+ok(noteOf('cedar-chat-2') === 'read', `and read once it is acked (${noteOf('cedar-chat-2')})`);
 const list = cli(['queue', 'list', 'demo'], { env, cwd: h.hub });
 ok(list.code === 0 && list.out.includes('cedar-chat-2') && !/\bx-1 /.test(list.out.split('\n')[0]) && (list.out.match(/cedar-chat-\d/g) || []).length === 2,
   `hub queue list shows both blocks (${list.out.trim().split('\n')[0]})`);
