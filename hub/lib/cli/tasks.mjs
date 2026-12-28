@@ -1,5 +1,4 @@
 // cli/tasks.mjs — task commands: tasks, attempts, holds, goals, prep and what to do next.
-import { runTrajectory } from '../core/views-read.mjs';
 import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep, runTaskLinked } from '../core/tasks-commands.mjs';
 import { TASK_CATS } from '../core/tasks-fields.mjs';
 import { runTaskUpdate, runTaskRetag, runTaskHold, runTaskRelease, runTaskPauseText } from '../core/tasks-update.mjs';
@@ -8,7 +7,7 @@ import { renderPrep } from '../prep.mjs';
 import { ATTEMPT_OUTCOMES } from '../core/tasks-store.mjs';
 import { runGoal, runHoldsRunAll, runHolds, runHoldsRun, runHoldSet } from '../core/rules-commands.mjs';
 import { runSweep, SWEEP_MIN_S } from '../sweep.mjs';
-import { runNext, runAgenda } from '../core/views-next.mjs';
+import { runAgenda, runNext, runTrajectory } from '../core/views-plan.mjs';
 import { runTaskAnswer, runTaskAsk } from '../ask.mjs';
 import { renderHolds } from '../holds.mjs';
 import { runDuty } from '../duty.mjs';
@@ -18,18 +17,33 @@ import { args, getFlag, done, positionals, die, getFlags, authorOrDie, knownFlag
 /* What stands on a person's answer, said before anything else: nobody but a person moves it. */
 const askLines = (r) => (r.asking || []).map(x => `  WAITS FOR A PERSON: #${x.id} ${x.question}  (${x.by}, ${String(x.since).slice(0, 10)}; hub task answer ${x.id} "...")`);
 
+/* Where a ready task stands. "Ready" alone read as "somebody is at it" about a task with sixty before it. */
+const placeOf = (t) => t.state === 'doing' ? `being done by ${t.by}`
+  : t.state === 'queued' ? (t.ahead ? `${t.ahead} before it at ${t.role}` : `next at ${t.role}`) : t.state || '';
+const IN_QUEUE = 3;   // of each role's queue; the rest is a number
+function printReady(rows) {
+  const line = (t, note) => console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}${note ? `  (${note})` : ''}`);
+  const of = (state) => rows.filter(t => t.state === state);
+  console.log(`\nREADY NOW (${rows.length}):${rows.length ? ` ${of('doing').length} being done, ${of('free').length} free, ${of('queued').length} in queues` : ''}`);
+  for (const t of of('doing')) line(t, placeOf(t));
+  for (const t of of('free')) line(t, 'free');
+  for (const role of new Set(of('queued').map(t => t.role))) {
+    const queue = of('queued').filter(t => t.role === role);
+    for (const t of queue.slice(0, IN_QUEUE)) line(t, placeOf(t));
+    if (queue.length > IN_QUEUE) console.log(`    ${queue.length - IN_QUEUE} more behind them at ${role}`);
+  }
+}
+
 command(['plan', 'trajectory'], () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
   const r = runTrajectory({ project: proj });
-  const label = (id) => { const t = r.ready.concat(r.blocked).find(x => String(x.id) === String(id)); return `#${id}${t ? ' ' + (t.text || '').slice(0, 40) : ''}`; };
   console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · external review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
   for (const l of askLines(r)) console.log(l);
   for (const p of r.paused || []) console.log('  PAUSED (not ready): ' + p.text);
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING EXTERNAL REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.offHeld) console.log('  ON A ROLE SWITCHED OFF (nobody holds, not ready): ' + r.offHeld.map(x => '#' + x.id).slice(0, 12).join(', '));
-  console.log(`\nREADY NOW (${r.ready.length}):`);
-  for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
+  printReady(r.ready);
   if (r.goal) console.log(r.goal.done ? `\nGOAL #${r.goal.id}: done` : `\nGOAL #${r.goal.id}: ${r.goal.open} open on the way` +
     (r.goal.ready.length ? `; ready now: ${r.goal.ready.map(id => '#' + id).join(' ')}` : '; nothing of it is ready') +
     (r.goal.asking ? `; waits for a person: ${r.goal.asking.map(id => '#' + id).join(' ')}` : '') +
@@ -38,7 +52,7 @@ command(['plan', 'trajectory'], () => {
   if (r.criticalPath.length) console.log(`\nCRITICAL PATH (${r.criticalPath.length}): ` + r.criticalPath.map(id => '#' + id).join(' → '));
   if (r.layers.length > 1) { console.log('\nUNLOCK ORDER (topo layers):'); r.layers.forEach((l, i) => console.log(`  L${i}: ${l.map(id => '#' + id).join(' ')}`)); }
   if (r.blocked.length) { console.log(`\nBLOCKED (${r.blocked.length}):`); for (const b of r.blocked) console.log(`  #${b.id} ← waiting on ${b.waitingOn.map(id => '#' + id).join(',')} — ${(b.text || '').slice(0, 50)}`); }
-  if (r.cycles.length) console.log(`\n⚠ CYCLES (fix these deps): ${r.cycles.map(id => '#' + id).join(' ')}`);
+  for (const loop of r.loops || []) console.log(`\n⚠ LOOP (cut one of these dependencies): ${[...loop, loop[0]].map(id => '#' + id).join(' → ')}`);
   done(0);
 });
 
@@ -492,7 +506,7 @@ command('agenda', () => {
   P('OVERDUE', r.overdue, line);
   P('DUE SOON', r.dueSoon, line);
   P('OWNER BUTTONS (only a human can press)', r.ownerButtons, line);
-  P('AGENT WORK, READY NOW', r.agentReady, line);
+  P('AGENT WORK, READY NOW', r.agentReady, x => `${line(x)}  (${placeOf(x)})`);
   for (const p of r.paused || []) console.log(`\nPAUSED (not ready): ${p.text}`);
   P('BLOCKED', r.blocked, x => line(x) + '  \u2190 waits on #' + x.waitingOn.join(' #'));
   if (!r.counts.eligible && !r.counts.held && !r.counts.blocked && !r.offRoles) console.log('\nnothing open');

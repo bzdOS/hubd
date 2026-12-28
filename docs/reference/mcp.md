@@ -465,7 +465,7 @@ The ONE task to do now, and why it won — not a list. Picking from a list is wo
 
 ### hub_agenda
 
-The day split by WHO CAN ACT: agent work ready now, the owner's buttons (owner_kind human, or assigned to a role declared in HUB/owner-roles.json), what is blocked and on what, overdue and due-soon, and the work nobody holds: unowned (an open high task with no assignee for over an hour) and deadlocks (a task waiting on a chain that ends on a task nobody holds, or loops). A role switched off holds nothing: its task, and what waits on it, is listed with that reason, and offRoles counts every open task left on such a role. Different question from hub_brief (everything that is going on) and hub_inbox (what needs a decision): this one answers "what can I actually start", which a mixed list hides.
+The day split by WHO CAN ACT: agent work ready now, each task with its place (state doing, queued or free, as in hub_trajectory), the owner's buttons (owner_kind human, or assigned to a role declared in HUB/owner-roles.json), what is blocked and on what, overdue and due-soon, and the work nobody holds: unowned (an open high task with no assignee for over an hour) and deadlocks (a task waiting on a chain that ends on a task nobody holds, or loops). A role switched off holds nothing: its task, and what waits on it, is listed with that reason, and offRoles counts every open task left on such a role. Different question from hub_brief (everything that is going on) and hub_inbox (what needs a decision): this one answers "what can I actually start", which a mixed list hides.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -474,7 +474,7 @@ The day split by WHO CAN ACT: agent work ready now, the owner's buttons (owner_k
 
 ### hub_trajectory
 
-Deterministic dependency-graph plan over tasks' depends_on — the probable trajectory as a critical PATH, not an ML forecast. Returns: ready (doable now, no open deps), blocked (with waitingOn ids), layers (Kahn topo-order — what unlocks when), criticalPath (longest dependency chain = ordering bound), cycles (dependency loops to fix). A task only the owner may move (owner_kind "human", or assigned to a declared owner role) is not agent work: it is counted as ownerOnly and leaves the graph, so a task behind it is unblocked, not cyclic. Use to see "given deps, what is the actual order / what is the critical path to a milestone". Weight is task-count now; weighted by real durations once logd records them.
+Deterministic dependency-graph plan over tasks' depends_on — the probable trajectory as a critical PATH, not an ML forecast. Returns: ready (doable now, no open deps; what holds a goal the longest first), each with its place: state "doing" (`by` whom), "queued" (on `role`, `ahead` tasks before it) or "free" (nobody is on it), and `goal` with `steps`, the tasks left on its longest chain to that goal; blocked (with waitingOn ids), layers (Kahn topo-order — what unlocks when), criticalPath (longest dependency chain = ordering bound), cycles (every task in a loop or behind one) with loops (each loop in the order it goes round). A task only the owner may move (owner_kind "human", or assigned to a declared owner role) is not agent work: it is counted as ownerOnly and leaves the graph, so a task behind it is unblocked, not cyclic. Use to see "given deps, what is the actual order / what is the critical path to a milestone". Weight is task-count now; weighted by real durations once logd records them.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

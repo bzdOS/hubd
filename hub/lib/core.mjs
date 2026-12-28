@@ -1,6 +1,6 @@
 import { renderHolds } from './holds.mjs';
 
-export { parseVerdict, projectFilter, runGet, runInbox, runKanban, runSearch, runStatus, runTrajectory, taskTitle } from './core/views-read.mjs';
+export { parseVerdict, projectFilter, runGet, runInbox, runKanban, runSearch, runStatus, taskTitle } from './core/views-read.mjs';
 export {
   MEMORY_INDEX, memoryNotes, parseMemoryNote, presenceHere, projectMemory, runBrief, runContext, runOnboarding, runWhatsNew, runWhereAmI,
 } from './core/views-session.mjs';
@@ -43,8 +43,9 @@ export { reviewSensorInput, runAttemptAdd, runPrep, runTaskAdd, runTaskGet, runT
 export { STAGE_STATES, runTaskStage } from './core/tasks-stage.mjs';
 export { nextStage } from './core/tasks-fields.mjs';
 export { runTaskRetag, runTaskUpdate } from './core/tasks-update.mjs';
+export { runAgenda, runNext, runTrajectory } from './core/views-plan.mjs';
 export {
-  byUrgency, claimedTaskIds, eligibleOpen, isHeldTask, isOwnerTask, nobodysWork, ownerWaiting, pickForRole, runAgenda, runNext, stoodDownTasks,
+  byUrgency, claimedTaskIds, eligibleOpen, isHeldTask, isOwnerTask, nobodysWork, ownerWaiting, pickForRole, stoodDownTasks,
 } from './core/views-next.mjs';
 
 export {

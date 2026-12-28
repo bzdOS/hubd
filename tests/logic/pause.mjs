@@ -21,7 +21,7 @@ const add = (H, text, { p = 'web', needs, extra = [] } = {}) => {
 const task = (H, id) => json(H, 'task', 'get', id).task;
 const agenda = (H, p) => {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e',
-    `const v = await import(${JSON.stringify(path.join(REPO, 'hub/lib/core/views-next.mjs'))}); console.log(JSON.stringify(v.runAgenda(${JSON.stringify(p ? { project: p } : {})})))`],
+    `const v = await import(${JSON.stringify(path.join(REPO, 'hub/lib/core/views-plan.mjs'))}); console.log(JSON.stringify(v.runAgenda(${JSON.stringify(p ? { project: p } : {})})))`],
   { env: { ...process.env, ...env(H) }, encoding: 'utf8' });
   return JSON.parse(r.stdout);
 };
