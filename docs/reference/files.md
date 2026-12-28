@@ -70,7 +70,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `subscriber-roles.json` | The roles that broadcast: every reader sees every message, each with its own cursor. | you | yes |
 | `queues/README.md` | The queue format, for a reader with no hubd at hand. | `hub init` | yes |
 | `queues/<role>.<node>.queue.md` | The messages to `<role>` sent from this node, appended by this node only. | `hub queue send` | yes |
-| `queues/<role>.<node>.acks` | What became of each message in the queue file of the same name, one JSON line each: `delivered` when a reader got it, `acked` when it confirmed. A sender asks it whether a message was handled. | `hub queue wait`, `hub_queue_ack` | yes |
+| `queues/<role>.<node>.acks` | What became of each message in the queue file of the same name, one JSON line each: `delivered` when a reader got it, `acked` when it confirmed, `seen` when an answer spelled it out in full to a session that had not taken it. A sender asks it whether a message arrived and was handled. | `hub queue wait`, `hub_queue_ack`, an MCP answer | yes |
 | `queues/<role>.queue.md` | A queue from before per-node files: read, never written. | older hubd | yes |
 | `queues/read/<role>.<node>.json` | How far `<role>`'s reader on this node got, so every node counts what is unread the same way. | `hub queue wait`, `hub_queue_ack` | yes |
 | `queues/archive/` | Queue files nobody read, retired, and the copies of one message folded out of a queue (`<role>.<node>.folded-<time>.md`): moved, never deleted. | `hub gc --apply`, `hub queue gc --apply`, `hub queue dedupe --apply` | yes |

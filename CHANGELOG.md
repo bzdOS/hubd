@@ -13,6 +13,9 @@ a version here never migrates or deletes data.
 - **`hub queue wait|monitor --from-now` loses no first message.** The option passed over every file without a
   cursor, on each wait: the first message of a new device, come between two waits, was never handed out. It is
   now about a reader's first wait only.
+- **A message spelled out in full on an answer is noted as seen.** Its sender learns that it arrived at once, not
+  at the reader's next turn: a `{seen}` line in the ack log beside the queue file. Nothing is delivered or acked by
+  it and the block is handed out as before. MCP answers only; the CLI's line notes nothing.
 - **A task id is taken by its text.** An old log says 4, a device says "4": two nodes could make two tasks both
   shown as 4. The later one is now renumbered.
 

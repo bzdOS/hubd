@@ -1,5 +1,6 @@
 // notice.mjs — new mail on whatever the session calls: an MCP answer's `newMail`, the CLI's last line on
-// stderr. Which queues are the session's, once then a number, urgent until acked, nothing read by showing.
+// stderr. Which queues are the session's, once then a number, urgent until acked, nothing read by showing,
+// a message spelled out in full noted as seen.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -26,7 +27,7 @@ const qfiles = (H) => Object.fromEntries(['queues', '.qstate'].flatMap(d => {
 // they all share this one, so each is told its session by name.
 let sessions = 0;
 function session(H, agent, more = {}) {
-  const e = { ...process.env, ...env(H, more), HUBD_SESSION: 't' + ++sessions, ...(agent ? { HUBD_AGENT: agent } : {}) };
+  const e = { ...process.env, ...env(H), HUBD_SESSION: 't' + ++sessions, ...(agent ? { HUBD_AGENT: agent } : {}), ...more };
   const child = reap(spawn(process.execPath, [path.join(REPO, 'hub/index.mjs')], { env: e, stdio: ['pipe', 'pipe', 'ignore'] }));
   const waiting = new Map();
   let buf = '', n = 0;
@@ -160,6 +161,41 @@ function session(H, agent, more = {}) {
   const id = send(H, 'all-hands', 'second');
   await a.call('hub_queue_wait', { role: 'all-hands', timeout: 1 });
   ok((await a.report()).mail === null && (await b.report()).mail?.includes(id), 'taken by one reader, still new to the other');
+}
+
+// ── a message spelled out in full on an answer is noted as seen, for its sender ──
+{
+  const H = hub();
+  fs.writeFileSync(path.join(H, 'subscriber-roles.json'), '["proj"]');
+  const acks = () => fs.existsSync(path.join(H, 'queues', 'proj.cedar.acks'))
+    ? fs.readFileSync(path.join(H, 'queues', 'proj.cedar.acks'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
+  const seen = () => acks().filter(a => a.seen);
+  // the way an agent loop does it: the project's queue is waited on from the CLI, the model speaks over
+  // MCP, and both carry the agent's name and no session id
+  const loop = { HUBD_AGENT: 'head' };
+  const take = () => sh(H, ['queue', 'wait', 'proj', '--as', 'head', '--timeout', '1', '--from-now'], loop);
+  take();
+  const s = session(H, 'head', { HUBD_SESSION: '' });
+  const id = send(H, 'proj', 'a status, please');
+  ok((await s.report()).mail?.includes(id), "the loop's wait makes the project queue the model's");
+  ok(seen().length === 1 && seen()[0].seen === id && seen()[0].by === 'head' && !acks().some(a => a.status),
+    `noted as seen, nothing delivered or acked (${JSON.stringify(acks())})`);
+  const t = session(H, 'second');
+  await t.call('hub_queue_wait', { role: 'proj', timeout: 1 });
+  const both = send(H, 'proj', 'to everyone');
+  await s.report();
+  ok((await t.report()).mail?.includes(both) && seen().filter(a => a.seen === both).length === 1, 'one line per message, whoever else sees it');
+  const got = take().stdout;
+  ok(got.includes('a status, please') && acks().some(a => a.id === id && a.status === 'delivered'),
+    'seen is not read: the next wait still hands it out and says delivered');
+  const long = send(H, 'proj', 'y'.repeat(200));
+  ok((await s.report()).mail?.includes(long) && !seen().some(a => a.seen === long), 'a message cut short has not arrived');
+  const before = seen().length;
+  await s.call('hub_queue_send', { role: 'proj', text: 'on it', from: 'head' });
+  await s.report();
+  ok(seen().length === before, 'its own words are not noted');
+  const quiet = send(H, 'proj', 'over stderr');
+  ok(sh(H, ['task', 'list'], loop).stderr.includes(quiet) && !seen().some(a => a.seen === quiet), "the CLI's line notes nothing");
 }
 
 // ── the CLI: last line on stderr, stdout untouched ──
