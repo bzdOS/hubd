@@ -44,7 +44,7 @@ const fmtUsd = (x) => (x === null || x === undefined ? 'unpriced' : '$' + (x >= 
 function costLine(x) {
   return `${fmtTok(x.tokens)} tok · ${x.steps} steps · notional ${fmtUsd(x.notional)}${x.approx ? ' (approx)' : ''}` +
     (x.notional !== null && x.unpricedTokens ? ` + ${fmtTok(x.unpricedTokens)} unpriced` : '') +
-    (x.paid ? ` · paid $${x.paid}` : '') + (x.attempts !== undefined ? ` · ${x.attempts} attempt(s)` : '');
+    (x.paid ? ` · by the client's own prices ${fmtUsd(x.paid)}` : '') + (x.attempts !== undefined ? ` · ${x.attempts} attempt(s)` : '');
 }
 
 command('sessions', () => args[1] === 'ingest', () => {
@@ -137,7 +137,7 @@ command('stats', () => {
         : ` · ${x.accepted} accepted, ${x.rejected} rejected` + (x.notionalPerAccepted ? ` · ${fmtUsd(x.notionalPerAccepted)} per accepted` : '')));
       if (x.perAcceptedTask) {
         const P = x.perAcceptedTask;
-        console.log(`    per accepted task (${P.tasks}): ${fmtTok(P.tokens)} tok \u00b7 ${P.hours}h \u00b7 ${P.attempts} attempt(s) \u00b7 notional ${fmtUsd(P.notional)}` + (P.paid ? ` \u00b7 paid $${P.paid}` : ''));
+        console.log(`    per accepted task (${P.tasks}): ${fmtTok(P.tokens)} tok \u00b7 ${P.hours}h \u00b7 ${P.attempts} attempt(s) \u00b7 notional ${fmtUsd(P.notional)}` + (P.paid ? ` \u00b7 by the client's own prices ${fmtUsd(P.paid)}` : ''));
       }
       if (x.notJudged && x.notJudged.attempts) console.log(`    not judged: ${x.notJudged.attempts} attempt(s), ${fmtTok(x.notJudged.tokens)} tok (${x.notJudged.done} closed by their role, ${x.notJudged.dropped} dropped, ${x.notJudged.abandoned} abandoned)`);
     }

@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**The money of a subscription is not called paid.**
+
+- `hub stats` printed "paid $64.67" beside a model of a subscription. That number is what the client counts at
+  its own price list, on a plan as well as on a key. It now reads "by the client's own prices $64.67". The field
+  in `--json` keeps its name.
+
 **A message of an archived queue file can be acked.**
 
 - A queue file read through moves to `queues/archive/`; `hub queue ack` (MCP `hub_queue_ack`) looked for the
