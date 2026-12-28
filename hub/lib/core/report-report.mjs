@@ -13,6 +13,7 @@ import { appendTaskEvent, cardStamp, daysSince, digestLag, journalSinceMs, lastJ
 import { cardLogAppend, cardTrace, journalAppend, journalAppendPrivate, reflectAppendLocal, touchPresenceIfOwner } from './journal-write.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { LEARNED_MAX, RESULT_REF_MAX } from './tasks-dossier.mjs';
+import { badRecordKind } from '../records.mjs';
 import { runTaskAdd } from './tasks-commands.mjs';
 import { runTaskUpdate } from './tasks-update.mjs';
 import { cardBaseFor, cardLimits, editSection, parseNextStep, rotateCardOverflow } from './cards-edit.mjs';
@@ -196,6 +197,8 @@ export function runReport(a) {
   const project = a.project || 'general';
   const slug = slugify(project);
   const by = requireAuthor(a.by ?? a.agent, 'by');
+  const kindBad = badRecordKind(a.kind || 'note');
+  if (kindBad) throw new Error(`report: bad kind ${JSON.stringify(String(a.kind))}: ${kindBad} (use a short word like note, done, blocked)`);
   assertProse(a.text, 'report');
   const repeatKey = reportRepeatKey(a, slug, by);
   const filed = lastReports.get(repeatKey);

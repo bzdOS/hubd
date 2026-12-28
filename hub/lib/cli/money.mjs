@@ -2,6 +2,7 @@
 import { runUsageAdd, runUsage } from '../usage.mjs';
 import { runSessionsIngest } from '../sessions.mjs';
 import { runPricePull, runPriceMap, runPriceList, runStats } from '../stats.mjs';
+import { runRecords, formatRecordsHuman } from '../records.mjs';
 import { command } from './registry.mjs';
 import { args, authorOrDie, getFlag, die, done, positionals } from './args.mjs';
 
@@ -149,5 +150,13 @@ command('stats', () => {
       (c.sessionTotalsDiffer ? ` · ${c.sessionTotalsDiffer} session(s) whose own totals differ from their steps` : ''));
     done(c.ok ? 0 : 1);
   }
+  done(0);
+});
+
+command('records', () => {
+  const val = (k) => { const v = getFlag(k); if (v === true) die(`${k} needs a value`); return v || undefined; };
+  const r = runRecords({ day: val('--day'), project: val('-p') || val('--project') });
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  console.log(formatRecordsHuman(r));
   done(0);
 });

@@ -11,7 +11,7 @@ export const FAMILIES = {
   tasks: ['task', 'attempt', 'goal', 'sweep', 'now', 'whatnext', 'holds', 'prep', 'agenda', 'plan', 'trajectory'],
   live: ['claim', 'release', 'heartbeat', 'presence', 'key', 'freeze', 'unfreeze', 'role'],
   cards: ['absorb', 'cards', 'card', 'resource', 'res', 'graph', 'section', 'sections'],
-  money: ['usage', 'sessions', 'price', 'stats'],
+  money: ['usage', 'sessions', 'price', 'stats', 'records'],
   queue: ['queue'],
 };
 export const FAMILY_OF = new Map(Object.entries(FAMILIES).flatMap(([family, names]) => names.map(n => [n, family])));
