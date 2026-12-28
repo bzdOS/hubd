@@ -220,7 +220,7 @@ export function foldTasks() {
   const evs = readTaskEvents();
   const tasks = new Map();   // finalId -> task (insertion order preserved)
   const remap = new Map();   // `${node}::${origId}` -> finalId
-  const seen = new Set();    // every finalId ever assigned (incl. since-deleted) — never reuse across nodes
+  const seen = new Set();    // the text of every finalId ever assigned (incl. since-deleted) — never reuse across nodes
   const attempts = new Map(); // finalId -> [attempt], in fold order
   const retros = new Map();   // finalId -> [retro], in fold order
   let maxNum = 0;
@@ -228,6 +228,8 @@ export function foldTasks() {
   // The live task an id names. A number and its text are one id: old logs and renumbered tasks hold
   // numbers, a device writes every id as text, and its change of task 8 found no task "8".
   const live = (id) => [id, String(id), Number(id)].find(x => tasks.has(x));
+  // The other side of the same rule: an id is taken by its text, so 4 and "4" never become two tasks.
+  const taken = (id) => seen.has(String(id));
   for (const e of evs) {
     const key = `${e._node}::${e.id}`;
     if (e.ev === 'add') {
@@ -242,7 +244,7 @@ export function foldTasks() {
        * event should do — the logs are append-only and may legitimately be re-read forever. */
       const prior = remap.get(key);
       let fid = prior !== undefined ? prior : e.id;
-      if (prior === undefined && (tasks.has(fid) || seen.has(fid))) fid = maxNum + 1; // id taken (even if since-deleted) → remap this key once
+      if (prior === undefined && taken(fid)) fid = maxNum + 1; // id taken (even if since-deleted) → remap this key once
       // _origin = the (node,id) this task was ADDED under. Invariant: remap[origin.node::
       // origin.id] === fid. Lets the write-path key set/del to origin so an UNCHANGED reducer
       // resolves them to THIS canonical task from any node — even a node that historically
@@ -252,7 +254,7 @@ export function foldTasks() {
       if (t.status) settleStatus(t, e);
       sawEvent(t, e);
       tasks.set(fid, t);
-      seen.add(fid);
+      seen.add(String(fid));
       remap.set(key, fid);
       maxNum = Math.max(maxNum, numeric(fid));
     } else if (e.ev === 'set' || e.ev === 'del') {

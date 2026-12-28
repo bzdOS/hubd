@@ -510,6 +510,38 @@ ok(crossFold.find(t => t.id === 7).text === 'legacy-write',
 fs.rmSync(RP, { recursive: true, force: true });
 core.setHubBase(T0); core.ensureHubDirs();
 
+// ── a number and its text are one id (cross-node, old numeric log vs string log) ──
+// node a adds "3" (string); node b adds 3 (number, collides → remapped to 4); node b adds "4"
+// (string, must see 4 is taken) → three tasks, three distinct id texts, each addressable.
+const NUM = mktmp();
+core.setHubBase(NUM); core.ensureHubDirs();
+fs.writeFileSync(path.join(NUM, 'tasks.a.events.jsonl'),
+  JSON.stringify({ ts: '2026-08-01 09:00', node: 'a', ev: 'add', id: '3', t: { id: '3', project: 'p', text: 'a3', status: 'open' } }) + '\n');
+fs.writeFileSync(path.join(NUM, 'tasks.b.events.jsonl'),
+  JSON.stringify({ ts: '2026-08-01 09:01', node: 'b', ev: 'add', id: 3, t: { id: 3, project: 'p', text: 'b3', status: 'open' } }) + '\n'
+  + JSON.stringify({ ts: '2026-08-01 09:02', node: 'b', ev: 'add', id: '4', t: { id: '4', project: 'p', text: 'b4', status: 'open' } }) + '\n');
+const numFold = core.foldTasks();
+const numIds = numFold.tasks.map(t => String(t.id));
+ok(numFold.tasks.length === 3 && new Set(numIds).size === 3,
+  `fold: numeric/string same id yields 3 tasks with 3 distinct id texts (got ${numIds.join(',')})`);
+fs.appendFileSync(path.join(NUM, 'tasks.a.events.jsonl'),
+  JSON.stringify({ ts: '2026-08-01 10:00', node: 'a', ev: 'set', id: '3', keyed: 'origin', patch: { status: 'done' } }) + '\n');
+fs.appendFileSync(path.join(NUM, 'tasks.b.events.jsonl'),
+  JSON.stringify({ ts: '2026-08-01 10:01', node: 'b', ev: 'set', id: 3, keyed: 'origin', patch: { status: 'done' } }) + '\n');
+const numFold2 = core.foldTasks().tasks;
+const a3 = numFold2.find(t => t.text === 'a3');
+const b3 = numFold2.find(t => t.text === 'b3');
+const b4 = numFold2.find(t => t.text === 'b4');
+ok(a3 && b3 && b4 && a3.status === 'done' && b3.status === 'done' && b4.status === 'open',
+  'fold: set hits each node\'s own task when ids collided across number/string forms');
+fs.appendFileSync(path.join(NUM, 'tasks.b.events.jsonl'),
+  JSON.stringify({ ts: '2026-08-01 10:02', node: 'b', ev: 'del', id: '4', keyed: 'origin' }) + '\n');
+const numFold3 = core.foldTasks().tasks;
+ok(!numFold3.find(t => t.text === 'b4') && numFold3.find(t => t.text === 'b3') && numFold3.find(t => t.text === 'a3'),
+  'fold: del hits only the b "4" task, not b "3" remapped from 3');
+fs.rmSync(NUM, { recursive: true, force: true });
+core.setHubBase(T0); core.ensureHubDirs();
+
 // ── the journal says WHAT changed on a task, not merely that something did ──
 // "~ task #N → edited" made the most useful event in a coordination log (somebody took this
 // task) indistinguishable from a typo fix in its text. Found while filming the kanban: the live
