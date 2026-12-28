@@ -54,6 +54,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`price`](#price) | list prices, to put a notional price on the ledger |
 | [`noise`](#noise) | the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions |
 | [`stats`](#stats) | what the sessions cost per task, model, role or day, and what came of it |
+| [`records`](#records) | day records, streaks and milestones from the journal (local time; no task text/paths/addresses) |
 | [`rules`](#rules) | the team's rules (AGENTS.md), or add one |
 | [`operator`](#operator) | the operator's card |
 | [`lint`](#lint) | the hub against its rules; exit 1 on findings |
@@ -321,6 +322,10 @@ Also: `hub res`
 
   tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe's
 
+## records
+
+- `hub records [--json] [-p <proj>] [--day <YYYY-MM-DD>]` — day records, streaks and milestones from the journal (local time; no task text/paths/addresses)
+
 ## rules
 
 - `hub rules [--append "<rule>" --by <you>]` — the team's rules (AGENTS.md), or add one
@@ -438,6 +443,7 @@ The commands each flag appears with, in their usage lines.
 | `--covered` | [attempt](#attempt) |
 | `--cwd` | [heartbeat](#heartbeat) |
 | `-d` | [task](#task) |
+| `--day` | [records](#records) |
 | `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue), [board](#board) |
 | `--db` | [sessions](#sessions) |
 | `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
@@ -459,7 +465,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |
@@ -486,7 +492,7 @@ The commands each flag appears with, in their usage lines.
 | `--only-tags` | [now](#now) |
 | `--opencode` | [sessions](#sessions) |
 | `--out` | [prompts](#prompts) |
-| `-p` | [log](#log), [watch](#watch), [report](#report), [decide](#decide), [next](#next), [task](#task), [graph](#graph), [claim](#claim), [usage](#usage), [stats](#stats), [serve](#serve) |
+| `-p` | [log](#log), [watch](#watch), [report](#report), [decide](#decide), [next](#next), [task](#task), [graph](#graph), [claim](#claim), [usage](#usage), [stats](#stats), [records](#records), [serve](#serve) |
 | `--pending` | [queue](#queue) |
 | `--prefix` | [self-update](#self-update) |
 | `--print` | [setup](#setup) |

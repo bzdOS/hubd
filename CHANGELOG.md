@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**`hub records` — day records, streaks and milestones from the journal.**
+
+- `hub records [--json] [-p <project>] [--day <YYYY-MM-DD>]`: per-day measures (agents writing, agents in one hour, tasks closed, works accepted, decisions), streaks (days in a row with closed tasks / without blocked), and cumulative milestones (1/2/5×10^n). JSON gives `{id,title{en,ru},value,unit,best{value,day},rank,record}` + `milestones`. Read-only; local machine timezone for day/hour boundaries. Output carries no task texts, names, or paths.
+- A report `kind` containing a newline/`<`/`>` or longer than 24 chars is refused (keeps measures clean).
+
+
 **A message of an archived queue file can be acked.**
 
 - A queue file read through moves to `queues/archive/`; `hub queue ack` (MCP `hub_queue_ack`) looked for the
