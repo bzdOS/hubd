@@ -8,6 +8,7 @@
  * The checks nothing else reads live here too: duplicated log lines, torn journal writes, writer
  * versions, whether this node and its peers are syncing, and paths only a case-insensitive
  * filesystem cannot hold. */
+import { pluginGitignoreIssues } from './plugin.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, HUB_VIA, PROJ, RESOURCES, VERSION, parseTs } from './base/env.mjs';
@@ -144,7 +145,7 @@ export function caseCollisions() {
 }
 
 /** Print the report; returns the number of warnings (0 = healthy). */
-export async function runDoctor() {
+export function runDoctor() {
   let warnings = 0;
   const told = new Set();
   const stop = reportUnreadable((e) => { if (!told.has(e.path)) { told.add(e.path); warnings++; console.log('WARNING ' + e.message); } });
@@ -388,7 +389,6 @@ export async function runDoctor() {
 
   // Plugin package: plugins/hub/ must not be ignored by hub .gitignore.
   {
-    const { pluginGitignoreIssues } = await import('./plugin.mjs');
     const pg = pluginGitignoreIssues(HUB);
     if (!pg.ok) {
       warnings++;

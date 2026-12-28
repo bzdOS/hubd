@@ -64,6 +64,7 @@ ok(extra.code !== 0 && /unexpected file/i.test(extra.out), 'check rejects unexpe
 bad('hub.lua', () => 'os.execute("echo pwned"); return {widgets={},actions={}}', /attempt to|nil value|lua:/i);
 bad('hub.lua', () => 'local f = io.open("/tmp/pwned","w"); return {widgets={},actions={}}', /attempt to|nil value|lua:/i);
 
+bad('hub.lua', (s) => s + '\nlocal c = coroutine.create(print)\n', /coroutine/);
 // no temp file left in plugin dir during check
 const before = fs.readdirSync(dir).sort().join(',');
 const chkClean = run(['plugin', 'check', dir]);

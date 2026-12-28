@@ -4,6 +4,7 @@
  * plugins/hub/ and the Lua is run in a sandbox-like stand-in (the same hub_* natives as the tests).
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HUB } from './base/env.mjs';
@@ -96,12 +97,6 @@ function err(msg, line) {
   return e;
 }
 
-function lineOf(text, needle) {
-  const idx = String(text).indexOf(needle);
-  if (idx < 0) return null;
-  return String(text).slice(0, idx).split('\n').length;
-}
-
 function ensureDir(dir) {
   const st = fs.existsSync(dir) ? fs.statSync(dir) : null;
   if (st && !st.isDirectory()) throw err(`${dir}: not a directory`);
@@ -128,7 +123,6 @@ function builtIn() {
 }
 
 function rightsSet(list) { return new Set((list || []).map(String)); }
-function sameSet(a, b) { return a.size === b.size && [...a].every(x => b.has(x)); }
 
 export function pluginNew(dir) {
   const target = path.resolve(dir);
@@ -274,32 +268,35 @@ function luaProbe({ dir, lua, widgetNames }) {
 local __hub_dir = ${JSON.stringify(path.resolve(dir))}
 local __hub_names = {${namesLit}}
 ${stand}
--- sandbox: the real host exposes only hub_* natives, not the Lua stdlib
-local __dofile = dofile
-local __io_stderr = io and io.stderr
-local __os_exit = os and os.exit
-local __pcall = pcall
-local __tostring = tostring
-local __type = type
-io = nil
-os = nil
-require = nil
-package = nil
-debug = nil
-load = nil
-loadfile = nil
-dofile = nil
+-- what the host leaves a plugin: the base of Lua 5.4 without files, processes, loaders and coroutines
+local __dofile, __io_stderr, __os_exit = dofile, io.stderr, os.exit
+local __pcall, __tostring, __type = pcall, tostring, type
+local __left = {}
+for name in ("_G _VERSION assert collectgarbage error getmetatable ipairs math next pairs pcall print rawequal rawget "
+  .. "rawlen rawset select setmetatable string table tonumber tostring type utf8 warn xpcall"):gmatch("%S+") do
+  __left[name] = true
+end
+for name in pairs(_G) do
+  if not __left[name] and not name:find("^hub_") then _G[name] = nil end
+end
 local ok, err = __pcall(__dofile, __hub_dir .. "/hub.lua")
 if not ok then __io_stderr:write(__tostring(err)); __os_exit(2) end
 local ok2, view = __pcall(function() return hub_widget_view("!hub-demo:hubd") end)
 if not ok2 then __io_stderr:write(__tostring(view)); __os_exit(3) end
 if __type(view) ~= "table" then __io_stderr:write("hub_widget_view must return a table"); __os_exit(4) end
 `;
-  // feed via stdin: the checked folder is watched by the app once a second, so no temp file there
-  const r = spawnSync(lua, ['-'], { input: script, encoding: 'utf8', timeout: 15000 });
+  // a file of its own, outside the checked folder: the app watches that one once a second, and
+  // texlua does not read a script from stdin
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-plugin-check-'));
+  let r;
+  try {
+    replaceFile(path.join(tmp, 'probe.lua'), script);
+    r = spawnSync(lua, [path.join(tmp, 'probe.lua')], { encoding: 'utf8', timeout: 15000 });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   if (r.status === 0) return { ok: true };
   const msg = ((r.stderr || '') + '\n' + (r.stdout || '')).trim().split('\n').find(l => l.trim()) || 'lua check failed';
-  // try to extract line number (stdin shows as [string "-"]:N: or =stdin:N:)
   const m = msg.match(/:(\d+):\s*(.*)$/);
   return { ok: false, error: m ? `lua: ${m[2]} (line ${m[1]})` : `lua: ${msg}` };
 }

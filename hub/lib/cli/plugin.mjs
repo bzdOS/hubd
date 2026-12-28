@@ -1,9 +1,9 @@
 // cli/plugin.mjs — hub plugin package workflow: new/check/publish/status.
 import path from 'node:path';
 import { HUB } from '../base/env.mjs';
-import { pluginCheck, pluginGitignoreFix, pluginGitignoreIssues, pluginNew, pluginPublish, pluginStatus } from '../plugin.mjs';
+import { pluginCheck, pluginNew, pluginPublish, pluginStatus } from '../plugin.mjs';
 import { command } from './registry.mjs';
-import { args, die, done, getFlag, positionals } from './args.mjs';
+import { args, die, done, positionals } from './args.mjs';
 
 const USAGE = `Usage:
   hub plugin new <dir>          scaffold a plugin workspace (manifest, hub.lua, widgets.md, AGENTS.md)
