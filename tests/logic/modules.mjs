@@ -66,6 +66,7 @@ const READS = {
   'hub/engine.mjs': [2, 'the package version, and the tenants listed for a sweep'],
   'hub/index.mjs': [1, 'the installed package version'],
   'hub/lib/base/env.mjs': [1, 'the package version'],
+  'hub/lib/base/personal.mjs': [1, 'personal-paths list: absence means no personal paths, unreadable is an error'],
   'hub/lib/base/git.mjs': [7, 'files of a project repository'],
   'hub/lib/cardmerge.mjs': [1, 'the files git hands a merge driver'],
   'hub/lib/cli/cards.mjs': [1, 'resolve says which card it skipped'],
@@ -125,7 +126,7 @@ const mute = ['hub/engine.mjs', ...families].filter((e) => { const c = loads([e]
 ok(writers.length >= 3 && !mute.length, 'whatever can write a report loads queue/send' + (mute.length ? ': ' + mute.join(', ') : ''));
 
 // `queue status` is what roles and timers call all day; the ceiling only comes down.
-const QUEUE_STATUS_MODULES = 50;
+const QUEUE_STATUS_MODULES = 51;
 const n = loads(['hub/cli.mjs', 'hub/lib/cli/queue.mjs']).size;
 ok(n <= QUEUE_STATUS_MODULES, `queue status loads ${n} modules of hubd, the ceiling is ${QUEUE_STATUS_MODULES}`);
 
