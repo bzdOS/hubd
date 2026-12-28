@@ -10,6 +10,26 @@ import { canonProject, projectSlugSet } from './cards-read.mjs';
 import { isOwnerRole, lawRuler, ownerRoles, projectHeadFor, refuseOffRole, roleRegistry, sameAuthor, tagList } from './rules-read.mjs';
 import { appendTaskEvent } from './journal-read.mjs';
 import { journalAppend } from './journal-write.mjs';
+
+/** Mark that this task's dependencies were reviewed (hub task linked). A text change makes it stale. */
+export function runTaskLinked(a = {}) {
+  if (a.id == null || a.id === '') throw new Error('id required: the task id as hub_task_get reports it');
+  const author = requireAuthor(a.by, 'by');
+  return withLock(TASK_EVENTS, () => {
+    const db = loadTasks();
+    const t = db.tasks.find(x => String(x.id) === String(a.id));
+    if (!t) throw new Error('no task #' + a.id);
+    if (t.status !== 'open') throw new Error(`task #${t.id} is ${t.status}: only an open task needs its links reviewed`);
+    const links = { by: author, ts: now(), mark: textMark(t.text) };
+    const was = t.links && typeof t.links === 'object' ? t.links : null;
+    const origin = t._origin || { node: JOURNAL_NODE, id: t.id };
+    appendTaskEvent(signTaskEvent({ ts: stampAfter(t), node: origin.node, ev: 'set', id: origin.id, keyed: 'origin', patch: { links } }, author));
+    rebuildTaskCache();
+    journalAppend({ ts: now(), project: t.project, agent: author, kind: 'task', text: `~ task #${t.id} links reviewed` + (was && was.by ? `, was ${was.by} ${was.ts || ''}` : '') });
+    return { ok: true, id: t.id, project: t.project, links, was };
+  });
+}
+
 import {
   ATTEMPTS_NOTE, ATTEMPT_OUTCOMES, ATTEMPT_TEXTS, ATTEMPT_TEXT_MAX, REVIEW_CHECKS, REVIEW_VERDICTS, attemptStanding, cutText, loadTasks, nextLocalSeq,
   rebuildTaskCache, stampAfter,

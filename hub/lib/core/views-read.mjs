@@ -14,7 +14,7 @@ import { activeClaims, loadClaims } from './claims-store.mjs';
 import { digestLag, journalEntries, journalSince, journalTail, lastJournalByProject } from './journal-read.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { isReviewHeld, reviewState } from './tasks-review-state.mjs';
-import { byUrgency, isOwnerTask, pausedBy, standing, switchedOffHolder } from './views-next.mjs';
+import { askRow, byUrgency, isAsking, isOwnerTask, pausedBy, standing, switchedOffHolder } from './views-next.mjs';
 
 export function runStatus(a = {}) {
   const staleDays = a.staleDays ?? 7;
@@ -179,8 +179,10 @@ export function runTrajectory(a = {}) {
   const graphable = open.filter(t => !isHeld(t) && !reviewIds.has(String(t.id)) && !isOwnerOnly(t));
   const startable = graphable.filter(t => openDeps(t).length === 0);
   const off = switchedOffHolder();   // the same filter as agenda's ready list (eligibleOpen)
-  const ready = startable.filter(t => !off(t));
-  const offHeld = startable.filter(off);
+  // a question to a person stops its task, not the graph: it keeps its place on the way to the goal
+  const asking = open.filter(t => isAsking(t) && !isHeld(t));
+  const ready = startable.filter(t => !off(t) && !isAsking(t));
+  const offHeld = startable.filter(t => off(t) && !isAsking(t));
   const blocked = graphable.filter(t => openDeps(t).length > 0)
     .map(t => ({ ...short(t), waitingOn: openDeps(t) }));
 
@@ -250,7 +252,8 @@ export function runTrajectory(a = {}) {
     const onWay = (l) => l.filter(t => closure.has(String(t.id))).map(t => t.id);
     const offOnWay = onWay(offHeld);
     goal = { id: gid, open: closure.size, done: byId.get(String(gid))?.status === 'done',
-      ready: onWay(ready), path: pathTo, ...(offOnWay.length ? { off: offOnWay } : {}) };
+      ready: onWay(ready), path: pathTo, ...(offOnWay.length ? { off: offOnWay } : {}),
+      ...(onWay(asking).length ? { asking: onWay(asking) } : {}) };
   }
 
   return {
@@ -262,6 +265,7 @@ export function runTrajectory(a = {}) {
     ...(offHeld.length ? { offHeld: offHeld.map(short) } : {}),
     held: held.map(short),
     ...(held.length ? { paused: pausedBy(held, still) } : {}),
+    ...(asking.length ? { asking: asking.map(askRow) } : {}),
     awaitingReview: awaitingReview.map(short),
     ownerOnly: ownerOnly.map(short),
     blocked,

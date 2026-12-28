@@ -39,7 +39,7 @@ export {
   REVIEW_TEXT_MAX, adjacencyContext, isReviewHeld, reviewHash, reviewHoldError, reviewRulers, reviewState, reviewView, taskAdjacency,
 } from './core/tasks-review-state.mjs';
 export { loopLimits, prepLimits, taskDossier } from './core/tasks-dossier.mjs';
-export { reviewSensorInput, runAttemptAdd, runPrep, runTaskAdd, runTaskGet, runTaskList, runTaskPrep, runTaskReview } from './core/tasks-commands.mjs';
+export { reviewSensorInput, runAttemptAdd, runPrep, runTaskAdd, runTaskGet, runTaskLinked, runTaskList, runTaskPrep, runTaskReview } from './core/tasks-commands.mjs';
 export { STAGE_STATES, runTaskStage } from './core/tasks-stage.mjs';
 export { nextStage } from './core/tasks-fields.mjs';
 export { runTaskRetag, runTaskUpdate } from './core/tasks-update.mjs';

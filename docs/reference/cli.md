@@ -27,10 +27,11 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out; lift the pause: everything that stood under it is ready again; sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; the dependencies of this task were looked at; holds until its text changes; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out; lift the pause: everything that stood under it is ready again; stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question; the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines; sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
+| [`duty`](#duty) | what moves for nobody, ten rows at a time: people's letters without an answer, tasks nobody holds, ready ones without movement for three days, tasks whose dependencies nobody looked at; each with the command of every outcome |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
 | [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused; union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
 | [`cards`](#cards) | move the overflow of over-long card sections into projects/history/ (dry run without --apply); merge two cards for the same project (dry run without --apply); fold a section a card holds twice (same heading, or two locales) into the live one |
@@ -42,6 +43,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`unfreeze`](#unfreeze) | let it sync again |
 | [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, components, ...); one resource + its in/out relationships |
 | [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; the role cards: rank, project, head, status; switch it back on (its tasks stay with the heir) |
+| [`lead`](#lead) | who answers a person in each project's chat now, and what waits there; name the role that answers in a project's chat, or the one that answers where nobody is (in every project, or only in those of --scope); without either the live session in the project's folder does |
 | [`graph`](#graph) | typed relationship graph (runs_on/depends_on/deploys_to/...) |
 | [`harvest`](#harvest) | print the Harvest Protocol prompt (also served as an MCP prompt) |
 | [`prompts`](#prompts) | a role's rules from prompts/meta; --check: exit 1 if the file differs |
@@ -65,7 +67,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`cold`](#cold) | what would move into HUB/cold, the hub's second repository; make or clone HUB/cold on this node; move closed ledger segments into it, counted and checked |
 | [`secret`](#secret) | values kept outside the replicated hub |
 | [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
-| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
+| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
 | [`board`](#board) | every track: roles, done, next, blocked, and what waits for you |
 | [`sense`](#sense) | a head's sensor: exit 0 = wake with this text, 1 = nothing |
 | [`serve`](#serve) | read-only dashboard: summary, tracks, kanban, history |
@@ -191,9 +193,12 @@ Also: `hub where`
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
 - `hub task prep <id> --keep "<why>" --by <head>` — record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
+- `hub task linked <id> --by <you> [--json]` — the dependencies of this task were looked at; holds until its text changes
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
 - `hub task hold <id> --why "<whose word, and when>" --by <you>` — pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
 - `hub task release <id> --by <you>` — lift the pause: everything that stood under it is ready again
+- `hub task ask <id> "<question>" --by <you>` — stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question
+- `hub task answer <id> "<answer>" --by <you>` — the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines
 - `hub task pause-text [-p proj] [--apply --by <you> [--unheld]]` — sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText
 - `hub task retag [--apply --by <you>]` — move categories off the fixed list into tags (dry run without --apply)
 
@@ -208,6 +213,10 @@ Also: `hub where`
 ## prep
 
 - `hub prep [project] [--stats] [--all] [--limit N] [--json]` — what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought
+
+## duty
+
+- `hub duty [--json] [--limit N] [--stats]` — what moves for nobody, ten rows at a time: people's letters without an answer, tasks nobody holds, ready ones without movement for three days, tasks whose dependencies nobody looked at; each with the command of every outcome
 
 ## attempt
 
@@ -267,6 +276,11 @@ Also: `hub res`
 - `hub role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>` — switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
 - `hub role list [--json]` — the role cards: rank, project, head, status
 - `hub role on <role> --by <you>` — switch it back on (its tasks stay with the heir)
+
+## lead
+
+- `hub lead [<project>] [--json]` — who answers a person in each project's chat now, and what waits there
+- `hub lead <project> <role>|--clear | lead --duty <role>|--clear [--after <minutes>] [--scope <project>,...] --by <you>` — name the role that answers in a project's chat, or the one that answers where nobody is (in every project, or only in those of --scope); without either the live session in the project's folder does
 
 ## graph
 
@@ -383,7 +397,7 @@ Also: `hub res`
 - `hub queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]` — the blocks, each pending or read; moves no cursor
 - `hub queue resolve [file...]` — a conflicted queue file: ours in place, theirs appended
 - `hub queue gc [--days 30] [--apply]` — archive queue files nobody ever read
-- `hub queue ack <role> <id>...` — a block is carried out; without an id, the role's open blocks
+- `hub queue ack <role> <id>... [--no-answer]` — a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none
 - `hub queue defer <role> <id>... --until <time>` — a block that cannot be carried out yet: handed out again at that time, not open until then
 
   the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before &lt;time> holds a block from the start
@@ -425,6 +439,7 @@ The commands each flag appears with, in their usage lines.
 | --- | --- |
 | `--accept` | [reflect](#reflect), [task](#task) |
 | `--addr` | [resource](#resource) |
+| `--after` | [lead](#lead) |
 | `--agent` | [setup](#setup), [log](#log), [report](#report), [claim](#claim), [release](#release), [usage](#usage) |
 | `--alive` | [presence](#presence) |
 | `--all` | [prep](#prep), [board](#board) |
@@ -439,12 +454,12 @@ The commands each flag appears with, in their usage lines.
 | `--attr` | [resource](#resource) |
 | `--branch` | [task](#task) |
 | `--builds-on` | [attempt](#attempt) |
-| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
+| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [lead](#lead), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [task](#task), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--class` | [queue](#queue) |
 | `--claude` | [sessions](#sessions) |
-| `--clear` | [goal](#goal) |
+| `--clear` | [lead](#lead), [goal](#goal) |
 | `--commandcode` | [sessions](#sessions) |
 | `--commitment` | [attempt](#attempt) |
 | `--cost` | [usage](#usage) |
@@ -455,6 +470,7 @@ The commands each flag appears with, in their usage lines.
 | `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue), [board](#board) |
 | `--db` | [sessions](#sessions) |
 | `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
+| `--duty` | [lead](#lead) |
 | `--exclusive` | [claim](#claim) |
 | `--exec` | [watch](#watch) |
 | `--file` | [task](#task) |
@@ -473,7 +489,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [duty](#duty), [attempt](#attempt), [card](#card), [role](#role), [lead](#lead), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |
@@ -481,7 +497,7 @@ The commands each flag appears with, in their usage lines.
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
 | `--level` | [reflect](#reflect) |
-| `--limit` | [recall](#recall), [prep](#prep), [board](#board) |
+| `--limit` | [recall](#recall), [prep](#prep), [duty](#duty), [board](#board) |
 | `--link` | [resource](#resource) |
 | `-m` | [card](#card), [resource](#resource), [sync](#sync) |
 | `--min` | [queue](#queue) |
@@ -490,6 +506,7 @@ The commands each flag appears with, in their usage lines.
 | `--needs` | [task](#task) |
 | `--new-reader` | [queue](#queue) |
 | `--next` | [attempt](#attempt) |
+| `--no-answer` | [queue](#queue) |
 | `--node` | [sessions](#sessions) |
 | `--not-before` | [queue](#queue) |
 | `--note` | [claim](#claim), [queue](#queue) |
@@ -520,7 +537,7 @@ The commands each flag appears with, in their usage lines.
 | `--retire` | [reflect](#reflect) |
 | `--role` | [heartbeat](#heartbeat), [presence](#presence), [sessions](#sessions), [stats](#stats) |
 | `--rows` | [sessions](#sessions) |
-| `--scope` | [setup](#setup) |
+| `--scope` | [setup](#setup), [lead](#lead) |
 | `--seconds` | [usage](#usage) |
 | `--section` | [card](#card) |
 | `--set` | [section](#section) |
@@ -531,7 +548,7 @@ The commands each flag appears with, in their usage lines.
 | `--stale-days` | [recall](#recall) |
 | `-start` | [queue](#queue) |
 | `--state` | [task](#task) |
-| `--stats` | [prep](#prep) |
+| `--stats` | [prep](#prep), [duty](#duty) |
 | `--status` | [task](#task), [resource](#resource), [heartbeat](#heartbeat) |
 | `--step` | [task](#task) |
 | `-t` | [claim](#claim) |

@@ -773,6 +773,36 @@
    }
   },
   {
+   "name": "hub_task_ask",
+   "description": "A question only a person can answer, on the task it stops. With `question`: the task is not ready until it is answered, plan, agenda and next name it first, and the chat of its project gets the question once. With `answer` (you pass on what the person decided): the question is gone, the task is ready, its holder and the one who asked are told. Use it instead of writing \"waits for a decision\" into the text.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "one line in plain words, 300 characters at most"
+     },
+     "answer": {
+      "type": "string",
+      "description": "what was decided, one line"
+     },
+     "by": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "by"
+    ]
+   }
+  },
+  {
    "name": "hub_task_release",
    "description": "Lift the pause of a task (hub_task_hold, or a hold tag): the task and everything that stood under it are ready again. A part that stands because of another task is released there.",
    "inputSchema": {
@@ -1875,6 +1905,10 @@
      "defer_until": {
       "type": "string",
       "description": "do not ack: put the block(s) off to this time, 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d. For an order that cannot be carried out yet and says when it can: it is not handed out, and does not count as open, until then. Left open instead, it comes back on the next wait."
+     },
+     "no_answer": {
+      "type": "boolean",
+      "description": "for a person's letter in a project's chat (role = the project): it needs no answer. Without it an ack only says the letter was read, and it goes on waiting"
      }
     },
     "required": [

@@ -41,6 +41,7 @@ const jobs = Math.max(1, parseInt(process.env.HUBD_TEST_JOBS || '', 10) || Math.
 try { os.setPriority(Math.max(os.getPriority(), 10)); } catch {}   // never raises it; a platform that refuses runs as is
 const t0 = Date.now();
 // every suite gets this as its temporary directory: what is in it at the end was left behind
+// (npm writes Node's compile cache there on its own, so the suites run with it off)
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hubd-run-'));
 // each suite leads its own process group, so a stopped run takes what the suites started
 const running = new Set();
@@ -52,7 +53,7 @@ let failed = 0, passTotal = 0;
 function runOne(s) {
   return new Promise((resolve) => {
     const start = Date.now();
-    const p = spawn(s.cmd, s.args, { cwd: path.dirname(TESTS), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', env: { ...process.env, TMPDIR: TMP, TEMP: TMP, TMP } });
+    const p = spawn(s.cmd, s.args, { cwd: path.dirname(TESTS), stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', env: { ...process.env, TMPDIR: TMP, TEMP: TMP, TMP, NODE_DISABLE_COMPILE_CACHE: '1' } });
     const child = p;
     running.add(child);
     let out = '';

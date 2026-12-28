@@ -72,12 +72,20 @@ Usage: hub <command>   (hub <command> --help for its lines)
                                    record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
   prep [project] [--stats] [--all] [--limit N] [--json]
                                    what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought
+  duty [--json] [--limit N] [--stats]
+                                   what moves for nobody, ten rows at a time: people's letters without an answer, tasks nobody holds, ready ones without movement for three days, tasks whose dependencies nobody looked at; each with the command of every outcome
+  task linked <id> --by <you> [--json]
+                                   the dependencies of this task were looked at; holds until its text changes
   task get <id> [--json]           one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
   attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]
                                    record what you tried on a task and what came of it
   task hold <id> --why "<whose word, and when>" --by <you>
                                    pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
   task release <id> --by <you>     lift the pause: everything that stood under it is ready again
+  task ask <id> "<question>" --by <you>
+                                   stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question
+  task answer <id> "<answer>" --by <you>
+                                   the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines
   task pause-text [-p proj] [--apply --by <you> [--unheld]]
                                    sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText
   task retag [--apply --by <you>]  move categories off the fixed list into tags (dry run without --apply)
@@ -111,6 +119,9 @@ Usage: hub <command>   (hub <command> --help for its lines)
   role off <role> --heir <role> --why "<the owner's word>" [--keep <id,...>] --by <you>
                                    switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
   role list [--json]               the role cards: rank, project, head, status
+  lead [<project>] [--json]        who answers a person in each project's chat now, and what waits there
+  lead <project> <role>|--clear | lead --duty <role>|--clear [--after <minutes>] [--scope <project>,...] --by <you>
+                                   name the role that answers in a project's chat, or the one that answers where nobody is (in every project, or only in those of --scope); without either the live session in the project's folder does
   role on <role> --by <you>        switch it back on (its tasks stay with the heir)
   resource get <slug>              one resource + its in/out relationships
   graph [-p <proj>] [--type <t>]   typed relationship graph (runs_on/depends_on/deploys_to/...)
@@ -177,7 +188,8 @@ Usage: hub <command>   (hub <command> --help for its lines)
                                    the blocks, each pending or read; moves no cursor
   queue resolve [file...]          a conflicted queue file: ours in place, theirs appended
   queue gc [--days 30] [--apply]   archive queue files nobody ever read
-  queue ack <role> <id>...         a block is carried out; without an id, the role's open blocks
+  queue ack <role> <id>... [--no-answer]
+                                   a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none
   queue defer <role> <id>... --until <time>
                                    a block that cannot be carried out yet: handed out again at that time, not open until then
     the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before <time> holds a block from the start

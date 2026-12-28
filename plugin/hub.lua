@@ -1243,9 +1243,10 @@ local function graph_part(cards)
     return filled(graph.edges, graph)
 end
 
--- chat: the queue named after a project, shown as a conversation. A project has
--- one when subscriber-roles.json lists it (every reader of such a queue gets
--- every message) and the host lets the plugin reach the files.
+-- chat: the queue named after a project, shown as a conversation. Every project
+-- has one when the host lets the plugin reach the files. A queue that
+-- subscriber-roles.json lists is read by every reader of it; any other queue
+-- gives a message to one reader.
 local CHAT_MESSAGES = 200
 local CHAT_TAIL_BYTES = 64 * 1024
 local CHAT_TEXT_CHARS = 4000
@@ -1275,15 +1276,7 @@ local function name_list(path)
 end
 
 local function chat_project(project)
-    if not (chat_host() and project and project:match("^%w[%w_-]*$")) then
-        return false
-    end
-    for _, name in ipairs(name_list("subscriber-roles.json")) do
-        if name == project then
-            return true
-        end
-    end
-    return false
+    return chat_host() and project and project:match("^%w[%w_-]*$") and true or false
 end
 
 -- The name this device writes under.
@@ -1548,6 +1541,65 @@ local function chat_key(project)
     return "chat:" .. project
 end
 
+-- What a message of the device's own says about itself.
+local RECEIPT_WORDS = {
+    sent = words("sent", "\u{043E}\u{0442}\u{043F}\u{0440}\u{0430}\u{0432}\u{043B}\u{0435}\u{043D}\u{043E}"),
+    delivered = words("delivered", "\u{0434}\u{043E}\u{0441}\u{0442}\u{0430}\u{0432}\u{043B}\u{0435}\u{043D}\u{043E}"),
+    read = words("read", "\u{043F}\u{0440}\u{043E}\u{0447}\u{0438}\u{0442}\u{0430}\u{043D}\u{043E}"),
+}
+
+-- receipts:start
+--   purpose: What the hub recorded about the delivery of a conversation: the ids
+--            a reader was handed or saw spelled out on an answer, the ids it
+--            confirmed (the .acks log beside each queue file), and how far the
+--            readers of each machine got (queues/read/<project>.<node>.json).
+--   input:   project slug, map file -> its blocks in file order
+--   output:  set of delivered ids, set of confirmed ids (lower case)
+--   sideEffects: none
+-- receipts:end
+local function receipts(project, files)
+    local delivered, confirmed = {}, {}
+    local function full(file, id)
+        return id:match("^%d+$") and file .. ":" .. id or id:lower()
+    end
+    for _, file in ipairs(sorted_keys(files)) do
+        local got = hub_file_tail("queues/" .. file:gsub("%.queue%.md$", ".acks"), CHAT_TAIL_BYTES)
+        for line in (got and got.text or ""):gmatch("[^\n]+") do
+            local id = line:match('"id"%s*:%s*"?([%w_-]+)')
+            local status = line:match('"status"%s*:%s*"(%a+)"')
+            local seen = line:match('"seen"%s*:%s*"?([%w_-]+)')
+            if seen then
+                delivered[full(file, seen)] = true
+            elseif id and status == "delivered" then
+                delivered[full(file, id)] = true
+            elseif id and status == "acked" then
+                confirmed[full(file, id)] = true
+            end
+        end
+    end
+    -- a reader's mark names the last block it was handed: that one and all before
+    for _, f in ipairs(hub_files("queues/read")) do
+        if f.name:match("^([^.]+)%.[^.]+%.json$") == project then
+            local got = hub_file_tail("queues/read/" .. f.name, CHAT_TAIL_BYTES)
+            local text = got and got.text or ""
+            for file, mark in text:gmatch('"([^"\n]+%.queue%.md)"%s*:%s*{%s*"mark"%s*:%s*"(##[^"\n]*)"') do
+                local id = mark:match("\u{B7} id ([%w_-]+)")
+                local blocks = id and files[file] or {}
+                local upto = 0
+                for i, b in ipairs(blocks) do
+                    if b.id:lower() == full(file, id) then
+                        upto = i
+                    end
+                end
+                for i = 1, upto do
+                    delivered[blocks[i].id:lower()] = true
+                end
+            end
+        end
+    end
+    return delivered, confirmed
+end
+
 -- chat_view:start
 --   purpose: The "Chat" tab of a project: the feed, the field to answer in and
 --            the number of others' messages past the read mark (none before the
@@ -1593,6 +1645,22 @@ local function chat_view(project)
             elseif b.at > of.at or (b.at == of.at and not of.ids[b.id]) then
                 unread = unread + 1
             end
+        end
+    end
+    -- under an own message: sent, delivered or read. An answer to the owner
+    -- says more than the marks: everything written before it was read.
+    local delivered, confirmed = receipts(project, files)
+    local answered = false
+    for i = #items, 1, -1 do
+        local item = items[i]
+        if not item.own then
+            answered = answered or item.to == mine
+        else
+            local id = item.id:lower()
+            local state = (answered or confirmed[id]) and "read" or delivered[id] and "delivered" or "sent"
+            -- the tasks before it are numbers: the same in every language
+            local word = RECEIPT_WORDS[state]
+            item.note = item.note and words(item.note .. DOT .. word.en, item.note .. DOT .. word.ru) or word
         end
     end
     local epoch = minute_of("1970-01-01")

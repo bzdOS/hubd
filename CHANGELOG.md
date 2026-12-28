@@ -6,6 +6,30 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **A person who writes into a project's chat has somebody to answer.** The chat belonged to no role, so a letter
+  written there waited in a file nobody reads. Now the hub decides who answers, with nothing to configure: the
+  project's lead when it is here, else the live session at work in the project's folder, else the role on duty.
+  They get the letter by their ordinary `hub queue wait` and in the new-mail line of every call until somebody
+  answers in the chat; left without an answer for 15 minutes, it is seen by the next in that order as well. An ack
+  says a letter was read and does not close it: an answer does, or `hub queue ack <project> <id> --no-answer`.
+  `hub lead` shows who answers where and names a lead or a role on duty (`duty.json`).
+- **A message into a project's chat needs no reader on record**, and a role of the same name that is switched off
+  no longer closes the chat.
+- **A chat is synced at once.** Such a message, and a device's push taken by `device-gate.sh`, leave an empty file
+  `sync-now` (under `.qstate/`, in the common repository) that a scheduler can watch instead of waiting for its
+  timer: docs/recipes.md has the systemd unit.
+- **`hub duty` and `hub task linked`: one list for the role on duty.** `hub duty` puts what moves for nobody in one
+  order: people's letters without an answer, tasks nobody holds or held by a role switched off, ready tasks without
+  movement for three days, tasks whose dependencies nobody has looked at. Each row names the command of every
+  outcome; `--stats` is the count and the age of the oldest. `hub task linked <id>` says the dependencies were
+  looked at, until the text of the task changes. `hub lead --duty <role> --scope <project>,...` keeps the duty, its
+  list and the letters it is handed to these projects.
+
+- **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
+  phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question
+  first, and the chat of the project gets it once. The answer makes the task ready and goes to its holder and to
+  the one who asked. MCP: `hub_task_ask`. A task stopped with `hub task stage --waits` is no longer ready either.
+
 - **`hub stats`: a message about work already handed in is `read`, not `dropped`.** An attempt that starts after
   the role delivered the task, with no reject or returned stage in between, and commits nothing has the outcome
   `read` and its own line in the summary; one that commits is work, as before.
@@ -13,6 +37,9 @@ a version here never migrates or deletes data.
 - **`hub queue wait|monitor --from-now` loses no first message.** The option passed over every file without a
   cursor, on each wait: the first message of a new device, come between two waits, was never handed out. It is
   now about a reader's first wait only.
+- **A message spelled out in full on an answer is noted as seen.** Its sender learns that it arrived at once, not
+  at the reader's next turn: a `{seen}` line in the ack log beside the queue file. Nothing is delivered or acked by
+  it and the block is handed out as before. MCP answers only; the CLI's line notes nothing.
 - **A task id is taken by its text.** An old log says 4, a device says "4": two nodes could make two tasks both
   shown as 4. The later one is now renumbered.
 
@@ -20,6 +47,10 @@ a version here never migrates or deletes data.
   package there, `check` refuses rights wider than the built-in ones and runs the view on a small stand-in hub
   with only the Lua a plugin gets in an application, `publish` raises the version and puts the package into
   `plugins/hub/` in one step. `hub doctor` names a `.gitignore` line that would keep it from the other machines.
+- **The hub page has a chat for every project.** It had one only for a project listed in `subscriber-roles.json`;
+  a queue that is not listed gives each message to one reader, as before. Plugin version 12.
+- **An own message of that chat says sent, delivered or read,** in English and Russian: what the ack logs and the
+  read marks of the queue say; an answer to the owner makes everything before it read.
 
 **`hub records`: what a day was the best at.**
 

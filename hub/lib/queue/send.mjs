@@ -7,14 +7,14 @@ import { HubReadError, readDir, readText, segmentBytes, shareMode, withLock } fr
 import { now, escRe, parseTs } from '../base/env.mjs';
 import { loadPresence, nodeKey, presenceAlive } from '../core/presence-presence.mjs';
 import { ownerRoles, roleRegistry, refuseOffRole, rulesConfig } from '../core/rules-read.mjs';
+import { answerLetters, hasChat, isLetter, isProjectChat, markAside } from './letters.mjs';
 import { requireAuthor, assertProse } from '../base/guard.mjs';
 import { touchPresenceIfOwner } from '../core/journal-write.mjs';
 import { loadTasks } from '../core/tasks-store.mjs';
 import { resolveTaskRef, setReportDelivery, setReportReplyAck, setReportOpenBlocks } from '../core/report-report.mjs';
 import { appendWhole } from '../base/fs.mjs';
 import {
-  acksPath, archiveQueueFile, assertRole, listShards, nodeName, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles,
-} from './files.mjs';
+  acksPath, archiveQueueFile, assertRole, listShards, nodeName, resolveQueueFile, resolveQueueRoot, roleFileRe, subscriberDirs, subscriberRoles, wantSync } from './files.mjs';
 import { BLOCK_ID_RE, ID_FULL, blockStates, blocksIn, bodyOf, idCompare, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, urgentIn, writeAck, writeUrgent } from './blocks.mjs';
 import { assertRoom, forOwner, parseTaskRefs, queueLimits, unreadLoad } from './policy.mjs';
 import { ackRepliedBlocks, getUnacked, peekQueueDepthWithAcks, queueAck } from './ack.mjs';
@@ -101,7 +101,7 @@ function rotateReadQueue(root, role, qfile) {
 /* The block a send wrote, as its caller can name it: {file, id}. The id is the one in the block's
  * header (`pine-12`), the one a reader acks it by and `hub queue list` shows, so a sender can ack,
  * forward or quote its own message later. queueSend keeps returning the file, as it always did. */
-export function queueSendBlock(role, text, { from, root, node, task, notBefore, urgent = false } = {}) {
+export function queueSendBlock(role, text, { from, root, node, task, notBefore, urgent = false, aside = false } = {}) {
   // A queue block is a durable, mesh-synced write that says "from <sender>" forever —
   // so the sender is held to the same rule as every other author. This used to default
   // to 'unknown' (CLI) / 'mcp' (server): exactly the placeholders requireAuthor refuses
@@ -110,7 +110,9 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore, 
   const sender = requireAuthor(from, 'from');
   assertRole(role);
   // a role switched off reads nothing: every path that writes a block refuses here (see roleOffState)
-  refuseOffRole(role, 'a queue message');
+  // a project's chat is not the role that once had its name
+  const chat = isProjectChat(role);
+  if (!chat) refuseOffRole(role, 'a queue message');
   const body = bodyOf(assertProse(String(text ?? '').trim(), 'message'));
   const until = notBefore == null ? null : parseUntil(notBefore);
   const r = root ?? resolveQueueRoot();
@@ -134,17 +136,22 @@ export function queueSendBlock(role, text, { from, root, node, task, notBefore, 
   // prefix every existing reader (peekQueueDepth, doctor, the archive) keys on.
   const ref = (task ?? '') !== '' ? ` · task #${String(task).trim()}` : '';
   const entry = `\n## ${ts} · from ${sender} · id ${blockId}${ref}\n${body}\n`;
-  assertRoom(role, r, Buffer.byteLength(entry, 'utf8'), sender);
+  if (!chat) assertRoom(role, r, Buffer.byteLength(entry, 'utf8'), sender);   // a chat is read by people: never full
 
   // before the block itself: a reader that sees the block must already see that it waits
   if (until) writeAck(acksPath(qfile), blockId, 'deferred', { until, by: sender });
   if (urgent) writeUrgent(acksPath(qfile), blockId, sender);
+  // before the block too: once it stands, the letters above it read as answered
+  const talk = hasChat(role);
+  if (talk && aside) markAside(r, qfile, blockId);
+  const answers = talk && !aside && !isLetter({ id: blockId, from: sender }) ? answerLetters(r, role, sender) : [];
   appendWhole(qfile, entry);
+  if (talk) wantSync(r);
   shareMode(qfile);          // a queue file another user must append to as well
   // A queue reply is the one write that never touches the journal, and it is exactly how an
   // owner answers a button — so presence would miss the human's most characteristic act.
   touchPresenceIfOwner(sender);
-  return { file: qfile, id: blockId, ...(until ? { notBefore: until } : {}), ...(urgent ? { urgent: true } : {}) };
+  return { file: qfile, id: blockId, ...(until ? { notBefore: until } : {}), ...(urgent ? { urgent: true } : {}), ...(answers.length ? { answers } : {}) };
 }
 
 /** Append a message to a role's queue; returns the queue file it went to. */
@@ -315,16 +322,17 @@ function openOrdersAbout(role, sender, tasks, root, skip) {
 export const openOrdersNote = (role, task, open) =>
   `your earlier unacked orders to ${role} on #${task}: ${open.map(o => `${o.id} (${o.at})`).join(', ')} — if this one supersedes them, resend with --replaces or ack them`;
 
-export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore, ownerClass, urgent = false } = {}) {
+export function queueSendChecked(role, text, { from, root, task, remote = false, newReader = false, replaces, notBefore, ownerClass, urgent = false, aside = false } = {}) {
   const r = root ?? resolveQueueRoot();
   assertRole(role);   // a name that is no role is refused as such, before anything is said of its reader
-  refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
+  const chat = isProjectChat(role);   // read by people and by whoever answers there: never without a reader
+  if (!chat) refuseOffRole(role, 'a queue message');   // before --new-reader: a switched-off role is no new reader either
   if (notBefore != null) { notBefore = parseUntil(notBefore); refuseHeldBroadcast(role, r); }   // before anything is written
   if (task != null && task !== '' && String(text ?? '').length > TASK_MSG_MAX)
     throw Object.assign(new Error(`a message about task #${task} is ${String(text).length} characters, ${TASK_MSG_MAX} at most: ` +
       `the task holds the text. Append what is new to the task (hub_task_update, the old text whole and the addition after it), ` +
       `and send ${role} the id with one line of what to do.`), { code: 'too-long' });
-  if (!newReader) { const gone = queueReaderGone(role, { root: r }); if (gone) throw noReaderError(role, gone); }
+  if (!newReader && !chat) { const gone = queueReaderGone(role, { root: r }); if (gone) throw noReaderError(role, gone); }
   let taskKnown, asGiven;
   if (task != null && task !== '') {
     const ref = resolveTaskRef(task, loadTasks().tasks, { node: nodeKey(nodeName()) });
@@ -340,7 +348,8 @@ export function queueSendChecked(role, text, { from, root, task, remote = false,
     text = `(replaces ${replacing.ids.join(', ')}: ${many ? 'those orders are' : 'that order is'} cancelled; drop ${many ? 'them' : 'it'}, this one stands)\n\n${String(text ?? '').trim()}`;
   }
   text = forOwner(role, text, { from, cls: ownerClass, task: task === '' ? null : task });
-  const { file, id } = queueSendBlock(role, text, { from, root: r, task, notBefore, urgent });
+  const { file, id, answers } = queueSendBlock(role, text, { from, root: r, task, notBefore, urgent, aside });
+  if (chat) return { ...(remote ? {} : { file }), id, chat: role, ...(answers ? { answers } : {}), ...(task != null && task !== '' ? { task, taskKnown } : {}) };
   const replaced = [], replaceFailed = [];
   for (const old of replacing?.pending || []) {
     try { queueAck(role, old, { root: r }); replaced.push(old); } catch (e) { replaceFailed.push({ id: old, error: e.message }); }

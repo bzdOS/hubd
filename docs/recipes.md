@@ -37,6 +37,24 @@ and a coordinator is in [5. Roles](start/5-roles.md).
 [7. A node stopped syncing](scenarios/07-node-stopped-syncing.md) has what goes wrong,
 `merge=union` and mixed filesystems included.
 
+A person who writes into a project's chat waits for the timer twice, there and back. hubd asks for a sync at
+once with an empty file, `sync-now`, in the hub's `.qstate/` when a message goes into a chat, and in the common
+repository when a device's push is taken. A systemd path unit beside the timer turns it into a run:
+
+```ini
+# hubd-mesh-sync-now.path
+[Path]
+PathExists=/srv/team/hub/.qstate/sync-now
+PathExists=/srv/team/hub.git/sync-now
+Unit=hubd-mesh-sync.service
+[Install]
+WantedBy=paths.target
+
+# hubd-mesh-sync.service.d/now.conf: taken before the run, so a message during it asks for the next one
+[Service]
+ExecStartPre=-/bin/rm -f /srv/team/hub/.qstate/sync-now /srv/team/hub.git/sync-now
+```
+
 ## 8. The weekly ritual
 
 [6. The owner's day → Once a week](scenarios/06-owners-day.md#once-a-week).

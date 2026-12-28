@@ -560,7 +560,7 @@ archived() {
 cold_has() {
   n="$(node_of "$2")"; want="$(git rev-parse -q --verify "HEAD:$2" 2>/dev/null)" || return 1
   list="$(git -C cold ls-tree "$1" 2>/dev/null | while read -r _ _ sha name; do
-    case "$name" in ledger.*.jsonl) [ "$(node_of "$name")" = "$n" ] && echo "$sha" ;; esac
+    case "$name" in (ledger.*.jsonl) [ "$(node_of "$name")" = "$n" ] && echo "$sha" ;; esac
   done)"
   [ -n "$list" ] || return 1
   printf '%s\n' "$list" | grep -qx "$want" && return 0
@@ -579,7 +579,7 @@ cold_out() {
   fi
 }
 moved_cold() {   # moved_cold <file> -> 0 moved and safe to send, 1 not in cold, 2 in cold only here
-  case "$1" in ledger.*.jsonl) ;; *) return 1 ;; esac
+  case "$1" in (ledger.*.jsonl) ;; *) return 1 ;; esac
   [ -z "$IS_COLD" ] && [ -d cold/.git ] || return 1
   out="$(cold_out)" && cold_has "$out" "$1" && return 0
   cold_has HEAD "$1" && return 2

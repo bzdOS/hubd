@@ -170,11 +170,18 @@ export function staleResourceHint(t) {
 }
 /* When a task last moved: its newest attempt, or the newest journal line that names it, in the last
  * 30 days; else its creation. Read only for the few tasks a task get shows. */
-export function lastMoved(t, db) {
-  const id = String(t.id);
-  let at = t.created || null;
-  for (const x of (db.attempts || {})[t.id] || []) if (x.ts && (!at || String(x.ts) > at)) at = String(x.ts);
-  const re = new RegExp('#' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![0-9])');
-  for (const e of journalSince(24 * 30)) if (e.ts && re.test(e.text || '') && (!at || e.ts > at)) at = e.ts;
-  return at;
+export const lastMoved = (t, db) => movements(db)(t);
+/** The same for many tasks: the journal is read once, whatever their number. */
+export function movements(db) {
+  const named = new Map();
+  for (const e of journalSince(24 * 30)) {
+    if (!e.ts) continue;
+    for (const [, id] of String(e.text || '').matchAll(/#((?:[a-z0-9]+-)*\d+)/gi)) if (!(named.get(id) > e.ts)) named.set(id, e.ts);
+  }
+  return (t) => {
+    let at = t.created || null;
+    for (const x of (db.attempts || {})[t.id] || []) if (x.ts && (!at || String(x.ts) > at)) at = String(x.ts);
+    const said = named.get(String(t.id));
+    return said && (!at || said > at) ? said : at;
+  };
 }

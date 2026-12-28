@@ -8,6 +8,7 @@ import { acksPath, readCursor, readTail, resolveQueueRoot, roleFileRe } from './
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_ID_RE, ID_FULL, ackedAt, ackedBlocks, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
 import { readDir, readText } from '../base/fs.mjs';
+import { closeLetter, letterOpen } from './letters.mjs';
 
 /**
  * Non-consuming peek at how many messages are waiting in a role's queue — for
@@ -98,9 +99,13 @@ function archivedHolders(role, blockId, qdir) {
  *  that no header holds is read as the one `<node>-<N>` id ending in it, as a task's is; with
  *  several, nothing is acked and the error names them.
  *  @returns {{ ok: true, id: number|string, status: string }} */
-export function queueAck(role, id, { root } = {}) {
+export function queueAck(role, id, { root, noAnswer = false, by = null } = {}) {
   const { blockId, qdir, files, holders: live } = findBlock(role, id, root);
   const holders = live.length ? live : archivedHolders(role, blockId, qdir);
+  // a person's letter in a project's chat is closed by an answer there: an ack says only that it was read
+  const r = root ?? resolveQueueRoot();
+  if (noAnswer) closeLetter(r, role, blockId, by);
+  const open = () => (letterOpen(r, role, blockId) ? { unanswered: `${role} is a project's chat and a person waits there: answer with hub queue send ${role} "...", or say it needs none (--no-answer, MCP no_answer)` } : {});
   // A bare id from before 0.9.54 is per file: "1" can be acked in one node's file and still
   // waiting in another's. Ack it in the first file that holds it and has not acked it; an id every
   // such file has acked is already done.
@@ -109,9 +114,9 @@ export function queueAck(role, id, { root } = {}) {
     const acks = readAcks(af);
     if (acks.some(a => idOf(a.id) === blockId && a.status === 'acked')) continue;
     writeAck(af, blockId, 'acked');
-    return { ok: true, id: blockId, status: 'acked' };
+    return { ok: true, id: blockId, status: 'acked', ...open() };
   }
-  if (holders.length) return { ok: true, id: blockId, status: 'acked' }; // acked in every file that holds it
+  if (holders.length) return { ok: true, id: blockId, status: 'acked', ...open() }; // acked in every file that holds it
   // a block whose text is gone (gc) but whose ack log still names it
   for (const f of files) if (readAcks(acksPath(path.join(qdir, f))).some(a => idOf(a.id) === blockId)) return { ok: true, id: blockId, status: 'acked' };
   throw new Error(`block id ${blockId} not found in any queue file for role ${role}`);

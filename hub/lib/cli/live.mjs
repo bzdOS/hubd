@@ -6,6 +6,7 @@ import { parseTs, now, JOURNAL_NODE, HUB } from '../base/env.mjs';
 import { coverageText, runHeartbeat, runPresence } from '../core/presence-presence.mjs';
 import { roleRegistry } from '../core/rules-read.mjs';
 import { runRoleOff, runRoleOn } from '../core/rules-commands.mjs';
+import { leadLine, runLead, runLeadSet } from '../lead.mjs';
 import { createRoleKey, loadRoleKey } from '../keys.mjs';
 import { readFreeze, freezeFile, ensureLocalIgnores, trackedNodeLocal } from '../core/env-checks.mjs';
 import { requireAuthor } from '../base/guard.mjs';
@@ -124,6 +125,25 @@ command('role', () => {
     done(0);
   }
   die('Usage: hub role list [--json]  |  hub role off <role> --heir <role> --why "<the owner\'s word>" --by <you>  |  hub role on <role> --by <you>');
+});
+
+/* `hub lead` — who answers a person in a project's chat (answerer.mjs decides, duty.json holds the names). */
+command('lead', () => {
+  const LU = 'Usage: hub lead [<project>] [--json]  |  hub lead <project> <role>|--clear --by <you>  |  hub lead --duty <role>|--clear [--after <minutes>] [--scope <project>,...] --by <you>';
+  let pos; try { pos = positionals(1, { values: ['--by', '--duty', '--after', '--scope'], booleans: ['--json', '--clear'] }); } catch (e) { die(e.message + '\n' + LU); }
+  if (pos.length > 2) die(LU);
+  const clear = args.includes('--clear'), duty = getFlag('--duty'), after = getFlag('--after'), scope = getFlag('--scope');
+  let r; try {
+    r = pos[1] || clear || duty != null || after != null || scope != null
+      ? runLeadSet({ project: pos[0], role: pos[1], duty: typeof duty === 'string' ? duty : undefined, onDuty: duty != null, clear, after: after ?? undefined, scope: scope ?? undefined, by: authorOrDie('--by') })
+      : runLead({ project: pos[0] });
+  } catch (e) { die(e.message + (e.usage ? '\n' + LU : '')); }
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  if (r.said) { console.log(r.said); done(0); }
+  for (const p of r.projects) console.log(`${p.project}  ${leadLine(p)}`);
+  if (!r.projects.length) console.log('(no projects)');
+  console.log(r.duty ? `where nobody is: ${r.duty}, a letter is handed on after ${r.handoffMin} min` : `nobody on duty (hub lead --duty <role>); a letter is handed on after ${r.handoffMin} min`);
+  done(0);
 });
 
 command('presence', () => {
