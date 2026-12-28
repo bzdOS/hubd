@@ -6,7 +6,7 @@ import path from 'node:path';
 import { startToken } from '../session.mjs';
 import { parseTs } from '../base/env.mjs';
 import { recordEnvObservation, clearEnvObservation } from '../core/env-checks.mjs';
-import { readDir, readText, shareMode } from '../base/fs.mjs';
+import { readDir, readText, replaceFile, shareMode } from '../base/fs.mjs';
 import { loadTasks } from '../core/tasks-store.mjs';
 import { loadClaims, activeClaims, taskClaimArea } from '../core/claims-store.mjs';
 import { eligibleOpen, byUrgency } from '../core/views-next.mjs';
@@ -197,7 +197,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
           fs.writeFileSync(cursor(f), String(size), 'utf8'); shareMode(cursor(f));
         }
       }
-      fs.writeFileSync(begun, '', 'utf8'); shareMode(begun);
+      replaceFile(begun, '');
     }
   }
   const waiterFile = path.join(stateDir, `${role}.waiter`);
