@@ -49,7 +49,10 @@ local STORE = {}
 
 function hub_room_events() return EVENTS end
 function hub_tasks() return EVENTS end
-function hub_journal_tail() return TAIL end
+function hub_journal_tail(room)
+  if CASE and CASE.general and room == "!hub-general:hubd" then return CASE.general end
+  return TAIL
+end
 function hub_presence() return PRESENCE end
 function hub_laws() return (CASE and CASE.laws) or { "one law" } end
 function hub_task_cards(_, fields)

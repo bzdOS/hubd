@@ -8,7 +8,8 @@ a version here never migrates or deletes data.
 
 - **The record of the day.** `hub records --publish` writes one journal line (kind `records`) on the measures the
   last completed day beat (a first value beats nothing), each day and measure once; exit 1 when there is none, so a
-  reaction rule of one node can run it every hour. The line counts in no measure.
+  reaction rule of one node can run it every hour. The line counts in no measure. The plugin (version 14) opens
+  the morning report with it and keeps it out of the news feeds; an older plugin shows it there as a plain line.
 - **The plugin lays out the task map.** The application draws only points, lines, planes and words on a canvas;
   the camera, the height, the legend of the colors, the choice of flat or volume and the list of the points are
   in `plugin/hub.lua`, so a change to them shows as soon as the plugin is loaded again, with no build of the

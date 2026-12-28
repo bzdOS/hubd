@@ -8,7 +8,7 @@ import { loadTasks } from './core/tasks-store.mjs';
 
 /* The journal kind of a published record line. Such a line is the hub speaking about itself: it is
  * counted by no measure, or publishing would add a day's agent and could set the next record. */
-export const RECORDS_KIND = 'records';
+const RECORDS_KIND = 'records';
 /* Peer nodes' last lines of a day arrive with the next syncs; the day is read once they had the hour. */
 const SETTLE_MS = 60 * 60 * 1000;
 
