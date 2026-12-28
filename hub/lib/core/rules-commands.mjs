@@ -22,7 +22,7 @@ import { eligibleOpen } from './views-next.mjs';
 import { resolveTaskRef } from './report-report.mjs';
 import { cardBaseFor, editSection, rotateCardOverflow } from './cards-edit.mjs';
 import { runResourceSet } from './graph-resources.mjs';
-import { assertPersonalPathAllowed } from '../base/personal.mjs';
+import { assertKept } from '../base/personal.mjs';
 
 export function runRoleOff(a = {}) {
   const author = requireAuthor(a.by, 'by');
@@ -254,8 +254,7 @@ const OPERATOR_SCAFFOLD = [
 ].join('\n');
 
 export function runOperatorGet() {
-  assertPersonalPathAllowed(HUB, 'owner/operator.md');
-  assertPersonalPathAllowed(HUB, 'projects/operator.md');
+  assertKept(HUB, 'projects/operator.md');
   const card = readCard('operator');
   if (card) return { exists: true, card, path: cardPath('operator') };
   return { exists: false, card: null, path: cardPath('operator'),

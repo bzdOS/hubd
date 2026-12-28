@@ -1,87 +1,32 @@
-/**
- * personal.mjs — personal paths of a hub: which paths are personal, and whether this node keeps them.
+/* personal.mjs — the files of a hub that only some of its nodes keep.
  *
- * A personal path lives in the shared hub tree but in its own git store (.personal.git) on nodes
- * that keep personal data. The common mesh must never carry it. personal-paths at the hub root is
- * the single list (a line = a file path or a dir ending with '/'; '#' is a comment). It travels by
- * the common mesh so other nodes know what they do not have.
- *
- * No list => no personal paths, everything as before. An unreadable list is an error, never
- * treated as "no personal paths".
- */
+ * personal-paths at the hub root names them, a path a line, a directory with a slash at the end, `#`
+ * a comment. The list travels by the common mesh, so that a node without the files knows what it
+ * lacks; the files go through .personal.git (scripts/personal-sync.sh), and a node that has it keeps
+ * them. The journal of a personal project is a file of its own, under personal/, kept the same way.
+ * No list: a hub without personal files. A list that cannot be read is an error, never an empty one. */
 import fs from 'node:fs';
 import path from 'node:path';
+import { readText } from './fs.mjs';
 
-export const PERSONAL_LIST = 'personal-paths';
-export const PERSONAL_GIT = '.personal.git';
-export const PERSONAL_JOURNAL_DIR = 'personal';
+export const PERSONAL_DIR = 'personal';
+export const PERSONAL_STORE = '.personal.git';
 
-const err = (code, msg) => { const e = new Error(msg); e.code = code; return e; };
-
-/** Lines of personal-paths: trimmed, no comments/empties. null when the list does not exist. */
+/** The paths of the list without the slash at the end; none without a list. */
 export function personalPaths(hub) {
-  const f = path.join(hub, PERSONAL_LIST);
-  let text;
-  try { text = fs.readFileSync(f, 'utf8'); }
-  catch (e) {
-    if (e && e.code === 'ENOENT') return null;
-    throw err(e.code || 'EPERSONAL', `personal-paths: cannot read ${f}: ${e.message}`);
-  }
-  return text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  const lines = (readText(path.join(hub, 'personal-paths')) ?? '').split('\n').map(l => l.replace(/#.*/, '').trim().replace(/\/+$/, ''));
+  return lines.filter(Boolean);
 }
+export const personalKept = (hub) => fs.existsSync(path.join(hub, PERSONAL_STORE));
+export const personalListed = (hub, rel) => personalPaths(hub).some(p => rel === p || rel.startsWith(p + '/'));
 
-/** Does this node keep personal data? Only when .personal.git exists. */
-export function personalHere(hub) {
-  return fs.existsSync(path.join(hub, PERSONAL_GIT));
-}
+/** Is a file of the hub personal and not kept on this node? */
+const personalAway = (hub, rel) => personalListed(hub, rel) && !personalKept(hub);
+export const projectAway = (hub, slug) => personalAway(hub, `projects/${slug}.md`);
+/** Is it the journal of its own that a record of this project goes to? */
+export const personalJournal = (hub, slug) => !!slug && personalListed(hub, `projects/${slug}.md`) && personalKept(hub);
 
-/** Is a hub-relative path personal? rel uses forward slashes. */
-export function isPersonalPath(hub, rel) {
-  const list = personalPaths(hub);
-  if (list === null) return false; // no list => nothing personal
-  const r = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
-  if (!r) return false;
-  for (const p of list) {
-    const pat = p.replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!pat) continue;
-    if (pat.endsWith('/')) {
-      const dir = pat.replace(/\/+$/, '');
-      if (r === dir || r.startsWith(dir + '/')) return true;
-    } else {
-      if (r === pat) return true;
-    }
-  }
-  return false;
-}
-
-/** Is a project slug personal (its card path is personal)? */
-export function isPersonalProject(hub, slug) {
-  const s = String(slug || '').trim();
-  if (!s) return false;
-  return isPersonalPath(hub, `projects/${s}.md`);
-}
-
-/** Refuse access to a personal project on a node that does not keep it. Returns the slug if ok to proceed. */
-export function assertPersonalAllowed(hub, slug) {
-  const s = String(slug || '').trim();
-  if (!s) return s;
-  if (isPersonalProject(hub, s) && !personalHere(hub)) {
-    throw err('EPERSONAL', `${s}: personal, not kept on this node`);
-  }
-  return s;
-}
-
-/** Refuse a personal path (not only projects/) on a node that does not keep it. */
-export function assertPersonalPathAllowed(hub, rel) {
-  const r = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
-  if (!r) return r;
-  if (isPersonalPath(hub, r) && !personalHere(hub)) {
-    throw err('EPERSONAL', `${r}: personal, not kept on this node`);
-  }
-  return r;
-}
-
-/** Journal file for personal-project entries on a node that keeps personal data. */
-export function personalJournalFile(hub, journalNode) {
-  return path.join(hub, PERSONAL_JOURNAL_DIR, `journal.${journalNode}.jsonl`);
+/** For a command that names the file: refuse before anything is read or changed. */
+export function assertKept(hub, rel) {
+  if (personalAway(hub, rel)) throw new Error(`${rel}: personal, not kept on this node`);
 }

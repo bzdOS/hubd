@@ -1,14 +1,11 @@
 /**\n * views-next.mjs — which task is next, and what waits on the owner.\n */
 import { firstTaskNamed } from '../tasknames.mjs';
-import { prepState } from '../prep.mjs';
 import { now, parseTs, slugify } from '../base/env.mjs';
 import { projectSlugSet } from './cards-read.mjs';
-import { goalsOf, goneRoles, onGoal, ownerRoles, tagList } from './rules-read.mjs';
+import { goneRoles, ownerRoles, tagList } from './rules-read.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';
 import { journalSinceMs, readLogEntries, taskEventFiles, taskEventNodeOf } from './journal-read.mjs';
-import { loadTasks } from './tasks-store.mjs';
-import { isReviewHeld, reviewState } from './tasks-review-state.mjs';
-import { prepLimits, taskRetros } from './tasks-dossier.mjs';
+import { isReviewHeld } from './tasks-review-state.mjs';
 
 /* ── The one next thing, and the shape of the day ──
  * hub_brief answers "what is going on" and hub_inbox answers "what needs a decision". Neither
@@ -98,12 +95,14 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
   return { list, held, reviewing, offHeld, asking, blocked: open.filter(blocked), openIds, paused: pausedBy(standingHere, still) };
 }
 
-/** Ids of the tasks an agent has started: a live claim on task:<id>. */
-export function claimedTaskIds() {
-  const out = new Set();
-  for (const c of activeClaims(loadClaims().claims)) if (String(c.area || '').startsWith('task:')) out.add(String(c.area).slice(5));
+/** Id of each task an agent has started (a live claim on task:<id>) -> that agent. */
+export function taskClaims() {
+  const out = new Map();
+  for (const c of activeClaims(loadClaims().claims)) if (String(c.area || '').startsWith('task:')) out.set(String(c.area).slice(5), c.agent);
   return out;
 }
+export const claimedTaskIds = () => new Set(taskClaims().keys());
+
 export const OFF_HOLDER = 'held by a role that is switched off';
 /** (task) => is it assigned to a role that is switched off (or retired), with nothing else holding
  *  it: no live claim, no owner hold, no review. A role that merely has not reported stays a holder. */
@@ -224,7 +223,7 @@ export function byUrgency(today3) {
   };
 }
 
-const urgencyReasons = (t, today, today3) => {
+export const urgencyReasons = (t, today, today3) => {
   const reasons = [];
   if (t.deadline && t.deadline < today) reasons.push(`overdue since ${t.deadline}`);
   else if (t.deadline && t.deadline <= today3) reasons.push(`due ${t.deadline}`);
@@ -333,53 +332,6 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
 /** A question to a person as the lists show it. */
 export const askRow = (t) => ({ id: t.id, project: t.project, question: t.waits.what, by: t.waits.by, since: t.waits.ts });
 
-export function runNext(a = {}) {
-  const today = new Date().toISOString().slice(0, 10);
-  const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  if (a.for != null && a.for !== '') {
-    if (a.assignee) throw new Error('for and assignee ask different questions: for <role> already takes the role\'s own tasks first');
-    const db = loadTasks();
-    const { list, blocked, paused } = eligibleOpen(db.tasks, { project: a.project });
-    const lim = prepLimits();
-    const prepared = new Set(list.filter(t => t.prep && prepState(t, taskRetros(db, t.id), lim).state === 'fresh').map(t => String(t.id)));
-    const r = pickForRole({ ready: list, prepared, claims: activeClaims(loadClaims().claims), owners: ownerRoles(),
-      role: a.for, onlyTags: a.onlyTags, skipTags: a.skipTags, stood: stoodDownTasks(String(a.for), loadTasks().tasks), today, today3, goalOf: onGoal(goalsOf(loadTasks().tasks)) });
-    if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
-    return { ...r, blockedCount: blocked.length, ...(paused.length ? { paused } : {}) };
-  }
-  const { list, blocked, reviewing, offHeld, asking, paused } = eligibleOpen(loadTasks().tasks, a);
-  const pausedNote = { ...(paused.length ? { paused } : {}), ...(asking.length ? { asking: asking.map(askRow) } : {}) };
-  if (!list.length) {
-    return { task: null, ...pausedNote, why: asking.length ? `nothing is ready: ${asking.length} open task(s) here wait for a person's answer (#${asking[0].id}: ${asking[0].waits.what})`
-      : paused.length && !offHeld.length && !reviewing.length
-      ? `nothing is ready: ${paused.map(p => p.text).join('; ')}`
-      : blocked.length
-      ? `nothing is ready: all ${blocked.length} open task(s) here wait on something still open (hub plan shows the chain)`
-      : offHeld.length ? `nothing is ready: ${offHeld.length} open task(s) here are ${OFF_HOLDER} (hub agenda lists them)`
-      : reviewing.length ? `nothing is ready: ${reviewing.length} open task(s) here wait for another project's review (hub agenda lists them)` : 'nothing open here',
-      blockedCount: blocked.length, ...(reviewing.length ? { reviewingCount: reviewing.length } : {}) };
-  }
-  const goals = goalsOf(loadTasks().tasks);
-  const goalOf = onGoal(goals);
-  const urgent = byUrgency(today3);
-  const sorted = [...list].sort((x, y) => (goalOf(y) ? 1 : 0) - (goalOf(x) ? 1 : 0) || urgent(x, y));
-  const t = sorted[0];
-  const reasons = urgencyReasons(t, today, today3);
-  if (goalOf(t)) reasons.unshift(`on the way to the goal #${goalOf(t)}`);
-  if (!reasons.length) reasons.push('oldest of the equally urgent');
-  if (t.owner_kind === 'human' || (t.assignee && new Set(ownerRoles()).has(t.assignee)))
-    reasons.push('NOTE: this one is the owner\'s to press, not an agent\'s — prepare it, do not decide it');
-  return {
-    task: t,
-    why: reasons.join(' · '),
-    runnerUp: sorted[1] ? { id: sorted[1].id, text: (sorted[1].text || '').slice(0, 80) } : null,
-    eligible: list.length, blockedCount: blocked.length, ...pausedNote,
-  };
-}
-
-/* The day split by WHO CAN ACT, which is the split that decides whether anything moves: agent
- * work, the owner's buttons, and what is waiting on something else. A single mixed list hides
- * the fact that half of it cannot be started by the reader holding it. */
 /* A task is the owner's either because it says so (owner_kind) or because it is assigned to a role
  * the instance already DECLARED as a human owner. Most real tasks carry no owner_kind, so without
  * the second test every owner decision lands in the "agent work, ready now" column — a list whose
@@ -424,36 +376,5 @@ export function ownerWaiting(tasks, { today = new Date().toISOString().slice(0, 
     unknownAge: rows.length - aged.length,
     overdue: rows.filter(r => r.overdueDays != null).length,
     items: limit > 0 ? rows.slice(0, limit) : rows,
-  };
-}
-
-export function runAgenda(a = {}) {
-  const today = new Date().toISOString().slice(0, 10);
-  const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const { list, held, blocked, reviewing, offHeld, asking, paused } = eligibleOpen(loadTasks().tasks, a);
-  const sorted = [...list].sort(byUrgency(today3));
-  // a date does not stop running because the role holding the task was switched off
-  const dated = [...list, ...offHeld].sort(byUrgency(today3));
-  const short = (t) => ({ id: t.id, project: t.project, importance: t.importance, deadline: t.deadline || null,
-    assignee: t.assignee || null, text: (t.text || '').slice(0, 100),
-    overdue: !!(t.deadline && t.deadline < today) });
-  const isOwner = isOwnerTask(new Set(ownerRoles()));
-  const nobody = nobodysWork(loadTasks().tasks, { project: a.project ? projectSlugSet(a.project) : undefined, claimed: claimedTaskIds() });
-  return {
-    unowned: nobody.unowned, deadlocks: nobody.deadlocks, offRoles: nobody.offRoles,
-    overdue: dated.filter(t => t.deadline && t.deadline < today).map(short),
-    dueSoon: dated.filter(t => t.deadline && t.deadline >= today && t.deadline <= today3).map(short),
-    agentReady: sorted.filter(t => !isOwner(t)).map(short),
-    ownerButtons: sorted.filter(isOwner).map(short),
-    held: held.map(short),
-    ...(paused.length ? { paused } : {}),
-    ...(asking.length ? { asking: asking.map(askRow) } : {}),
-    // waiting for the projects they touch to rule: not ready work, and not the owner's hold either
-    awaitingReview: reviewing.map(t => ({ ...short(t), waitingOn: (reviewState(t) || { waiting: [] }).waiting })),
-    blocked: blocked.map(t => ({ ...short(t), waitingOn: (t.depends_on || []).map(String) })),
-    counts: { eligible: list.length, held: held.length, awaitingReview: reviewing.length, blocked: blocked.length,
-      agentReady: sorted.filter(t => !isOwner(t)).length, ownerButtons: sorted.filter(isOwner).length,
-      unowned: nobody.unowned.length, deadlocks: nobody.deadlocks.length },
-    generated: now(),
   };
 }

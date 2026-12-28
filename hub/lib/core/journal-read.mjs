@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, READ_ONLY, TASK_EVENTS, VERSION, onBaseChange, parseTs } from '../base/env.mjs';
 import { appendWhole, atomicWrite, readDir, readJson, readText, rotateSegment, shareMode } from '../base/fs.mjs';
+import { PERSONAL_DIR } from '../base/personal.mjs';
 import { projectSlugSet } from './cards-read.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './env-checks.mjs';
 
@@ -122,17 +123,9 @@ export function appendTaskEvent(ev) {
 }
 
 /* ── Journal ── */
-export function journalFiles() {
-  const top = readDir(HUB)
-    .filter(f => /^journal.*\.jsonl$/.test(f))
-    .sort()
-    .map(f => path.join(HUB, f));
-  const personal = readDir(path.join(HUB, 'personal'))
-    .filter(f => /^journal.*\.jsonl$/.test(f))
-    .sort()
-    .map(f => path.join(HUB, 'personal', f));
-  return top.concat(personal).sort();
-}
+/** The logs named by `re`: the common ones, then those of personal projects (base/personal.mjs). */
+const logFiles = (re) => [HUB, path.join(HUB, PERSONAL_DIR)].flatMap(dir => readDir(dir).filter(f => re.test(f)).sort().map(f => path.join(dir, f)));
+export const journalFiles = () => logFiles(/^journal.*\.jsonl$/);
 
 /* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the
  * shared journal they were a third of a day's 2000 entries, read by every node and every
@@ -172,7 +165,7 @@ export function* reflectLocalEntries(sinceMs = -Infinity) {
 export const cardLogFile = () => path.join(HUB, `cards.${JOURNAL_NODE}.jsonl`);
 /** The card log's entries, of one project or all, since `sinceMs`, oldest first. */
 export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = null } = {}) {
-  const files = readDir(HUB).filter(f => /^cards\..+\.jsonl$/.test(f)).map(f => path.join(HUB, f));
+  const files = logFiles(/^cards\..+\.jsonl$/);
   const set = project ? projectSlugSet(project) : null;
   const out = [];
   for (const f of files) {

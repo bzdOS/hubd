@@ -22,6 +22,7 @@
     "hub/lib/",
     "prompts/",
     "scripts/mesh-sync.sh",
+    "scripts/personal-sync.sh",
     "scripts/device-gate.sh",
     "scripts/device-hooks/",
     "scripts/card-merge.mjs",

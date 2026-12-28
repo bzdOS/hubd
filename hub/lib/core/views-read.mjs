@@ -4,17 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { deliveries, DELIVERY, MAIL_LIMIT } from '../mail.mjs';
-import { PROJ, now, parseTs, slugify } from '../base/env.mjs';
+import { HUB, PROJ, now, parseTs, slugify } from '../base/env.mjs';
 import { digestOf, readDir, readText } from '../base/fs.mjs';
 import { RESERVED_CARDS, canonProject, namespaceHint, projectSlugSet, readCard } from './cards-read.mjs';
-import { isPersonalProject, personalHere } from '../base/personal.mjs';
-import { HUB } from '../base/env.mjs';
-import { goalClosure, ownerRoles, projectGoal } from './rules-read.mjs';
+import { assertKept, projectAway } from '../base/personal.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';
 import { digestLag, journalEntries, journalSince, journalTail, lastJournalByProject } from './journal-read.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { isReviewHeld, reviewState } from './tasks-review-state.mjs';
-import { askRow, byUrgency, isAsking, isOwnerTask, pausedBy, standing, switchedOffHolder } from './views-next.mjs';
+import { byUrgency } from './views-next.mjs';
 
 export function runStatus(a = {}) {
   const staleDays = a.staleDays ?? 7;
@@ -23,7 +21,7 @@ export function runStatus(a = {}) {
   const files = readDir(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')));
   const projects = files.map(f => {
     const slug = f.replace('.md', '');
-    if (isPersonalProject(HUB, slug) && !personalHere(HUB)) return null;
+    if (projectAway(HUB, slug)) return null;
     const c = readText(path.join(PROJ, f)) ?? '';
     const digest = (digestOf(c) || '').slice(0, 300);
     // hub_card_set cards write `- set:`, not `- synced:` — they used to show '?' here
@@ -51,6 +49,7 @@ export function runStatus(a = {}) {
 
 export function runGet(a) {
   const canon = canonProject(a.project);
+  assertKept(HUB, `projects/${canon}.md`);
   const card = readCard(a.project) || (canon !== slugify(a.project) ? readCard(canon) : null);
   // A miss used to dead-end at "run hub_sync", even when the name existed perfectly well in
   // the RESOURCE namespace (a service card did) or differed from a real card by a suffix. The
@@ -69,7 +68,7 @@ export function runSearch(a) {
   const cards = readDir(PROJ).filter(f => f.endsWith('.md'));
   for (const f of cards) {
     const slug = f.replace(/\.md$/, '');
-    if (isPersonalProject(HUB, slug) && !personalHere(HUB)) continue;
+    if (projectAway(HUB, slug)) continue;
     const c = readText(path.join(PROJ, f)) ?? '';
     c.split('\n').forEach((line, i) => {
       if (line.toLowerCase().includes(q)) hits.push({ where: f + ':' + (i + 1), line: line.trim().slice(0, 200) });
@@ -133,151 +132,6 @@ export function runInbox(a = {}) {
 
   const counts = { blocked: blocked.length, overdue: overdue.length, unassigned: unassigned.length, staleClaims: staleClaims.length, addressed: addressed.length, ...(awaitingReview.length ? { awaitingReview: awaitingReview.length } : {}) };
   return { counts, empty: Object.values(counts).every(n => n === 0), blocked, overdue, unassigned, ...(awaitingReview.length ? { awaitingReview } : {}), staleClaims, addressed, windowHours: hours, generated: now() };
-}
-
-// Deterministic dependency-graph planner over tasks' depends_on — the "probable
-// trajectory" as a critical PATH, not an ML forecast. Kahn topo-layers (what's
-// doable now vs unlocked-later), longest dependency chain (the critical path that
-// bounds ordering), and cycle detection (auto-populated deps can loop). Weight is
-// task-count for now; honest per-task durations (→ weighted critical path) come
-// once logd records them (#193). ids may be bare numbers or node-scoped ("pine-3").
-export function runTrajectory(a = {}) {
-  const proj = a.project ? slugify(a.project) : null;
-  const all = loadTasks().tasks;
-  const byId = new Map(all.map(t => [String(t.id), t]));
-  const open = all.filter(t => t.status === 'open' && (!proj || t.project === proj));
-  // a dependency on a task of another project waits as one of this project's does
-  const openIds = new Set(all.filter(t => t.status === 'open').map(t => String(t.id)));
-  const short = (t) => ({ id: t.id, project: t.project, importance: t.importance, text: (t.text || '').slice(0, 80) });
-
-  /* A task the OWNER alone may move is not ready work. It says so (owner_kind "human"), or it is
-   * assigned to a role this instance declared a human owner (HUB/owner-roles.json). An agent that
-   * reads "ready" as "I can start this" is then promised work nobody but the owner may touch —
-   * the same promise the agenda already refuses to make: there those tasks are owner buttons.
-   *
-   * Such a task leaves the graph, and the edges that pointed at it leave with it: a task behind
-   * it waits on nothing that is in the graph, so it is unblocked — and it is certainly not a
-   * cycle. Counting a dependency that is not there as a cycle is how four healthy tasks on the
-   * live hub came to be marked "cyclic" while their own dependency graph was a plain DAG. */
-  const owners = new Set(ownerRoles());
-  const isOwnerOnly = isOwnerTask(owners);
-  const ownerOnly = open.filter(isOwnerOnly);
-  const ownerOnlyIds = new Set(all.filter(t => t.status === 'open' && isOwnerOnly(t)).map(t => String(t.id)));
-  // deps that are THEMSELVES still open (i.e. actually blocking); a done/absent dep is satisfied.
-  const openDeps = (t) => (Array.isArray(t.depends_on) ? t.depends_on.map(String) : [])
-    .filter(d => openIds.has(d) && !ownerOnlyIds.has(d));
-
-  // A paused task, and a part only paused tasks need, is NOT ready: a formal ready count otherwise
-  // reads as available work while the tasks are frozen by the owner's decision.
-  const still = standing(all), isHeld = (t) => still.has(String(t.id));
-  // Nor is one whose external review is still out: it waits like a frozen root, and is
-  // listed apart (awaitingReview) so the count of ready work is not padded with it.
-  const reviewIds = new Set(open.filter(t => !isHeld(t) && isReviewHeld(t)).map(t => String(t.id)));
-  const awaitingReview = open.filter(t => reviewIds.has(String(t.id)));
-  const heldIds = new Set([...open.filter(isHeld).map(t => String(t.id)), ...reviewIds]);
-  const held = open.filter(isHeld);
-  const graphable = open.filter(t => !isHeld(t) && !reviewIds.has(String(t.id)) && !isOwnerOnly(t));
-  const startable = graphable.filter(t => openDeps(t).length === 0);
-  const off = switchedOffHolder();   // the same filter as agenda's ready list (eligibleOpen)
-  // a question to a person stops its task, not the graph: it keeps its place on the way to the goal
-  const asking = open.filter(t => isAsking(t) && !isHeld(t));
-  const ready = startable.filter(t => !off(t) && !isAsking(t));
-  const offHeld = startable.filter(t => off(t) && !isAsking(t));
-  const blocked = graphable.filter(t => openDeps(t).length > 0)
-    .map(t => ({ ...short(t), waitingOn: openDeps(t) }));
-
-  // Kahn layers: layer 0 = ready now; layer k unlocks once all lower layers done.
-  const inGraph = new Set(graphable.map(t => String(t.id)));
-  // what a task waits on outside this graph (held, another project's) is a frozen root of it
-  const frozen = new Set([...heldIds, ...graphable.flatMap(openDeps).filter(d => !inGraph.has(d))]);
-  const layers = []; const placed = new Set(frozen);
-  let frontier = graphable.filter(t => !placed.has(String(t.id)) && openDeps(t).every(d => placed.has(d))).map(t => String(t.id));
-  while (frontier.length) {
-    layers.push(frontier); frontier.forEach(id => placed.add(id));
-    frontier = graphable.filter(t => !placed.has(String(t.id)) && openDeps(t).every(d => placed.has(d)))
-      .map(t => String(t.id));
-  }
-  const cyclic = graphable.filter(t => !placed.has(String(t.id))
-    && !openDeps(t).some(d => frozen.has(d))).map(t => String(t.id)); // unplaceable = in/behind a cycle
-
-  // WEIGHT = MEASURED TIME, not a task count. Every closed task carries created and
-  // done, so honest durations are already derivable; the estimate for an open task is
-  // the median measured duration of its project's closed tasks. Fallback is 1 unit,
-  // i.e. the old task-count behaviour, and `weighting` below says which was used.
-  const _mins = (a, b) => {
-    const x = Date.parse(String(a || '').replace(' ', 'T') + 'Z');
-    const y = Date.parse(String(b || '').replace(' ', 'T') + 'Z');
-    return (Number.isFinite(x) && Number.isFinite(y) && y > x) ? (y - x) / 60000 : null;
-  };
-  const _closed = new Map();
-  for (const t of all) {
-    if (t.status !== 'done') continue;
-    const m = _mins(t.created, t.done);
-    if (m == null) continue;
-    if (m > 10080) continue;   // > 7 days = sat in the backlog, not work time
-    if (!_closed.has(t.project)) _closed.set(t.project, []);
-    _closed.get(t.project).push(m);
-  }
-  const _median = (xs) => {
-    if (!xs || !xs.length) return null;
-    const v = [...xs].sort((a, b) => a - b);
-    return v[Math.floor(v.length / 2)];
-  };
-  const _weight = (t) => {
-    const own = _mins(t.created, t.done);
-    if (own != null) return Math.max(1, own);
-    const med = _median(_closed.get(t.project));
-    return med != null ? Math.max(1, med) : 1;
-  };
-  const _timed = [..._closed.entries()].filter(([, v]) => v.length >= 3).length;
-
-  // Longest dependency chain (critical path) over the acyclic part — DP in layer order, no recursion.
-  const depth = new Map(), parent = new Map();
-  for (const layer of layers) for (const id of layer) {
-    let best = 0, bp = null;
-    for (const d of openDeps(byId.get(id))) if ((depth.get(d) || 0) >= best) { best = depth.get(d) || 0; bp = d; }
-    depth.set(id, best + _weight(byId.get(id) || {})); parent.set(id, bp);
-  }
-  let end = null, max = 0;
-  for (const [id, d] of depth) if (d > max) { max = d; end = id; }
-  const criticalPath = [];
-  for (let x = end; x != null; x = parent.get(x)) criticalPath.unshift(x);
-  // the way to the goal: its longest open chain, and which of its parts can start now
-  let goal = null;
-  const gid = proj ? projectGoal(proj) : null;
-  if (gid) {
-    const closure = goalClosure(all, gid);
-    const pathTo = [];
-    if (depth.has(String(gid))) for (let x = String(gid); x != null; x = parent.get(x)) pathTo.unshift(x);
-    const onWay = (l) => l.filter(t => closure.has(String(t.id))).map(t => t.id);
-    const offOnWay = onWay(offHeld);
-    goal = { id: gid, open: closure.size, done: byId.get(String(gid))?.status === 'done',
-      ready: onWay(ready), path: pathTo, ...(offOnWay.length ? { off: offOnWay } : {}),
-      ...(onWay(asking).length ? { asking: onWay(asking) } : {}) };
-  }
-
-  return {
-    project: proj,
-    counts: { open: open.length, ready: ready.length, held: held.length, awaitingReview: awaitingReview.length, blocked: blocked.length,
-              ownerOnly: ownerOnly.length, cyclic: cyclic.length, depth: layers.length,
-              criticalMinutes: Math.round(max) },
-    ready: ready.map(short),
-    ...(offHeld.length ? { offHeld: offHeld.map(short) } : {}),
-    held: held.map(short),
-    ...(held.length ? { paused: pausedBy(held, still) } : {}),
-    ...(asking.length ? { asking: asking.map(askRow) } : {}),
-    awaitingReview: awaitingReview.map(short),
-    ownerOnly: ownerOnly.map(short),
-    blocked,
-    layers,
-    criticalPath,
-    goal,
-    cycles: cyclic,
-    weighting: _timed
-      ? `measured minutes: median of tasks closed within 7 days in ${_timed} project(s); fallback 1 unit`
-      : 'task-count (no project has 3+ closed tasks with timestamps yet)',
-    generated: now(),
-  };
 }
 
 /** A head's verdict on a branch, as written into the journal: "ACCEPT <sha> <branch> ..." or the

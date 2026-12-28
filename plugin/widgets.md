@@ -16,3 +16,6 @@ naming the view role it serves.
 - `Feed` — chat
 - `Composer` — chat
 - `Scene` — scene
+- `Dot` — scene
+- `ListRow` — scene
+- `Button` — scene

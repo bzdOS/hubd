@@ -10,7 +10,7 @@ import { VERSION, tenantKey, isCommons, setHubBase, ensureHubDirs, HUB } from '.
 import { runSync, ensureProtocol, harvestPrompt } from './lib/core/env-sync.mjs';
 import { runCardSet, runSectionAdd } from './lib/core/cards-commands.mjs';
 import { runReport } from './lib/core/report-report.mjs';
-import { runStatus, runGet, runSearch, runKanban, runInbox, runTrajectory } from './lib/core/views-read.mjs';
+import { runStatus, runGet, runSearch, runKanban, runInbox } from './lib/core/views-read.mjs';
 import { runTaskStage } from './lib/core/tasks-stage.mjs';
 import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runPrep, runTaskReview, runAttemptAdd } from './lib/core/tasks-commands.mjs';
 import { runTaskHold, runTaskRelease, runTaskUpdate } from './lib/core/tasks-update.mjs';
@@ -27,7 +27,7 @@ import { runHeartbeat, runPresence, refreshPresenceSnapshot } from './lib/core/p
 import { capOutput } from './lib/base/output.mjs';
 import { requireHubDir } from './lib/base/fs.mjs';
 import { runLint } from './lib/core/audit-lint.mjs';
-import { runNext, runAgenda } from './lib/core/views-next.mjs';
+import { runAgenda, runNext, runTrajectory } from './lib/core/views-plan.mjs';
 import { runUsageAdd, runUsage } from './lib/usage.mjs';
 import { runStats } from './lib/stats.mjs';
 import { runRecall } from './lib/recall.mjs';

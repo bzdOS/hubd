@@ -86,6 +86,8 @@ const CASES = {
     return c;
   })(),
   linked: filled([card('a-1'), card('a-2', { depends_on: ['a-1'], status: 'in_progress' }), card('a-3', { closed: true })]),
+  // linked tasks of the room's own project stand on its map
+  mapped: filled([card('a-1', { project: 'demo' }), card('a-2', { project: 'demo', status: 'in_progress', depends_on: ['a-1'] })]),
 };
 
 const stand = fs.readFileSync(path.join(REPO, 'hub/lib/plugin_stand.lua'), 'utf8');
@@ -119,6 +121,37 @@ for _, w in ipairs(view.widgets) do
     print("resources", d.all .. " " .. #d.items .. " " .. #d.edges .. " " .. tostring(d.center) .. " " .. tostring(d.partial))
   end
   print("widget", w.role, w.type, column, d.edges and #d.edges or 0, d.items and #d.items or 0, work, tostring(d.collapsed))
+end
+local function map_of(shown)
+  for _, w in ipairs(shown.widgets) do
+    if w.tab == "map" then return w end
+  end
+end
+local function said(map)
+  local types, ids, scene, buttons = {}, {}, nil, {}
+  for _, c in ipairs(map.data.children) do
+    types[#types + 1] = c.type
+    if c.type == "Scene" then scene = c.data end
+    for _, one in ipairs(c.data.children or {}) do
+      if one.type == "Button" then buttons[#buttons + 1] = one.data.text.en .. ":" .. tostring(one.on.onTap.args.flat) end
+      if one.type == "ListRow" then ids[#ids + 1] = one.on.onTap.action .. ":" .. one.on.onTap.args.id end
+    end
+  end
+  return map.type, table.concat(types, ","), tostring(scene.camera.flat), table.concat(buttons, ","), #scene.points, table.concat(ids, ",")
+end
+local map = map_of(view)
+if map then
+  print("map", said(map))
+  local choice
+  for _, a in ipairs(view.actions) do
+    if a.id == "map_view" then choice = tostring(a.writes) .. " " .. tostring(a.keeps) end
+  end
+  print("choice", choice)
+  hub_call("map_view", { flat = true })
+  print("flat", said(map_of(hub_widget_view("!hub-demo:hubd"))))
+  hub_call("map_view", { flat = false })
+  print("volume", said(map_of(hub_widget_view("!hub-demo:hubd"))))
+  print("unsaid", tostring(pcall(hub_call, "map_view", {})))
 end
 print("actions", #view.actions)
 for _, w in ipairs(view.widgets) do
@@ -168,6 +201,17 @@ if (lua) {
   ok(unlinked.lines('opens').join() === 'task_get,task_get', `every column of cards opens a task by the action it names (${unlinked.lines('opens')})`);
   ok(unlinked.line('reading') === 'false nil', 'and that action is declared as reading, with no button');
   ok(unlinked.value('history') === 'add', 'one task tells what happened to it');
+
+  // the map tab is laid out by the plugin: the canvas, the choice of the view, the legend, the list
+  const mapped = run('mapped', CASES.mapped);
+  const rows = 'task_get:a-1,task_get:a-2';
+  ok(mapped.line('map') === `Column Scene,Row,Row,Column nil Flat:true 2 ${rows}`, `the map is a column of the canvas, a button, the legend and a row per point (${mapped.line('map')})`);
+  ok(mapped.line('choice') === 'false true', 'the choice of the view is kept by the device, no record of the hub');
+  ok(mapped.line('flat') === `Column Scene,Row,Row,Column true Volume:false 2 ${rows}`, `flat once chosen stays flat (${mapped.line('flat')})`);
+  ok(mapped.line('volume') === `Column Scene,Row,Row,Column false Flat:true 2 ${rows}`, `and volume once chosen stays volume (${mapped.line('volume')})`);
+  ok(mapped.value('unsaid') === 'false', 'a choice that says neither is refused');
+  ok(unlinked.line('map') === 'Column Scene,Row,Row nil Flat:true 0 ', `a map with no point has no empty list (${unlinked.line('map')})`);
+  ok(empty.line('map') === undefined, 'an empty project has no map');
 
   const reviewed = run('reviewed', CASES.reviewed);
   ok(reviewed.line('checks-a-1') === 'work agree,pending', 'external review is no column of its own: the later verdict stands, a project not heard is marked');

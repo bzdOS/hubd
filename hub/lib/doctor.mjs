@@ -16,13 +16,13 @@ import { hubGit } from './base/git.mjs';
 import { projectAliases } from './core/cards-read.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
 import { loadClaims, activeClaims } from './core/claims-store.mjs';
-import { taskEventFiles, journalNodeOf, taskEventNodeOf } from './core/journal-read.mjs';
+import { taskEventFiles } from './core/journal-read.mjs';
 import { envChecks, unignoredNodeLocal, gitignoreMissing, trackedNodeLocal, readFreeze } from './core/env-checks.mjs';
 import { coverageText, runPresence } from './core/presence-presence.mjs';
 import { runGraph } from './core/graph-resources.mjs';
 import { rulesFilePath } from './core/rules-commands.mjs';
 import { dirProblem, readJson, reportUnreadable } from './base/fs.mjs';
-import { personalPaths, personalHere, PERSONAL_GIT } from './base/personal.mjs';
+import { personalDoctor } from './doctor-personal.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { conflictedFiles } from './conflicts.mjs';
 import { signatureCensus, loadRoleKey } from './keys.mjs';
@@ -36,9 +36,9 @@ import { ackedBlocks, blocksIn } from './queue/blocks.mjs';
 import { subscriberNamespaces } from './queue/gc.mjs';
 import { queueInventory, strandedQueues, outOfBandTrims } from './queue/inspect.mjs';
 import { queuesNearFull, queueLimits } from './queue/policy.mjs';
-import { LEFT_MIN, MALFORMED_SETTLED_AFTER, journalCounts, localWritesLeft, logDuplication, meshStatus, versionSkew } from './doctor-logs.mjs';
+import { LEFT_MIN, MALFORMED_SETTLED_AFTER, journalCounts, localWritesLeft, logDuplication, meshNodes, meshStatus, versionSkew } from './doctor-logs.mjs';
 
-export { MALFORMED_SETTLED_AFTER, journalCounts, localWritesLeft, logDuplication, meshStatus, versionSkew } from './doctor-logs.mjs';
+export { MALFORMED_SETTLED_AFTER, journalCounts, localWritesLeft, logDuplication, meshNodes, meshStatus, versionSkew } from './doctor-logs.mjs';
 
 /* Whether this node's merge drivers would run. They live in .git/config and .git/info/attributes,
  * which never travel, and nothing fails when one is missing or names a file that has gone: the
@@ -60,52 +60,6 @@ export function mergeDriverIssues(hub = HUB) {
     else if (s.gone.length) out.push({ name, what: 'names a file that is gone: ' + s.gone.join(', '), instead: stale });
   }
   return out;
-}
-
-/* Which PEER has gone quiet in the mesh.
- *
- * meshStatus above answers "am I in sync", and only this node can ask it. The failure it cannot see
- * is the one that matters most: another node whose pull has been aborting for days. Pine sat 77
- * commits behind on a single card conflict — its own doctor said so, and nobody was running its
- * doctor. From any other node the evidence was already there and unread: mesh-sync commits as the
- * node it runs on, so a peer that stopped pushing stops appearing in the shared history.
- *
- * Only real participants are judged — a node that has never committed here is an absorbed log or a
- * legacy name, not a machine that went quiet — and only while the mesh itself is moving, so a
- * weekend when nobody worked does not light up every row. Case-insensitive, because mesh-sync took
- * the raw hostname ("Pine") before it normalised it, and those commits are still in the history. */
-export function meshNodes({ staleHours = 6, scan = 800 } = {}) {
-  if (!fs.existsSync(path.join(HUB, '.git'))) return [];
-  const last = new Map();                       // node (lowercased) -> newest commit ISO
-  let newest = null;
-  for (const line of hubGit(`git log -${scan} --format=%cI%x09%cn`).split('\n')) {
-    const [iso, name] = line.split('\t');
-    if (!iso || !name) continue;
-    if (!newest) newest = iso;
-    const k = name.trim().toLowerCase();
-    if (!last.has(k)) last.set(k, iso);
-  }
-  if (!newest) return [];
-  const newestMs = new Date(newest).getTime();
-  // A mesh nobody has touched in a while is not evidence about any single node.
-  if (Date.now() - newestMs > staleHours * 3600000) return [];
-  const known = new Set();
-  try {
-    // The same node-from-filename rules the log readers use, so "a node" means one thing here.
-    for (const f of fs.readdirSync(HUB)) {
-      const node = /^journal\..+\.jsonl$/.test(f) ? journalNodeOf(f)
-        : /^tasks\..+\.events\.jsonl$/.test(f) ? taskEventNodeOf(f) : '';
-      if (node) known.add(node.toLowerCase());
-    }
-  } catch {}
-  const out = [];
-  for (const node of known) {
-    const iso = last.get(node);
-    if (!iso) continue;                         // never a committer here: absorbed or legacy, not quiet
-    const ageH = Math.floor((Date.now() - new Date(iso).getTime()) / 3600000);
-    if (ageH >= staleHours) out.push({ node, lastCommit: iso, ageHours: ageH });
-  }
-  return out.sort((a, b) => b.ageHours - a.ageHours);
 }
 
 /* Two tracked paths that differ only by case. On Linux they are two files; on macOS and Windows
@@ -336,42 +290,7 @@ export function runDoctor() {
     }
   }
 
-  // Personal paths: tracked in common mesh index is wrong; stale personal sync is a warning.
-  {
-    const pp = (() => { try { return personalPaths(HUB); } catch { return null; } })();
-    if (pp && pp.length) {
-      const bad = [];
-      for (const p of pp) {
-        const q = String(p).replace(/\/+$/, '');
-        if (hubGit(`git ls-files -- ${JSON.stringify(q)} ${JSON.stringify(q + '/')}`)) bad.push(q);
-      }
-      if (bad.length) {
-        warnings++;
-        console.log('  personal: ' + bad.length + ' personal path(s) tracked in the common mesh index  WARNING');
-        for (const f of bad.slice(0, 8)) console.log('            ' + f);
-        console.log('            transfer removes them (git rm --cached), not mesh-sync');
-      } else {
-        console.log('  personal: no personal path tracked in common mesh index');
-      }
-      if (personalHere(HUB)) {
-        const beat = path.join(HUB, PERSONAL_GIT, 'hubd-synced');
-        let ageH = null;
-        try { const st = fs.statSync(beat); ageH = Math.floor((Date.now() - st.mtimeMs) / 3600000); }
-        catch { ageH = null; }
-        if (ageH === null) {
-          warnings++;
-          console.log('  personal: .personal.git exists but no sync mark (never synced?)  WARNING');
-        } else if (ageH >= 24) {
-          warnings++;
-          console.log('  personal: last personal exchange ' + ageH + 'h ago  WARNING');
-          console.log('            run: scripts/personal-sync.sh (or check its schedule)');
-        } else {
-          console.log('  personal: last personal exchange ' + ageH + 'h ago');
-        }
-      }
-    }
-  }
-
+  warnings += personalDoctor();
   const collisions = caseCollisions();
   if (collisions.length) {
     warnings++;

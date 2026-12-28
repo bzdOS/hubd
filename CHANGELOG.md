@@ -6,6 +6,19 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **A hub can hold files that only some of its nodes keep.** `personal-paths` at its root names them, a path a
+  line, a directory with a slash at the end. They leave the common mesh and go through a repository of their own,
+  `.personal.git`, with `scripts/personal-sync.sh`; a node that has it keeps them, and `mesh-sync.sh` takes their
+  removal from the common mesh without touching them on its disk. On any other node a command that names such a card
+  answers "personal, not kept on this node", and the ones over all projects pass it by. The journal and the card log
+  of a personal project are files apart, under `personal/`. `hub doctor` names a personal file that is still in the
+  common mesh, a card whose history is not on the list, and an exchange older than a day. docs/recipes.md has the
+  steps. A hub without the list works as before.
+- **The plugin lays out the task map.** The application draws only points, lines, planes and words on a canvas;
+  the camera, the height, the legend of the colors, the choice of flat or volume and the list of the points are
+  in `plugin/hub.lua`, so a change to them shows as soon as the plugin is loaded again, with no build of the
+  application. It needs widget set 1.4.0: an application with an older one stays on the view it was built with.
+  Plugin version 13.
 - **A person who writes into a project's chat has somebody to answer.** The chat belonged to no role, so a letter
   written there waited in a file nobody reads. Now the hub decides who answers, with nothing to configure: the
   project's lead when it is here, else the live session at work in the project's folder, else the role on duty.
@@ -25,6 +38,12 @@ a version here never migrates or deletes data.
   looked at, until the text of the task changes. `hub lead --duty <role> --scope <project>,...` keeps the duty, its
   list and the letters it is handed to these projects.
 
+- **`hub plan`, `hub agenda` and `hub now` say where a ready task stands.** "Ready" said one thing about three: a
+  task written on a session with sixty others before it read as work under way. Now each has a state: being done (a
+  live claim), in the queue of its holder with the number of tasks before it, or free. The three commands share one
+  order: overdue, then the way to a goal, first what holds the goal the longest, then due soon, importance, age; a
+  task of another project that a goal waits on is on its way too. `hub plan` prints the first three of each queue and
+  a number, and names a loop of dependencies as it goes round (`loops`), apart from what merely stands behind it.
 - **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
   phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question
   first, and the chat of the project gets it once. The answer makes the task ready and goes to its holder and to

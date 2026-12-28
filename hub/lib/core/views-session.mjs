@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { HUB, PROJ, VERSION, now, parseTs, slugify } from '../base/env.mjs';
-import { isPersonalProject, personalHere } from '../base/personal.mjs';
+import { projectAway } from '../base/personal.mjs';
 import { requireAuthor } from '../base/guard.mjs';
 import { atomicWrite, digestOf, readDir, readObject, readText, HubReadError } from '../base/fs.mjs';
 import { gitBranch, sh } from '../base/git.mjs';
@@ -201,7 +201,7 @@ export function runBrief(a = {}) {
   const todayPlus3 = new Date(nowMs + 3 * 86400000).toISOString().slice(0, 10);
 
   const db = loadTasks();
-  const tasksOpen = db.tasks.filter(t => t.status === 'open' && !(isPersonalProject(HUB, t.project) && !personalHere(HUB))).sort(byUrgency(todayPlus3));
+  const tasksOpen = db.tasks.filter(t => t.status === 'open' && !projectAway(HUB, t.project)).sort(byUrgency(todayPlus3));
 
   const journalRecent = collapseRepeats(journalSince(hours));
 
@@ -213,7 +213,7 @@ export function runBrief(a = {}) {
   const lastJournal = lastJournalByProject();
   for (const f of readDir(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')))) {
     const project = f.replace('.md', '');
-    if (isPersonalProject(HUB, project) && !personalHere(HUB)) continue;
+    if (projectAway(HUB, project)) continue;
     const c = readText(path.join(PROJ, f)) ?? '';
     const synced = cardStamp(c).at;   // card-set cards go stale too
     if (synced) {

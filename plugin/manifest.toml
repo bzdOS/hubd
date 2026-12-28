@@ -12,7 +12,7 @@
 # manifest:end
 
 name = "hub"
-version = "12"
+version = "13"
 matrix_identity = "@hubd:hubd"
 
 data = ["m.hub.project", "m.hub.task", "m.hub.journal"]
@@ -38,7 +38,7 @@ sync = "git"
 
 [min_widget_set]
 name = "hub-widgets"
-version = "1.2.0"
+version = "1.4.0"
 
 [design]
 mxc = "mxc://hubd/hub-view-0.9.0.rfwtxt"

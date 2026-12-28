@@ -55,6 +55,29 @@ WantedBy=paths.target
 ExecStartPre=-/bin/rm -f /srv/team/hub/.qstate/sync-now /srv/team/hub.git/sync-now
 ```
 
+### Files that only some of the machines keep
+
+A card about money or a family project need not be on a rented server. Name such files in `personal-paths` at the
+hub root, a path a line, a directory with a slash at the end, a card together with its history:
+
+```
+owner/
+projects/house.md
+projects/history/house.md
+projects/history/house/
+```
+
+1. On each machine that keeps them, before the list is there for the others: `git --git-dir=.personal.git init
+   -b main`, add `origin` (a bare repository on one of these machines), put `personal-paths` in place, run
+   `scripts/personal-sync.sh`. On the second machine `git --git-dir=.personal.git fetch origin` and
+   `update-ref refs/heads/main FETCH_HEAD` come before its first run, so that both have one beginning.
+2. On one of them, in one commit of the common mesh: `git rm -r --cached` of these paths and `git add
+   personal-paths`. A list without the removal stops the sync everywhere with exit code 4: that is one half of a move.
+3. `scripts/mesh-sync.sh` does the rest: a machine with `.personal.git` keeps the files on its disk, any other
+   loses them. Keep a timer for `personal-sync.sh` where the files are.
+
+The history of the common repository still has what was there before the move.
+
 ## 8. The weekly ritual
 
 [6. The owner's day → Once a week](scenarios/06-owners-day.md#once-a-week).

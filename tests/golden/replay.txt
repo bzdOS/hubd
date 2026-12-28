@@ -124,10 +124,10 @@ $ hub board --all --json  [0]
 $ hub plan orchard  [0]
 ── TRAJECTORY · orchard · <time> ──  open 3 · held 0 · external review 0 · owner 0 · ready 3 · blocked 0 · depth 1
 
-READY NOW (3):
-  #cedar-2 [orchard] water the saplings
-  #cedar-3 [orchard] fence the north side
-  #cedar-4 [orchard] fence the north side
+READY NOW (3): 0 being done, 3 free, 0 in queues
+  #cedar-2 [orchard] water the saplings  (free)
+  #cedar-3 [orchard] fence the north side  (free)
+  #cedar-4 [orchard] fence the north side  (free)
 
 GOAL #cedar-2: 1 open on the way; ready now: #cedar-2
 
@@ -459,9 +459,9 @@ $ hub agenda  [0]
 ── AGENDA · <time> ──  ready 3 · held 0 · blocked 0
 
 AGENT WORK, READY NOW (3):
-  #cedar-2 [orchard] water the saplings
-  #cedar-3 [orchard] fence the north side
-  #cedar-4 [orchard] fence the north side
+  #cedar-2 [orchard] water the saplings  (free)
+  #cedar-3 [orchard] fence the north side  (free)
+  #cedar-4 [orchard] fence the north side  (free)
 
 $ hub holds orchard  [0]
 goal of orchard: #cedar-2 — 1 hold(s): 0 ok, 0 red, 0 not run, 0 by a human, 0 unchecked, 1 reading(s)

@@ -1,7 +1,7 @@
 /**\n * journal-write.mjs — how an entry gets into the journal, the private and reflection logs and the card log.\n */
 import path from 'node:path';
 import { HUB, JOURNAL, JOURNAL_NODE, VERSION } from '../base/env.mjs';
-import { isPersonalProject, personalHere, personalJournalFile, PERSONAL_JOURNAL_DIR } from '../base/personal.mjs';
+import { PERSONAL_DIR, personalJournal } from '../base/personal.mjs';
 import fs from 'node:fs';
 import { appendWhole, rotateSegment, shareMode, withLock } from '../base/fs.mjs';
 import { ownerRoles } from './rules-read.mjs';
@@ -50,15 +50,14 @@ export function touchPresenceIfOwner(agent) {
 
 export function journalAppend(entry) {
   if (entry && entry.agent) touchPresenceIfOwner(entry.agent);
-  const personal = !!(entry && entry.project && isPersonalProject(HUB, entry.project) && personalHere(HUB));
-  const target = personal ? personalJournalFile(HUB, JOURNAL_NODE) : JOURNAL;
-  if (personal) fs.mkdirSync(path.join(HUB, PERSONAL_JOURNAL_DIR), { recursive: true });
+  const own = personalJournal(HUB, entry?.project);
+  const at = own ? path.join(HUB, PERSONAL_DIR) : HUB;
+  const target = own ? path.join(at, path.basename(JOURNAL)) : JOURNAL;
+  if (own) fs.mkdirSync(at, { recursive: true });
   withLock(target, () => {
     try {
       // unique name — never over an existing month-archive (was silent data loss); see rotateSegment
-      rotateSegment(target, (ym, n) => personal
-        ? path.join(HUB, PERSONAL_JOURNAL_DIR, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`)
-        : path.join(HUB, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
+      rotateSegment(target, (ym, n) => path.join(at, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
     } catch {}
     // Stamp the writer's version (writerVersions() explains why the log is the only place this
     // can live). An entry that already carries one keeps it: a forwarded or replayed line
@@ -68,7 +67,9 @@ export function journalAppend(entry) {
   });
 }
 export function cardLogAppend(entry) {
-  const f = cardLogFile();
+  const own = personalJournal(HUB, entry?.project);
+  const f = own ? path.join(HUB, PERSONAL_DIR, path.basename(cardLogFile())) : cardLogFile();
+  if (own) fs.mkdirSync(path.dirname(f), { recursive: true });
   withLock(f, () => { appendWhole(f, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n'); shareMode(f); });
 }
 
