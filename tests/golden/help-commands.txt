@@ -89,6 +89,10 @@
   task hold <id> --why "<whose word, and when>" --by <you>
                                    pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
   task release <id> --by <you>     lift the pause: everything that stood under it is ready again
+  task ask <id> "<question>" --by <you>
+                                   stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question
+  task answer <id> "<answer>" --by <you>
+                                   the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines
   task pause-text [-p proj] [--apply --by <you> [--unheld]]
                                    sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText
   task retag [--apply --by <you>]  move categories off the fixed list into tags (dry run without --apply)

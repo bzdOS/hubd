@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
+  phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question
+  first, and the chat of the project gets it once. The answer makes the task ready and goes to its holder and to
+  the one who asked. MCP: `hub_task_ask`. A task stopped with `hub task stage --waits` is no longer ready either.
+
 - **`hub stats`: a message about work already handed in is `read`, not `dropped`.** An attempt that starts after
   the role delivered the task, with no reject or returned stage in between, and commits nothing has the outcome
   `read` and its own line in the summary; one that commits is work, as before.

@@ -23,6 +23,8 @@ import { prepLimits, taskRetros } from './tasks-dossier.mjs';
  *  Same set the trajectory uses and the fleet-side head sensor honours. */
 const HOLD_TAGS = new Set(["hold", "parked", "owner-hold", "owner-blocked", "owner-held"]);
 export const isHoldTag = (x) => HOLD_TAGS.has(String(x).toLowerCase().replace(/^#/, ""));
+/** Stopped on a question to a person (`waits`, ask.mjs): not ready work until it is answered. */
+export const isAsking = (t) => !!t.waits;
 /** Paused by its own mark: the record of `hub task hold`, or one of the tags. */
 export const isHeldTask = (t) => !!t.hold || (Array.isArray(t.tags) ? t.tags : []).some(isHoldTag);
 
@@ -82,7 +84,8 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
   const nobodyStarts = (t) => !isOwner(t) && off(t);
   // a pause is read over the whole base before any filter: what needs a task may be another project's
   const still = standing(tasks), paused = (t) => still.has(String(t.id));
-  const free = open.filter(t => !blocked(t) && !paused(t) && !isReviewHeld(t));
+  let asking = open.filter(t => isAsking(t) && !paused(t));
+  const free = open.filter(t => !blocked(t) && !paused(t) && !isReviewHeld(t) && !isAsking(t));
   let list = free.filter(t => !nobodyStarts(t));
   let offHeld = free.filter(nobodyStarts);
   let held = open.filter(t => !blocked(t) && paused(t));
@@ -90,9 +93,9 @@ export function eligibleOpen(tasks, { project, assignee } = {}) {
   let standingHere = open.filter(paused);
   if (project) { const set = projectSlugSet(project); standingHere = standingHere.filter(t => set.has(t.project)); }
   if (assignee) standingHere = standingHere.filter(t => t.assignee === assignee);
-  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); reviewing = reviewing.filter(t => set.has(t.project)); offHeld = offHeld.filter(t => set.has(t.project)); }
-  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); reviewing = reviewing.filter(t => t.assignee === assignee); offHeld = offHeld.filter(t => t.assignee === assignee); }
-  return { list, held, reviewing, offHeld, blocked: open.filter(blocked), openIds, paused: pausedBy(standingHere, still) };
+  if (project) { const set = projectSlugSet(project); list = list.filter(t => set.has(t.project)); held = held.filter(t => set.has(t.project)); reviewing = reviewing.filter(t => set.has(t.project)); offHeld = offHeld.filter(t => set.has(t.project)); asking = asking.filter(t => set.has(t.project)); }
+  if (assignee) { list = list.filter(t => t.assignee === assignee); held = held.filter(t => t.assignee === assignee); reviewing = reviewing.filter(t => t.assignee === assignee); offHeld = offHeld.filter(t => t.assignee === assignee); asking = asking.filter(t => t.assignee === assignee); }
+  return { list, held, reviewing, offHeld, asking, blocked: open.filter(blocked), openIds, paused: pausedBy(standingHere, still) };
 }
 
 /** Ids of the tasks an agent has started: a live claim on task:<id>. */
@@ -136,7 +139,7 @@ export function nobodysWork(tasks, { nowMs = Date.now(), unownedMin = 60, projec
   const deps = (t) => (Array.isArray(t.depends_on) ? t.depends_on : []).map(String).filter(d => byId.has(d));
   const off = switchedOffHolder({ gone, claimed });
   const still = standing(tasks);
-  const held = (t) => !off(t) && (!!t.assignee || still.has(String(t.id)) || isReviewHeld(t) || claimed.has(String(t.id)));
+  const held = (t) => !off(t) && (!!t.assignee || still.has(String(t.id)) || isReviewHeld(t) || isAsking(t) || claimed.has(String(t.id)));
   // every open task t waits on, down the chain
   const below = (t) => {
     const seen = new Set([String(t.id)]), queue = deps(t), out = [];
@@ -327,6 +330,9 @@ export function pickForRole({ ready = [], claims = [], owners = [], role, onlyTa
     runnerUp: take[1] ? { id: take[1].id, text: (take[1].text || '').slice(0, 80) } : null, ...base };
 }
 
+/** A question to a person as the lists show it. */
+export const askRow = (t) => ({ id: t.id, project: t.project, question: t.waits.what, by: t.waits.by, since: t.waits.ts });
+
 export function runNext(a = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
@@ -341,10 +347,11 @@ export function runNext(a = {}) {
     if (!r.task && blocked.length) r.why += `; ${blocked.length} blocked`;
     return { ...r, blockedCount: blocked.length, ...(paused.length ? { paused } : {}) };
   }
-  const { list, blocked, reviewing, offHeld, paused } = eligibleOpen(loadTasks().tasks, a);
-  const pausedNote = paused.length ? { paused } : {};
+  const { list, blocked, reviewing, offHeld, asking, paused } = eligibleOpen(loadTasks().tasks, a);
+  const pausedNote = { ...(paused.length ? { paused } : {}), ...(asking.length ? { asking: asking.map(askRow) } : {}) };
   if (!list.length) {
-    return { task: null, ...pausedNote, why: paused.length && !offHeld.length && !reviewing.length
+    return { task: null, ...pausedNote, why: asking.length ? `nothing is ready: ${asking.length} open task(s) here wait for a person's answer (#${asking[0].id}: ${asking[0].waits.what})`
+      : paused.length && !offHeld.length && !reviewing.length
       ? `nothing is ready: ${paused.map(p => p.text).join('; ')}`
       : blocked.length
       ? `nothing is ready: all ${blocked.length} open task(s) here wait on something still open (hub plan shows the chain)`
@@ -423,7 +430,7 @@ export function ownerWaiting(tasks, { today = new Date().toISOString().slice(0, 
 export function runAgenda(a = {}) {
   const today = new Date().toISOString().slice(0, 10);
   const today3 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const { list, held, blocked, reviewing, offHeld, paused } = eligibleOpen(loadTasks().tasks, a);
+  const { list, held, blocked, reviewing, offHeld, asking, paused } = eligibleOpen(loadTasks().tasks, a);
   const sorted = [...list].sort(byUrgency(today3));
   // a date does not stop running because the role holding the task was switched off
   const dated = [...list, ...offHeld].sort(byUrgency(today3));
@@ -440,6 +447,7 @@ export function runAgenda(a = {}) {
     ownerButtons: sorted.filter(isOwner).map(short),
     held: held.map(short),
     ...(paused.length ? { paused } : {}),
+    ...(asking.length ? { asking: asking.map(askRow) } : {}),
     // waiting for the projects they touch to rule: not ready work, and not the owner's hold either
     awaitingReview: reviewing.map(t => ({ ...short(t), waitingOn: (reviewState(t) || { waiting: [] }).waiting })),
     blocked: blocked.map(t => ({ ...short(t), waitingOn: (t.depends_on || []).map(String) })),

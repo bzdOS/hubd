@@ -9,15 +9,20 @@ import { ATTEMPT_OUTCOMES } from '../core/tasks-store.mjs';
 import { runGoal, runHoldsRunAll, runHolds, runHoldsRun, runHoldSet } from '../core/rules-commands.mjs';
 import { runSweep, SWEEP_MIN_S } from '../sweep.mjs';
 import { runNext, runAgenda } from '../core/views-next.mjs';
+import { runTaskAnswer, runTaskAsk } from '../ask.mjs';
 import { renderHolds } from '../holds.mjs';
 import { command } from './registry.mjs';
 import { args, getFlag, done, positionals, die, getFlags, authorOrDie, knownFlags, declareFlags } from './args.mjs';
+
+/* What stands on a person's answer, said before anything else: nobody but a person moves it. */
+const askLines = (r) => (r.asking || []).map(x => `  WAITS FOR A PERSON: #${x.id} ${x.question}  (${x.by}, ${String(x.since).slice(0, 10)}; hub task answer ${x.id} "...")`);
 
 command(['plan', 'trajectory'], () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
   const r = runTrajectory({ project: proj });
   const label = (id) => { const t = r.ready.concat(r.blocked).find(x => String(x.id) === String(id)); return `#${id}${t ? ' ' + (t.text || '').slice(0, 40) : ''}`; };
   console.log(`── TRAJECTORY${proj ? ' · ' + proj : ''} · ${r.generated} ──  open ${r.counts.open} · held ${r.counts.held ?? 0} · external review ${r.counts.awaitingReview ?? 0} · owner ${r.counts.ownerOnly ?? 0} · ready ${r.counts.ready} · blocked ${r.counts.blocked} · depth ${r.counts.depth}${r.counts.cyclic ? ' · ⚠cyclic ' + r.counts.cyclic : ''}`);
+  for (const l of askLines(r)) console.log(l);
   for (const p of r.paused || []) console.log('  PAUSED (not ready): ' + p.text);
   if (r.ownerOnly && r.ownerOnly.length) console.log('  OWNER ONLY (not agent work): ' + r.ownerOnly.map(x => '#' + x.id).slice(0, 12).join(', '));
   if (r.awaitingReview && r.awaitingReview.length) console.log('  AWAITING EXTERNAL REVIEW (not ready; hub task get <id> says who rules): ' + r.awaitingReview.map(x => '#' + x.id).slice(0, 12).join(', '));
@@ -26,6 +31,7 @@ command(['plan', 'trajectory'], () => {
   for (const t of r.ready) console.log(`  #${t.id} [${t.project}] ${t.importance === 'high' ? '! ' : ''}${(t.text || '').slice(0, 70)}`);
   if (r.goal) console.log(r.goal.done ? `\nGOAL #${r.goal.id}: done` : `\nGOAL #${r.goal.id}: ${r.goal.open} open on the way` +
     (r.goal.ready.length ? `; ready now: ${r.goal.ready.map(id => '#' + id).join(' ')}` : '; nothing of it is ready') +
+    (r.goal.asking ? `; waits for a person: ${r.goal.asking.map(id => '#' + id).join(' ')}` : '') +
     (r.goal.off ? `; on a role switched off: ${r.goal.off.map(id => '#' + id).join(' ')}` : '') +
     (r.goal.path.length > 1 ? `\n  path: ${r.goal.path.map(id => '#' + id).join(' → ')}` : ''));
   if (r.criticalPath.length) console.log(`\nCRITICAL PATH (${r.criticalPath.length}): ` + r.criticalPath.map(id => '#' + id).join(' → '));
@@ -111,6 +117,7 @@ command('task', () => {
     console.log(`#${t.id} [${t.project}] ${t.status}${t.importance ? ' · ' + t.importance : ''}${t.deadline ? ' · ⏰' + t.deadline : ''}${t.assignee ? ' · @' + t.assignee : ''}${t.assigneeOff ? ` (${t.assigneeOff})` : ''}`);
     console.log(t.text);
     if (r.paused) console.log(`paused by #${r.paused.root}: ${r.paused.why ? `${r.paused.why} (${r.paused.by}, ${r.paused.ts})` : 'tagged ' + r.paused.tag}`);
+    if (t.waits) console.log(`asks a person: ${t.waits.what}  (${t.waits.by}, ${t.waits.ts})`);
     if (t.cat || (t.tags || []).length) console.log(`cat: ${t.cat || '—'}${(t.tags || []).length ? '   tags: #' + t.tags.join(' #') : ''}`);
     if ((t.resources || []).length) console.log('resources: ' + t.resources.map(x => '⛬' + x).join(' '));
     if (r.review) printReview(r.review);
@@ -184,6 +191,15 @@ command('task', () => {
     if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
     if (r.note) console.log(r.note);
     for (const t of r.tasks) console.log(`Task #${t.id}: ${t.ignored ? 'not moved, ' + t.ignored : stageLine(t)}`);
+  } else if (sub === 'ask' || sub === 'answer') {
+    const AU = `Usage: hub task ${sub} <id> "<${sub === 'ask' ? 'the question, one line' : 'what was decided, one line'}>" --by <you>`;
+    let pos; try { pos = positionals(2, { values: ['--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + AU); }
+    if (pos.length !== 2) die(AU);
+    const by = authorOrDie('--by');
+    let r; try { r = sub === 'ask' ? runTaskAsk({ id: pos[0], question: pos[1], by }) : runTaskAnswer({ id: pos[0], text: pos[1], by }); } catch (e) { die(e.message + '\n' + AU); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    console.log(sub === 'ask' ? `Task #${r.id} waits for a person${r.note ? ` (${r.note})` : ''}: ${r.question}` : `Task #${r.id} is answered and ready again`);
+    for (const x of r.said || []) console.log(x.error ? `  not sent to ${x.role}: ${x.error}` : `  sent to ${x.role}`);
   } else if (sub === 'hold' || sub === 'release') {
     const HU = sub === 'hold' ? 'Usage: hub task hold <id> --why "<whose word, and when>" --by <you>' : 'Usage: hub task release <id> --by <you>';
     let pos; try { pos = positionals(2, { values: sub === 'hold' ? ['--why', '--by'] : ['--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + HU); }
@@ -337,7 +353,7 @@ command(['now', 'whatnext'], () => {
   try { r = runNext({ project: proj || undefined, assignee: assignee || undefined, ...(role ? { for: role, onlyTags, skipTags } : {}) }); }
   catch (e) { die(e.message); }
   if (args.includes('--json')) { console.log(JSON.stringify(r, null, 2)); done(0); }
-  const paused = () => { for (const p of r.paused || []) console.log('paused: ' + p.text); };
+  const paused = () => { for (const l of askLines(r)) console.log(l.trim()); for (const p of r.paused || []) console.log('paused: ' + p.text); };
   if (!r.task) { console.log('nothing to do: ' + r.why); if (!r.why.includes(' paused by #')) paused(); done(0); }
   const t = r.task;
   console.log(`#${t.id} [${t.project}]${t.deadline ? ' \u23f0' + t.deadline : ''}${t.assignee ? ' @' + t.assignee : ''}`);
@@ -444,6 +460,7 @@ command('agenda', () => {
   P('NOBODY HOLDS (high, over an hour old)', r.unowned, x => `#${x.id} [${x.project}] ${x.ageHours}h ${x.text}${x.reason ? ` — ${x.assignee ? '@' + x.assignee + ' ' : ''}${x.reason}` : ''}`);
   P('ON ROLES SWITCHED OFF, open tasks of any importance', r.offRoles, x => `${x.role} ${x.tasks} (${x.high} high)`);
   P('DEADLOCKED (waits on nobody, or in a loop)', r.deadlocks, x => `#${x.id} [${x.project}]${x.assignee ? ' @' + x.assignee : ''} ${x.why}`);
+  for (const l of askLines(r)) console.log('\n' + l.trim());
   P('OVERDUE', r.overdue, line);
   P('DUE SOON', r.dueSoon, line);
   P('OWNER BUTTONS (only a human can press)', r.ownerButtons, line);

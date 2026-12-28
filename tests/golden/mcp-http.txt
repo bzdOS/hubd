@@ -773,6 +773,36 @@
    }
   },
   {
+   "name": "hub_task_ask",
+   "description": "A question only a person can answer, on the task it stops. With `question`: the task is not ready until it is answered, plan, agenda and next name it first, and the chat of its project gets the question once. With `answer` (you pass on what the person decided): the question is gone, the task is ready, its holder and the one who asked are told. Use it instead of writing \"waits for a decision\" into the text.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": [
+       "integer",
+       "string"
+      ]
+     },
+     "question": {
+      "type": "string",
+      "description": "one line in plain words, 300 characters at most"
+     },
+     "answer": {
+      "type": "string",
+      "description": "what was decided, one line"
+     },
+     "by": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "by"
+    ]
+   }
+  },
+  {
    "name": "hub_task_release",
    "description": "Lift the pause of a task (hub_task_hold, or a hold tag): the task and everything that stood under it are ready again. A part that stands because of another task is released there.",
    "inputSchema": {

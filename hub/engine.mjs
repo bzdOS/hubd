@@ -14,6 +14,7 @@ import { runStatus, runGet, runSearch, runKanban, runInbox, runTrajectory } from
 import { runTaskStage } from './lib/core/tasks-stage.mjs';
 import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runPrep, runTaskReview, runAttemptAdd } from './lib/core/tasks-commands.mjs';
 import { runTaskHold, runTaskRelease, runTaskUpdate } from './lib/core/tasks-update.mjs';
+import { runAsk } from './lib/ask.mjs';
 import {
   runHolds, runHoldSet, runHoldsRun, runRules, runOperatorGet, runReflect, runPromote, runLaw, runLawRetire,
 } from './lib/core/rules-commands.mjs';
@@ -128,7 +129,7 @@ const DISPATCH = {
       // what the write warned of is for the writer: said here or nowhere
       ...(r.warnings ? { warnings: r.warnings } : {}) };
   },
-  hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_hold: runTaskHold, hub_task_release: runTaskRelease, hub_task_review: runTaskReview, hub_task_stage: runTaskStage, hub_card_link: runCardLink,
+  hub_task_list: runTaskList, hub_task_update: runTaskUpdate, hub_task_hold: runTaskHold, hub_task_release: runTaskRelease, hub_task_ask: runAsk, hub_task_review: runTaskReview, hub_task_stage: runTaskStage, hub_card_link: runCardLink,
   hub_attempt: runAttemptAdd, hub_task_prep: runTaskPrep, hub_prep: runPrep, hub_holds: runHolds, hub_hold_set: runHoldSet, hub_holds_run: runHoldsRun,
   // what a task cost is hub_stats {task}: it replays the whole ledger, and a read of one task must not
   hub_task_get: runTaskGet,
