@@ -3,6 +3,8 @@
  */
 import fs from 'node:fs';
 import { PROJ, now, slugify } from '../base/env.mjs';
+import { assertPersonalAllowed } from '../base/personal.mjs';
+import { HUB } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
 import { appendHistory, atomicWrite, digestOf } from '../base/fs.mjs';
 import {
@@ -42,6 +44,7 @@ export function runCardSet(a) {
   if (patching && a.digest && String(a.digest).trim()) throw new Error('pass either digest (replace the whole text) or replace/appendLine (patch it), not both');
   if (!patching && (!a.digest || !String(a.digest).trim())) throw new Error('digest required (or replace: [{from, to}] / appendLine to patch the existing one)');
   const slug = slugify(pname);
+  assertPersonalAllowed(HUB, slug);
   const prev = readCard(pname);
   const oldDigest = digestOf(prev);
   /* A dated line is an event, and an event belongs in the journal. This is how a snapshot turns
@@ -105,6 +108,8 @@ export function runSectionAdd(a = {}) {
   const raw = String(a.text ?? '').trim();
   if (!raw) throw new Error('text required: the one line to append');
   const by = requireAuthor(a.by ?? a.agent, 'by');
+  const targetSlug = slugify(project);
+  assertPersonalAllowed(HUB, targetSlug);
   const cfg = sectionsConfig();
   const want = String(a.section ?? '').trim();
   if (!want) throw new Error('section required: a key (' + cfg.map(s => s.key).join(' | ') +

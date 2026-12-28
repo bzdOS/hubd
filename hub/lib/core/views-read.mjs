@@ -7,6 +7,8 @@ import { deliveries, DELIVERY, MAIL_LIMIT } from '../mail.mjs';
 import { PROJ, now, parseTs, slugify } from '../base/env.mjs';
 import { digestOf, readDir, readText } from '../base/fs.mjs';
 import { RESERVED_CARDS, canonProject, namespaceHint, projectSlugSet, readCard } from './cards-read.mjs';
+import { filterPersonalSlugs, isPersonalProject, personalHere } from '../base/personal.mjs';
+import { HUB } from '../base/env.mjs';
 import { goalClosure, ownerRoles, projectGoal } from './rules-read.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';
 import { digestLag, journalEntries, journalSince, journalTail, lastJournalByProject } from './journal-read.mjs';
@@ -20,12 +22,13 @@ export function runStatus(a = {}) {
   const db = loadTasks();
   const files = readDir(PROJ).filter(f => f.endsWith('.md') && !RESERVED_CARDS.has(f.replace(/\.md$/, '')));
   const projects = files.map(f => {
+    const slug = f.replace('.md', '');
+    if (isPersonalProject(HUB, slug) && !personalHere(HUB)) return null;
     const c = readText(path.join(PROJ, f)) ?? '';
     const digest = (digestOf(c) || '').slice(0, 300);
     // hub_card_set cards write `- set:`, not `- synced:` — they used to show '?' here
     // (and never count as stale in runBrief). Either timestamp is a last touch.
     const synced = (c.match(/- (?:synced|set): ([^\n]+)/) || [])[1] || '?';
-    const slug = f.replace('.md', '');
     const openTasks = db.tasks.filter(t => t.project === slug && t.status === 'open').length;
     // Extract auto-detected metrics from Facts (auto) section
     const version = (c.match(/- version: ([^\n]+)/) || [])[1] || null;
@@ -42,7 +45,7 @@ export function runStatus(a = {}) {
     const lag = digestLag(syncedTs, lastJournal[slug], staleDays);
     if (lag) p.digestStale = lag;
     return p;
-  });
+  }).filter(Boolean);
   return { projects, recentJournal: journalTail(null, 10) };
 }
 
@@ -65,6 +68,8 @@ export function runSearch(a) {
   const hits = [];
   const cards = readDir(PROJ).filter(f => f.endsWith('.md'));
   for (const f of cards) {
+    const slug = f.replace(/\.md$/, '');
+    if (isPersonalProject(HUB, slug) && !personalHere(HUB)) continue;
     const c = readText(path.join(PROJ, f)) ?? '';
     c.split('\n').forEach((line, i) => {
       if (line.toLowerCase().includes(q)) hits.push({ where: f + ':' + (i + 1), line: line.trim().slice(0, 200) });

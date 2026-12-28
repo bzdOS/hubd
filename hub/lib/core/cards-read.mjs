@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, PROJ, RESOURCES, escRe, now, parseTs, slugify } from '../base/env.mjs';
 import { readDir, readObject, readText } from '../base/fs.mjs';
+import { assertPersonalAllowed, filterPersonalSlugs, isPersonalProject, personalHere } from '../base/personal.mjs';
 
 export function markerFiles(dir) {
   const candidates = ['README.md', 'tasks.md', 'TODO.md', 'PLAN.md'];
@@ -53,6 +54,8 @@ export function projectSlugSet(name) {
 
 export function cardPath(name) { return path.join(PROJ, slugify(name) + '.md'); }
 export function readCard(name) {
+  const slug = slugify(name || '');
+  assertPersonalAllowed(HUB, slug);
   const p = cardPath(name);
   return readText(p);
 }
@@ -146,6 +149,7 @@ export function projectCards({ includeReserved = false } = {}) {
   for (const f of readDir(PROJ).filter(f => f.endsWith('.md'))) {
     const slug = f.replace(/\.md$/, '');
     if (!includeReserved && RESERVED_CARDS.has(slug)) continue;
+    if (isPersonalProject(HUB, slug) && !personalHere(HUB)) continue;
     const text = readText(path.join(PROJ, f));
     if (text !== null) out.push({ slug, text });
   }

@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import { checkReflect, isWaitingTurn, readReflect, renderReflect, splitReflect } from '../reflect.mjs';
 import { DEFECT_LINES } from '../defect.mjs';
-import { JOURNAL_NODE, PROJ, TASK_EVENTS, now, parseTs, slugify } from '../base/env.mjs';
+import { HUB, JOURNAL_NODE, PROJ, TASK_EVENTS, now, parseTs, slugify } from '../base/env.mjs';
+import { assertPersonalAllowed } from '../base/personal.mjs';
 import { assertProse, requireAuthor } from '../base/guard.mjs';
 import { atomicWrite, withLock } from '../base/fs.mjs';
 import { cardPath, handoffOf, liveHeading, projectSlugSet, readCard, renderHandoff, sectionBody } from './cards-read.mjs';
@@ -196,6 +197,7 @@ export function runReport(a) {
   const project = a.project || 'general';
   const slug = slugify(project);
   const by = requireAuthor(a.by ?? a.agent, 'by');
+  assertPersonalAllowed(HUB, slug);
   const kindBad = badRecordKind(a.kind || 'note');
   if (kindBad) throw new Error(`report: bad kind ${JSON.stringify(String(a.kind))}: ${kindBad} (use a short word like note, done, blocked)`);
   assertProse(a.text, 'report');

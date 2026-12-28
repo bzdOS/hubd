@@ -1,6 +1,8 @@
 /**\n * journal-write.mjs — how an entry gets into the journal, the private and reflection logs and the card log.\n */
 import path from 'node:path';
 import { HUB, JOURNAL, JOURNAL_NODE, VERSION } from '../base/env.mjs';
+import { isPersonalProject, personalHere, personalJournalFile, PERSONAL_JOURNAL_DIR } from '../base/personal.mjs';
+import fs from 'node:fs';
 import { appendWhole, rotateSegment, shareMode, withLock } from '../base/fs.mjs';
 import { ownerRoles } from './rules-read.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './env-checks.mjs';
@@ -48,16 +50,21 @@ export function touchPresenceIfOwner(agent) {
 
 export function journalAppend(entry) {
   if (entry && entry.agent) touchPresenceIfOwner(entry.agent);
-  withLock(JOURNAL, () => {
+  const personal = !!(entry && entry.project && isPersonalProject(HUB, entry.project) && personalHere(HUB));
+  const target = personal ? personalJournalFile(HUB, JOURNAL_NODE) : JOURNAL;
+  if (personal) fs.mkdirSync(path.join(HUB, PERSONAL_JOURNAL_DIR), { recursive: true });
+  withLock(target, () => {
     try {
       // unique name — never over an existing month-archive (was silent data loss); see rotateSegment
-      rotateSegment(JOURNAL, (ym, n) => path.join(HUB, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
+      rotateSegment(target, (ym, n) => personal
+        ? path.join(HUB, PERSONAL_JOURNAL_DIR, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`)
+        : path.join(HUB, `journal.${JOURNAL_NODE}-${ym}${n > 1 ? '.' + n : ''}.jsonl`));
     } catch {}
     // Stamp the writer's version (writerVersions() explains why the log is the only place this
     // can live). An entry that already carries one keeps it: a forwarded or replayed line
     // describes the hubd that ORIGINALLY wrote it, not the one passing it along.
-    appendWhole(JOURNAL, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n');
-    shareMode(JOURNAL);
+    appendWhole(target, JSON.stringify(entry && entry.v ? entry : { ...entry, v: VERSION }) + '\n');
+    shareMode(target);
   });
 }
 export function cardLogAppend(entry) {

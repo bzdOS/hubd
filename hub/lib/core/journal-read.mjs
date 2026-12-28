@@ -123,10 +123,18 @@ export function appendTaskEvent(ev) {
 
 /* ── Journal ── */
 export function journalFiles() {
-  return readDir(HUB)
+  const top = readDir(HUB)
     .filter(f => /^journal.*\.jsonl$/.test(f))
     .sort()
     .map(f => path.join(HUB, f));
+  let personal = [];
+  try {
+    personal = readDir(path.join(HUB, 'personal'))
+      .filter(f => /^journal.*\.jsonl$/.test(f))
+      .sort()
+      .map(f => path.join(HUB, 'personal', f));
+  } catch {}
+  return top.concat(personal).sort();
 }
 
 /* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the

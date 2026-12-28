@@ -2,7 +2,8 @@
 import { signTaskEvent } from '../keys.mjs';
 import { checkPrep, prepState, prepQueue, prepEffect, textMark } from '../prep.mjs';
 import { looksLikeDefect } from '../defect.mjs';
-import { JOURNAL_NODE, TASK_EVENTS, TASK_ID_PREFIX, now, oneLine, slugify } from '../base/env.mjs';
+import { HUB, JOURNAL_NODE, TASK_EVENTS, TASK_ID_PREFIX, now, oneLine, slugify } from '../base/env.mjs';
+import { assertPersonalAllowed } from '../base/personal.mjs';
 import { assertNoLeak, assertProse, requireAuthor } from '../base/guard.mjs';
 import { withLock } from '../base/fs.mjs';
 import { canonProject, projectSlugSet } from './cards-read.mjs';
@@ -145,9 +146,11 @@ export function runTaskAdd(a) {
     if (a.assignee) refuseOffRole(a.assignee, 'a task');
     const owner = a.assignee ? null : projectHeadFor(a.project);
     if (owner && owner.warning) hints.push(owner.warning);
+    const project = canonProject(a.project);
+    assertPersonalAllowed(HUB, project);
     const t = {
       // New work lands on the canonical slug, so an alias never grows a fresh backlog of its own.
-      id, project: canonProject(a.project), text: a.text,
+      id, project, text: a.text,
       importance: a.importance || 'normal', deadline: resolveDeadline(a.deadline),
       cat: norm.cat, tags: norm.tags, assignee: a.assignee || (owner && owner.head) || null, status: 'open',
       created: now(), by: author,

@@ -777,6 +777,44 @@ state_exclude() {
   } > "$ex.hubd"
   if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
 }
+
+# Personal paths: listed in personal-paths, stored in a separate .personal.git on nodes that keep
+# them. The common mesh must never index or carry them. Excluded like state, in its own block.
+personal_paths() {
+  [ -f personal-paths ] || return 0
+  sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' personal-paths | grep -v '^$'
+}
+personal_exclude() {
+  ex=.git/info/exclude
+  pp="$(personal_paths)"
+  { sed '/^# hubd-personal begin$/,/^# hubd-personal end$/d' "$ex" 2>/dev/null
+    if [ -n "$pp" ]; then
+      echo '# hubd-personal begin'
+      printf '%s
+' "$pp" | while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        case "$p" in /*) echo "$p" ;; *) echo "/$p" ;; esac
+      done
+      echo '# hubd-personal end'
+    fi
+  } > "$ex.hubd"
+  if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
+}
+# A personal path still tracked in the common mesh index: transfer removes it, not sync.
+personal_index_conflicts() {
+  pp="$(personal_paths)"
+  [ -n "$pp" ] || return 0
+  bad=""
+  printf '%s
+' "$pp" | while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="${p%/}"
+    if git ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git ls-files -- "$p" "$p/" | grep -q .; then
+      printf '%s
+' "$p"
+    fi
+  done
+}
 tracked() { git ls-files --error-unmatch -- ":(literal)$1" >/dev/null 2>&1; }
 # Peers' files from their refs to the paths they have always had. A file the branch still carries
 # is the branch's. A ref older than the one already laid is left alone.
@@ -853,8 +891,17 @@ if [ -z "$IS_COLD" ] && git remote | grep -qx origin && [ -n "$(state_on)" ]; th
 fi
 if [ -z "$IS_COLD" ]; then
   state_exclude
+  personal_exclude
   # this node's state leaves the branch; the files stay on disk
   [ -z "$STATE_MOVE" ] || own_state | while IFS= read -r p; do git rm -q --cached --ignore-unmatch -- ":(literal)$p"; done
+fi
+# A personal path still tracked in the common mesh index: transfer removes it, not exchange.
+PERS_CONFLICTS="$(personal_index_conflicts 2>/dev/null || true)"
+if [ -n "$PERS_CONFLICTS" ]; then
+  echo "mesh-sync: REFUSED — personal path(s) are tracked in the common mesh index (transfer removes them, not exchange):" >&2
+  printf '    %s
+' $PERS_CONFLICTS >&2
+  exit 4
 fi
 
 # What was staged is compared with what the commit holds, blob by blob: a file written again after
