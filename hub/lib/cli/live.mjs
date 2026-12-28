@@ -129,13 +129,13 @@ command('role', () => {
 
 /* `hub lead` — who answers a person in a project's chat (answerer.mjs decides, duty.json holds the names). */
 command('lead', () => {
-  const LU = 'Usage: hub lead [<project>] [--json]  |  hub lead <project> <role>|--clear --by <you>  |  hub lead --duty <role>|--clear [--after <minutes>] --by <you>';
-  let pos; try { pos = positionals(1, { values: ['--by', '--duty', '--after'], booleans: ['--json', '--clear'] }); } catch (e) { die(e.message + '\n' + LU); }
+  const LU = 'Usage: hub lead [<project>] [--json]  |  hub lead <project> <role>|--clear --by <you>  |  hub lead --duty <role>|--clear [--after <minutes>] [--scope <project>,...] --by <you>';
+  let pos; try { pos = positionals(1, { values: ['--by', '--duty', '--after', '--scope'], booleans: ['--json', '--clear'] }); } catch (e) { die(e.message + '\n' + LU); }
   if (pos.length > 2) die(LU);
-  const clear = args.includes('--clear'), duty = getFlag('--duty'), after = getFlag('--after');
+  const clear = args.includes('--clear'), duty = getFlag('--duty'), after = getFlag('--after'), scope = getFlag('--scope');
   let r; try {
-    r = pos[1] || clear || duty != null || after != null
-      ? runLeadSet({ project: pos[0], role: pos[1], duty: typeof duty === 'string' ? duty : undefined, onDuty: duty != null, clear, after: after ?? undefined, by: authorOrDie('--by') })
+    r = pos[1] || clear || duty != null || after != null || scope != null
+      ? runLeadSet({ project: pos[0], role: pos[1], duty: typeof duty === 'string' ? duty : undefined, onDuty: duty != null, clear, after: after ?? undefined, scope: scope ?? undefined, by: authorOrDie('--by') })
       : runLead({ project: pos[0] });
   } catch (e) { die(e.message + (e.usage ? '\n' + LU : '')); }
   if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }

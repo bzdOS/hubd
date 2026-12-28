@@ -18,6 +18,12 @@ a version here never migrates or deletes data.
 - **A chat is synced at once.** Such a message, and a device's push taken by `device-gate.sh`, leave an empty file
   `sync-now` (under `.qstate/`, in the common repository) that a scheduler can watch instead of waiting for its
   timer: docs/recipes.md has the systemd unit.
+- **`hub duty` and `hub task linked`: one list for the role on duty.** `hub duty` puts what moves for nobody in one
+  order: people's letters without an answer, tasks nobody holds or held by a role switched off, ready tasks without
+  movement for three days, tasks whose dependencies nobody has looked at. Each row names the command of every
+  outcome; `--stats` is the count and the age of the oldest. `hub task linked <id>` says the dependencies were
+  looked at, until the text of the task changes. `hub lead --duty <role> --scope <project>,...` keeps the duty, its
+  list and the letters it is handed to these projects.
 
 - **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
   phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question

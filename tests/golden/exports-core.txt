@@ -248,6 +248,7 @@ runStatus function
 runSync function
 runTaskAdd function
 runTaskGet function
+runTaskLinked function
 runTaskList function
 runTaskPrep function
 runTaskRetag function

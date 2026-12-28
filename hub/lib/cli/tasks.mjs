@@ -1,6 +1,6 @@
 // cli/tasks.mjs — task commands: tasks, attempts, holds, goals, prep and what to do next.
 import { runTrajectory } from '../core/views-read.mjs';
-import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep } from '../core/tasks-commands.mjs';
+import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep, runTaskLinked } from '../core/tasks-commands.mjs';
 import { TASK_CATS } from '../core/tasks-fields.mjs';
 import { runTaskUpdate, runTaskRetag, runTaskHold, runTaskRelease, runTaskPauseText } from '../core/tasks-update.mjs';
 import { runTaskStage } from '../core/tasks-stage.mjs';
@@ -11,6 +11,7 @@ import { runSweep, SWEEP_MIN_S } from '../sweep.mjs';
 import { runNext, runAgenda } from '../core/views-next.mjs';
 import { runTaskAnswer, runTaskAsk } from '../ask.mjs';
 import { renderHolds } from '../holds.mjs';
+import { runDuty } from '../duty.mjs';
 import { command } from './registry.mjs';
 import { args, getFlag, done, positionals, die, getFlags, authorOrDie, knownFlags, declareFlags } from './args.mjs';
 
@@ -134,6 +135,13 @@ command('task', () => {
       if (rows.length) console.log(`${label}: ` + rows.map(x => `#${x.id} (${x.status})`).join(', '));
     }
     if (r.standing) printThread(r);
+  } else if (sub === 'linked') {
+    const LU = 'Usage: hub task linked <id> --by <you> [--json]';
+    let pos; try { pos = positionals(2, { values: ['--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + LU); }
+    if (!pos[0]) die(LU);
+    let r; try { r = runTaskLinked({ id: pos[0], by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    console.log(`Task #${r.id} [${r.project}] links reviewed by ${r.links.by} ${r.links.ts}` + (r.was && r.was.by ? ` (was ${r.was.by} ${r.was.ts || ''})` : ''));
   } else if (sub === 'prep') {
     /* The prep of one task, as hub_task_prep writes it. --step, --file and --trap repeat, one value
      * each and taken whole: a step is a sentence, and splitting it at its commas (as the list flags
@@ -232,7 +240,7 @@ command('task', () => {
       ? `Moved ${r.moved}/${r.count} off-enum categories into tags${r.failed.length ? ' (failed: #' + r.failed.join(' #') + ')' : ''}`
       : `${r.count} task(s) carry an off-enum cat. Re-run with --apply --by <you> to move them into tags (append-only, nothing is rewritten).`);
   } else {
-    die('task subcommands: add, get, update, done, list, hold, release, pause-text, review, stage, retag');
+    die('task subcommands: add, get, update, done, list, hold, release, pause-text, review, stage, linked, prep, retag');
   }
   done(0);
 });
@@ -448,6 +456,26 @@ command('prep', () => {
   if (r.effect) for (const [k, b] of Object.entries(r.effect))
     console.log(`${k}: ${b.turns} turn(s) on ${b.tasks} task(s) in ${r.windowDays} days` + (b.turns ? ` — done ${b.doneShare}%, ended on the dispatch ${b.returnShare}%` : ''));
   if (r.rows.length) console.log(r.how);
+  done(0);
+});
+
+command('duty', () => {
+  const DU = 'Usage: hub duty [--json] [--limit N] [--stats]';
+  declareFlags('--json', '--limit', '--stats');
+  try { positionals(1, { values: ['--limit'], booleans: ['--json', '--stats'] }); } catch (e) { die(e.message + '\n' + DU); }
+  const lim = getFlag('--limit');
+  const limit = typeof lim === 'string' ? parseInt(lim, 10) : 10;
+  if (!(limit > 0)) die('--limit is a whole number\n' + DU);
+  const r = runDuty({ limit });
+  if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+  const c = r.counts;
+  console.log(r.total ? `${r.total} on the duty list, the oldest ${r.oldest}: ${c.letter} letter(s), ${c.unowned} with nobody, ${c.stuck} without movement, ${c.unlinked} with dependencies not looked at` : 'nothing on the duty list');
+  if (args.includes('--stats')) done(0);
+  for (const x of r.rows) {
+    console.log(`\n${(x.kinds || [x.kind]).join(', ')}  ${x.kind === 'letter' ? x.id : '#' + x.id} [${x.project}]${x.from ? ' from ' + x.from : ''}${x.assignee ? ' @' + x.assignee : ''}  ${x.age}${x.holds ? `, holds up ${x.holds}` : ''}\n  ${x.text}`);
+    for (const o of x.outcomes) console.log('  ' + o);
+  }
+  if (r.total > r.rows.length) console.log(`\n${r.total - r.rows.length} more (--limit <n>)`);
   done(0);
 });
 

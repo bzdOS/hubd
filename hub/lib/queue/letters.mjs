@@ -76,9 +76,10 @@ export function openLetters(root, { project = null, nowMs = Date.now() } = {}) {
   return out;
 }
 
-/** duty.json: {role, handoffMin, leads: {project: role}}. */
+/** duty.json: {role, handoffMin, projects: [the duty keeps to these, all when absent], leads: {project: role}}. */
 export const dutyFile = () => path.join(HUB, 'duty.json');
 export const dutyConfig = () => readObject(dutyFile(), {});
+export const onDutyFor = (duty, project) => !Array.isArray(duty.projects) || duty.projects.includes(project);
 
 /* When a role was last seen on this node or by another's roster: a heartbeat within its term, or a
  * wait on its queue going on now. */
@@ -113,7 +114,7 @@ function factsOf(root, project, nowMs) {
   const sessions = rows.filter(r => r.cwd && presenceAlive(r, nowMs) && reg.get(slugify(r.role || r.agent))?.rank !== 'worker' &&
     !owners.includes(r.role || r.agent) && resolveContext(r.cwd).project === project)
     .map(r => ({ role: r.role || r.agent, seen: ms(r.last_seen) ?? 0 }));
-  const e = { at: nowMs, duty: duty.role && !roleOffState(duty.role, reg) ? duty : { ...duty, role: null }, sessions,
+  const e = { at: nowMs, duty: duty.role && onDutyFor(duty, project) && !roleOffState(duty.role, reg) ? duty : { ...duty, role: null }, sessions,
     lead: leadRole && !roleOffState(leadRole, reg) ? { role: leadRole, seen, here: seen != null } : null };
   facts.set(root + '\n' + project, e);
   return e;

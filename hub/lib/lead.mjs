@@ -31,23 +31,27 @@ export function leadLine(p) {
 }
 
 /** Name or clear the lead of a project, or the role on duty with the minutes a letter waits for each. */
-export function runLeadSet({ project, role, duty, onDuty = false, clear = false, after, by } = {}) {
+export function runLeadSet({ project, role, duty, onDuty = false, clear = false, after, scope, by } = {}) {
   const who = requireAuthor(by, 'by');
   const bad = (m) => { throw Object.assign(new Error(m), { usage: true }); };
   if (onDuty ? project : !project) bad(onDuty ? 'one of the two: a project, or --duty' : 'which project?');
   const name = onDuty ? duty : role;
-  if (!!name === clear && !(onDuty && after != null)) bad('a role, or --clear');
+  if (scope != null && !onDuty) bad('--scope goes with --duty');
+  if (!!name === clear && !(onDuty && (after != null || scope != null))) bad('a role, or --clear');
   if (name) { assertRole(name); refuseOffRole(name, 'a chat'); }
   const min = after == null ? null : Number(after);
   if (min != null && !(Number.isInteger(min) && min > 0)) bad('--after is a whole number of minutes');
+  const projects = scope == null ? null : String(scope).split(',').map(s => s.trim()).filter(Boolean).map(canonProject);
   const slug = onDuty ? null : canonProject(project);
   if (slug && !projectCards().some(c => c.slug === slug)) throw new Error(`no project "${project}": hub status lists them`);
+  for (const p of projects || []) if (!projectCards().some(c => c.slug === p)) throw new Error(`no project "${p}": hub status lists them`);
   const said = withLock(dutyFile(), () => {
     const d = dutyConfig();
-    if (onDuty) { if (clear) delete d.role; else if (name) d.role = slugify(name); if (min != null) d.handoffMin = min; }
+    if (onDuty) { if (clear) delete d.role; else if (name) d.role = slugify(name); if (min != null) d.handoffMin = min;
+      if (projects) { if (projects.length) d.projects = projects; else delete d.projects; } }
     else { d.leads = { ...(d.leads || {}) }; if (clear) delete d.leads[slug]; else d.leads[slug] = slugify(name); }
     atomicWrite(dutyFile(), JSON.stringify(d, null, 1) + '\n');
-    return onDuty ? (d.role ? `${d.role} answers where nobody is; a letter is handed on after ${handoffMinutes(d)} min` : `nobody on duty; a letter is handed on after ${handoffMinutes(d)} min`)
+    return onDuty ? (d.role ? `${d.role} answers where nobody is${d.projects ? ' (' + d.projects.join(', ') + ')' : ''}; a letter is handed on after ${handoffMinutes(d)} min` : `nobody on duty; a letter is handed on after ${handoffMinutes(d)} min`)
       : d.leads[slug] ? `${d.leads[slug]} answers in the chat of ${slug}` : `${slug} has no lead of its own: its head or the live session in its folder answers`;
   });
   journalAppend({ ts: now(), project: slug || 'general', agent: who, kind: 'note', text: `lead: ${said}` });

@@ -8,7 +8,7 @@ export const FAMILIES = {
   ops: ['upgrade', 'init', 'doctor', 'setup', 'secret', 'harvest', 'prompts', 'gc', 'cold', 'sync', 'install-hook', '_commit-hook', 'demo', 'serve'],
   views: ['status', 'brief', 'inbox', 'whereami', 'where', 'board', 'recall', 'reflect', 'rules', 'operator', 'audit', 'lint', 'sense', 'noise'],
   journal: ['log', 'watch', 'reactions', 'report', 'decide', 'next'],
-  tasks: ['task', 'attempt', 'goal', 'sweep', 'now', 'whatnext', 'holds', 'prep', 'agenda', 'plan', 'trajectory'],
+  tasks: ['task', 'attempt', 'goal', 'sweep', 'now', 'whatnext', 'holds', 'prep', 'agenda', 'plan', 'trajectory', 'duty'],
   live: ['claim', 'release', 'heartbeat', 'presence', 'key', 'freeze', 'unfreeze', 'role', 'lead'],
   cards: ['absorb', 'cards', 'card', 'resource', 'res', 'graph', 'section', 'sections'],
   money: ['usage', 'sessions', 'price', 'stats', 'records'],
