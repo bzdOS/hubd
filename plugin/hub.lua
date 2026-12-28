@@ -141,6 +141,7 @@ local KIND_WORDS = {
     verdict = words("verdict", "\u{0432}\u{0435}\u{0440}\u{0434}\u{0438}\u{043A}\u{0442}"),
     handoff = words("handoff", "\u{043F}\u{0435}\u{0440}\u{0435}\u{0434}\u{0430}\u{0447}\u{0430}"),
     broken = words("broken", "\u{0441}\u{043B}\u{043E}\u{043C}\u{0430}\u{043D}\u{043E}"),
+    records = words("record", "\u{0440}\u{0435}\u{043A}\u{043E}\u{0440}\u{0434}"),
 }
 
 -- reviews:start
@@ -1836,6 +1837,49 @@ local function machines_data(events, tail, now)
     return n > 0 and { n = n } or nil
 end
 
+-- news:start
+--   purpose: The journal lines the feeds show. A line of kind "records" stands in
+--            the morning report as the record of the day and is not news again.
+--   input:   journal tail
+--   output:  the lines of every other kind
+--   sideEffects: none
+-- news:end
+local function news(tail)
+    local out = {}
+    for _, line in ipairs(tail) do
+        if line.kind ~= "records" then
+            out[#out + 1] = line
+        end
+    end
+    return out
+end
+
+-- Where `hub records --publish` writes, and how far back the report looks for it.
+local RECORDS_ROOM, RECORDS_TAIL = "!hub-general:hubd", 200
+
+-- record_rows:start
+--   purpose: The record of the day as rows of the morning report: the lines of
+--            kind "records" written within the last day that tell of the newest
+--            day any of them tells of.
+--   input:   journal tail of the records' room, hub_now() stamp
+--   output:  array of rows, oldest first; empty when nothing was beaten
+--   sideEffects: none
+-- record_rows:end
+local function record_rows(tail, now)
+    local moment, rows, day = minute_of(now), {}, nil
+    for i = #tail, 1, -1 do
+        local line = tail[i]
+        local at = line.kind == "records" and minute_of(line.ts)
+        if at and moment - at < DAY then
+            day = day or line.day
+            if line.day == day then
+                table.insert(rows, 1, { kind = "records", kindWord = KIND_WORDS.records, text = line.text or "" })
+            end
+        end
+    end
+    return rows
+end
+
 -- resources_graph:start
 --   purpose: A part of the resource cards of the whole hub: a page of them, or
 --            one card with what is linked to it. A host that knows the
@@ -2044,7 +2088,7 @@ function hub_widget_view(room_id)
     end
     local room = room_id or ""
     local events = hub_room_events(room)
-    local tail = hub_journal_tail(room)
+    local tail = news(hub_journal_tail(room))
     local present = hub_presence(PRESENT_WITHIN_SECS)
     local people = people_data(present)
     local laws = hub_laws(room)
@@ -2055,6 +2099,12 @@ function hub_widget_view(room_id)
     local kanban = kanban_data(cards, present, reviews(all_events), hub_now())
     local tempo = tempo_data(cards, all_events, hub_now())
     local morning = filled(tail, digest_data(tail))
+    if morning then
+        -- the records are of the whole hub, so every room's report opens with them
+        for i, row in ipairs(record_rows(hub_journal_tail(RECORDS_ROOM, RECORDS_TAIL), hub_now())) do
+            table.insert(morning.rows, i, row)
+        end
+    end
     if morning and tempo then
         morning.closed_today, morning.blocked = tempo.today, tempo.blocked
         morning.critical_path = graph_data(cards.items).critical_path
@@ -2348,7 +2398,7 @@ function ACTIONS.whatsnew(args)
     local project = named_project(args)
     local room = project and ("!hub-" .. project .. ":hubd") or "!hubd-hub:hubd"
     return {
-        journal = journal_rows(hub_journal_tail(room, args.limit and math.floor(args.limit))),
+        journal = journal_rows(news(hub_journal_tail(room, args.limit and math.floor(args.limit)))),
         tasks = hub_task_cards(room).items,
     }
 end

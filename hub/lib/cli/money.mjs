@@ -2,7 +2,7 @@
 import { runUsageAdd, runUsage } from '../usage.mjs';
 import { runSessionsIngest } from '../sessions.mjs';
 import { runPricePull, runPriceMap, runPriceList, runStats } from '../stats.mjs';
-import { runRecords, formatRecordsHuman } from '../records.mjs';
+import { runRecords, formatRecordsHuman, publishRecords } from '../records.mjs';
 import { command } from './registry.mjs';
 import { args, authorOrDie, getFlag, die, done, positionals } from './args.mjs';
 
@@ -157,7 +157,19 @@ command('stats', () => {
 
 command('records', () => {
   const val = (k) => { const v = getFlag(k); if (v === true) die(`${k} needs a value`); return v || undefined; };
-  const r = runRecords({ day: val('--day'), project: val('-p') || val('--project') });
+  const day = val('--day'), project = val('-p') || val('--project');
+  if (args.includes('--publish')) {
+    if (day || project) die('--publish takes no --day and no project: it writes the last completed day of the whole hub');
+    let out;
+    // a reaction rule reads exit 1 as "nothing to do"; a write that failed must not pass for that
+    try { out = publishRecords(); } catch (e) { console.error('Error: ' + e.message); process.exit(2); }
+    if (!out.entry) done(1);
+    // not the line's own words: a reaction journals the first line printed, and the feed would say it twice
+    console.log(args.includes('--json') ? JSON.stringify(out.entry)
+      : `journal: kind records for ${out.day} (${out.entry.records.map(x => x.id).join(', ')})`);
+    done(0);
+  }
+  const r = runRecords({ day, project });
   if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
   console.log(formatRecordsHuman(r));
   done(0);

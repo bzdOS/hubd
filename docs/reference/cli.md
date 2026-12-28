@@ -56,7 +56,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`price`](#price) | list prices, to put a notional price on the ledger |
 | [`noise`](#noise) | the journal, card log, reflections and queues of a window: entries a day by kind, and the share of decisions |
 | [`stats`](#stats) | what the sessions cost per task, model, role or day, and what came of it |
-| [`records`](#records) | day records, streaks and milestones from the journal (local time; no task text/paths/addresses) |
+| [`records`](#records) | day records, streaks and milestones from the journal (local time; no task text/paths/addresses); one journal line (kind records) on the records the last completed day beat; exit 1 when there is none |
 | [`rules`](#rules) | the team's rules (AGENTS.md), or add one |
 | [`operator`](#operator) | the operator's card |
 | [`lint`](#lint) | the hub against its rules; exit 1 on findings |
@@ -340,6 +340,9 @@ Also: `hub res`
 ## records
 
 - `hub records [--json] [-p <proj>] [--day <YYYY-MM-DD>]` — day records, streaks and milestones from the journal (local time; no task text/paths/addresses)
+- `hub records --publish [--json]` — one journal line (kind records) on the records the last completed day beat; exit 1 when there is none
+
+  for a reaction rule of one node; a day and measure already told is not told again
 
 ## rules
 
@@ -525,6 +528,7 @@ The commands each flag appears with, in their usage lines.
 | `--project` | [recall](#recall), [reflect](#reflect), [task](#task) |
 | `--promote` | [reflect](#reflect) |
 | `--prompt` | [setup](#setup) |
+| `--publish` | [records](#records) |
 | `--reason` | [reflect](#reflect) |
 | `--ref` | [log](#log) |
 | `--reflect` | [report](#report) |

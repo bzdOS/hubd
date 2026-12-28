@@ -86,6 +86,21 @@ const CASES = {
     return c;
   })(),
   linked: filled([card('a-1'), card('a-2', { depends_on: ['a-1'], status: 'in_progress' }), card('a-3', { closed: true })]),
+  // the record of the day, written by `hub records --publish` into the general project
+  records: (() => {
+    const c = filled([card('a-1')]);
+    const told = (day, ts, text) => ({ kind: 'records', agent: 'records@hub', project: 'general', day, ts, text });
+    const newest = told('2027-01-02', '2027-01-03 01:00', 'Record of 2027-01-02: agents 5');
+    c.tail.push(newest);
+    c.general = [told('2027-01-01', '2027-01-02 23:00', 'Record of 2027-01-01: agents 4'), newest,
+      told('2027-01-02', '2027-01-03 02:00', 'Record of 2027-01-02: decisions 7')];
+    return c;
+  })(),
+  stale: (() => {
+    const c = filled([card('a-1')]);
+    c.general = [{ kind: 'records', project: 'general', day: '2027-01-01', ts: '2027-01-02 09:00', text: 'Record of 2027-01-01: agents 4' }];
+    return c;
+  })(),
   // linked tasks of the room's own project stand on its map
   mapped: filled([card('a-1', { project: 'demo' }), card('a-2', { project: 'demo', status: 'in_progress', depends_on: ['a-1'] })]),
 };
@@ -153,6 +168,12 @@ if map then
   print("volume", said(map_of(hub_widget_view("!hub-demo:hubd"))))
   print("unsaid", tostring(pcall(hub_call, "map_view", {})))
 end
+for _, w in ipairs(view.widgets) do
+  if w.role == "morning" or w.role == "whatsnew" or w.role == "journal" then
+    for _, row in ipairs(w.data.rows or w.data.entries) do print("row-" .. w.role, row.kind, row.text) end
+  end
+end
+for _, row in ipairs(hub_call("whatsnew", {}).journal) do print("row-action", row.kind, row.text) end
 print("actions", #view.actions)
 for _, w in ipairs(view.widgets) do
   if w.role == "kanban" then print("opens", w.on and w.on.onOpen and w.on.onOpen.action or "-") end
@@ -275,6 +296,16 @@ if (lua) {
   const graph = linked.widgets.find((w) => w.role === 'graph');
   ok(graph?.type === 'GraphView' && graph.edges === 1 && graph.items >= 2, 'tasks with links: a graph with its edge and tasks');
   ok(linked.widgets.some((w) => w.column === 'open' && w.work >= 1), 'a task in progress is named for the work column');
+
+  const records = run('records', CASES.records);
+  ok(records.lines('row-morning').slice(0, 3).join(';') === 'records | Record of 2027-01-02: agents 5;'
+    + 'records | Record of 2027-01-02: decisions 7;note | a line',
+  'the morning report opens with the records of the newest day told within the last day');
+  const feeds = ['row-journal', 'row-whatsnew', 'row-action'].map((key) => records.lines(key));
+  ok(feeds.every((rows) => rows.includes('note | a line') && !rows.some((row) => row.startsWith('records'))),
+    'and a records line is not news a second time');
+  const stale = run('stale', CASES.stale);
+  ok(stale.lines('row-morning')[0] === 'note | a line', 'a record written more than a day ago is not told');
 }
 
 done();

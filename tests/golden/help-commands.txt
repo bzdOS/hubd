@@ -203,6 +203,8 @@
 == records --help
   records [--json] [-p <proj>] [--day <YYYY-MM-DD>]
                                    day records, streaks and milestones from the journal (local time; no task text/paths/addresses)
+  records --publish [--json]       one journal line (kind records) on the records the last completed day beat; exit 1 when there is none
+    for a reaction rule of one node; a day and measure already told is not told again
 == rules --help
   rules [--append "<rule>" --by <you>]
                                    the team's rules (AGENTS.md), or add one
