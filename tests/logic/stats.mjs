@@ -317,7 +317,7 @@ if (sqlite) {
   const ctx2 = (at) => tool2(at, 'hubd_hub_context', { cwd: '/work' }, { project: 'alpha' });
   const hdr2 = (hhmm, id, ...tasks) => `## 2026-10-02 ${hhmm} · from head-a · id ${id}` + tasks.map(t => ` · task #${t}`).join('');
 
-  sess('ses-d1', 'worker-d', min(0), min(12), { totals: [35,0,0,0,0] });
+  sess('ses-d1', 'worker-d', min(0), min(92), { totals: [43,0,0,0,0] });
   usr('ses-d1', min(0), hdr2('10:00', 'cedar-90', d1) + '\n\nwork it', 'worker-d');
   asst('ses-d1', min(1), 'worker-d', 'prov/model-x', [
     step2(min(2), tok2(10)),
@@ -342,16 +342,37 @@ if (sqlite) {
   usr('ses-d3', min(70), hdr2('11:10', 'cedar-95', d3) + '\n\nafter reject', 'worker-f');
   asst('ses-d3', min(71), 'worker-f', 'prov/model-x', [ctx2(min(71)), step2(min(72), tok2(20))]);
 
+  const d4 = core.runTaskAdd({ project: 'alpha', text: 'ordered after a read', by }).task.id;
+  usr('ses-d1', min(90), hdr2('11:30', 'cedar-96', d4) + '\n\nthe new one', 'worker-d');
+  asst('ses-d1', min(91), 'worker-d', 'prov/model-x', [step2(min(92), tok2(8))]);
+
+  // handed in, then the role is asked for more and commits it, then moves on
+  const d5 = core.runTaskAdd({ project: 'alpha', text: 'handed in and gone on with', by }).task.id;
+  sess('ses-d5', 'worker-g', min(100), min(130), { totals: [30,0,0,0,0] });
+  usr('ses-d5', min(100), hdr2('11:40', 'cedar-97', d5) + '\n\nwork it', 'worker-g');
+  asst('ses-d5', min(101), 'worker-g', 'prov/model-x', [step2(min(102), tok2(10)),
+    tool2(min(103), 'hubd_hub_report', { project: 'alpha', text: `DONE: #${d5} delivered`, by: 'worker-g' }, { ok: true, project: 'alpha', done: [d5] })]);
+  usr('ses-d5', min(110), hdr2('11:50', 'cedar-98', d5) + '\n\none thing more', 'worker-g');
+  asst('ses-d5', min(111), 'worker-g', 'prov/model-x', [
+    [min(111), { type: 'tool', tool: 'bash', state: { status: 'completed', input: { command: 'git commit' }, output: '[task/more 1a2b3c4] one thing more\n', time: { start: min(111), end: min(111) } } }],
+    step2(min(112), tok2(10))]);
+  usr('ses-d5', min(120), hdr2('12:00', 'cedar-99', d4) + '\n\nother work', 'worker-g');
+  asst('ses-d5', min(121), 'worker-g', 'prov/model-x', [step2(min(122), tok2(10))]);
+
   const rowsFile2 = path.join(mktmp(), 'rows2.jsonl');
   fs.writeFileSync(rowsFile2, ROWS2.map(r => JSON.stringify(r)).join('\n') + '\n');
   const ing2 = await sessions.runSessionsIngest({ rows: rowsFile2, db: 'agent' });
-  ok(ing2.added === 3, 'read: fixture ingested');
+  ok(ing2.added === 4, 'read: fixture ingested');
 
   const Sd1 = stats.runStats({ task: d1 });
-  ok(Sd1.task.attempts === 1 && Sd1.task.outcome === null, 'read: ping after delivery does not open a new attempt');
-  ok(Sd1.task.attemptList.length === 1 && Sd1.task.attemptList[0].outcome === 'done', 'read: the real attempt stays done');
-  ok(Sd1.summary.read.attempts === 1 && Sd1.summary.read.tokens === 25, 'read: post-delivery tokens counted as read');
-  ok(Sd1.summary.attempts.read === 1, 'read: counted as read, not as an attempt outcome bucket');
+  ok(Sd1.task.attemptList.map(x => x.outcome).join() === 'done,read', 'read: a message after delivery is read, the attempt before it stays done');
+  ok(Sd1.summary.read.attempts === 1 && Sd1.summary.read.tokens === 25, 'read: its tokens are counted apart');
+
+  const Sd4 = stats.runStats({ task: d4 });
+  ok(Sd4.task.attemptList.length === 2 && Sd4.task.attemptList.every(x => x.outcome === 'abandoned'), 'read: new work ordered later is an attempt of its own');
+
+  const Sd5 = stats.runStats({ task: d5 });
+  ok(Sd5.task.attemptList.map(x => x.outcome).join() === 'done,dropped', 'read: a commit after delivery is work, not reading');
 
   const Sd2 = stats.runStats({ task: d2 });
   ok(Sd2.task.attemptList.some(x => x.outcome === 'dropped'), 'read: ping before delivery is still dropped when moved away');

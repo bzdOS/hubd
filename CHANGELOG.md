@@ -6,10 +6,9 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
-- **`hub stats`: a message after delivery is not a new attempt.** A ping on a task the role had
-  already handed in no longer opens a new attempt (counted as `read`, not `dropped`); a reject or a
-  returned stage after delivery still opens a new attempt. Tokens of a read are counted, but they do
-  not count as abandoned work.
+- **`hub stats`: a message about work already handed in is `read`, not `dropped`.** An attempt that starts after
+  the role delivered the task, with no reject or returned stage in between, and commits nothing has the outcome
+  `read` and its own line in the summary; one that commits is work, as before.
 
 - **`hub plugin new|check|publish|status`.** A folder of its own to try out the hub's view: `new` puts the
   package there, `check` refuses rights wider than the built-in ones and runs the view on a small stand-in hub

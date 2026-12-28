@@ -5,11 +5,10 @@ import path from 'node:path';
 import { canonProject } from './core/cards-read.mjs';
 import { HUB, JOURNAL_NODE, now, parseTs } from './base/env.mjs';
 import { journalEntries } from './core/journal-read.mjs';
-import { loadTasks } from './core/tasks-store.mjs';
+import { loadTasks, readTaskEvents } from './core/tasks-store.mjs';
 import { requireAuthor } from './base/guard.mjs';
 import { resolveTaskRef } from './core/report-report.mjs';
 import { readDir, readText, shareMode, withLock } from './base/fs.mjs';
-import { readTaskEvents } from './core/tasks-store.mjs';
 import { taskTitle } from './core/views-read.mjs';
 import { ledgerFiles, readLedger } from './sessions.mjs';
 import { appendWhole } from './base/fs.mjs';
@@ -315,6 +314,7 @@ function bindAll() {
   }
   for (const c of J.closes) events.push({ at: c.ms, k: 2, role: '', sid: '', i: 0, close: [c.task], global: true, by: c.by });
   for (const m of stageMarks) events.push({ at: m.ms, k: 2, role: '', sid: '', i: 0, stage: m.kind, task: m.task, by: m.by || null, assignee: m.assignee || null });
+  for (const v of J.verdicts) if (v.verdict === 'reject') events.push({ at: v.ms, k: 2, role: '', sid: '', i: 0, stage: 'return', task: v.task });
   events.sort((a, b) => a.at - b.at || a.k - b.k || cmp(a.role, b.role) || cmp(a.sid, b.sid) || a.i - b.i);
 
   const state = new Map();     // role -> { set, origin }
@@ -325,35 +325,21 @@ function bindAll() {
   const key = (task, role) => task + '\0' + role;
   const begin = (task, role, at, from) => {
     const a = { task, role, start: at, end: null, from: from || null, last: at, tok: [0, 0, 0, 0, 0], steps: 0, paid: 0, models: new Set(), verdicts: [],
-      br: new Set(), sha: new Set(), closedBy: null };
+      br: new Set(), sha: new Set(), closedBy: null, after: isDelivered(task, role, at) };
     attempts.push(a); open.set(key(task, role), a);
     return a;
   };
   const end = (task, role, at, by) => { const a = open.get(key(task, role)); if (a) { a.end = at; a.closedBy = by || null; open.delete(key(task, role)); } };
-  // delivered work, and a return after it: a message after delivery with no return between is a
-  // read, not a new attempt (the role already handed the work in; a reject/return reopens it)
+  // work handed in by a role, and its last return. An attempt that starts between the two is `after`
+  // delivery: with nothing committed in it the role only read a message about what it had handed in.
   const delivered = new Map(), returnedAt = new Map();
-  const markDelivered = (task, role, at) => { const k = key(task, role); if (!delivered.has(k) || at > delivered.get(k)) delivered.set(k, at); };
-  const markReturned = (task, at) => { const cur = returnedAt.get(task); if (cur == null || at > cur) returnedAt.set(task, at); };
-  for (const v of J.verdicts) if (v.verdict === 'reject') markReturned(v.task, v.ms);
-  const reads = new Map(), readAttempts = [];
-  const readOf = (task, role, at) => {
-    const k = key(task, role);
-    let a = reads.get(k);
-    if (!a) { a = { task, role, read: true, start: at, end: null, from: null, last: at, tok: [0, 0, 0, 0, 0], steps: 0, paid: 0, models: new Set(), verdicts: [], br: new Set(), sha: new Set(), closedBy: null }; readAttempts.push(a); reads.set(k, a); }
-    return a;
-  };
-  const readFor = (role, at) => {
-    const st = state.get(role);
-    if (!st || !st.set.length) return null;
-    for (const task of st.set) {
-      const d = delivered.get(key(task, role));
-      if (d != null && d <= at && !((returnedAt.get(task) ?? -1) > d)) return readOf(task, role, at);
-    }
-    return null;
+  const markDelivered = (task, role, at) => delivered.set(key(task, role), at);   // events come in order
+  const isDelivered = (task, role, at) => {
+    const d = delivered.get(key(task, role));
+    return d != null && d <= at && !((returnedAt.get(task) ?? -1) > d);
   };
   for (const ev of events) {
-    if (ev.stage === 'return') { markReturned(ev.task, ev.at); continue; }
+    if (ev.stage === 'return') { returnedAt.set(ev.task, ev.at); continue; }
     if (ev.stage === 'review') {
       // review is delivery for whoever held the task (the handoff names the head as assignee)
       for (const a of [...open.values()]) if (a.task === ev.task && a.role !== ev.by && (!ev.assignee || a.role !== ev.assignee)) markDelivered(ev.task, a.role, ev.at);
@@ -367,13 +353,7 @@ function bindAll() {
         const r = resolveTaskRef(o.ref, tasks, { project: ev.project, node });
         if (!r.known) { unresolved.set(o.ref, (unresolved.get(o.ref) || 0) + 1); continue; }
         if (!set.includes(r.id)) set.push(r.id);
-        const K = key(r.id, ev.role);
-        if (!open.has(K)) {
-          const d = delivered.get(K);
-          // delivered and not returned after delivery: a read, not a new attempt
-          if (d != null && d <= ev.at && !((returnedAt.get(r.id) ?? -1) > d)) readOf(r.id, ev.role, ev.at);
-          else begin(r.id, ev.role, ev.at, o.from);
-        }
+        if (!open.has(key(r.id, ev.role))) begin(r.id, ev.role, ev.at, o.from);
       }
       set.sort();
       // an order that names other work ends what the role held and did not close: the role moved
@@ -402,16 +382,6 @@ function bindAll() {
       }
       if (!st.set.length) {
         share({ kind: 'unbound', at: ev.at, role: ev.role, project: ev.project, model: g.model, task: null, tok: g.tok.slice(), paid: g.paid, steps: g.steps, sid: ev.sid });
-        continue;
-      }
-      const rd = readFor(ev.role, ev.at);
-      if (rd) {
-        sum5(rd.tok, g.tok); rd.steps += g.steps; rd.paid += g.paid; rd.models.add(g.model); rd.last = Math.max(rd.last, g.t1 || ev.at);
-        for (const b of g.br || []) rd.br.add(b);
-        for (const h of g.sha || []) rd.sha.add(h);
-        const t = taskById.get(rd.task);
-        share({ kind: 'task', at: ev.at, role: ev.role, project: (t && t.project) || ev.project, model: g.model, task: rd.task, attempt: rd,
-          strength: 'read', tok: g.tok.slice(), paid: g.paid, steps: g.steps, stepsIn: g.steps, sid: ev.sid });
         continue;
       }
       const n = st.set.length;
@@ -493,16 +463,15 @@ function bindAll() {
     else if (a.end !== null && a.closedBy && a.closedBy !== a.role && !(a.dropped && laterOn(a))) { a.outcome = 'accept'; a.outcomeAt = a.closedAt || a.end; a.outcomeFrom = 'close'; byClose++; }
     // the hub closes the rest itself (task 409): the role closed its own task (done, unjudged), an
     // order moved it to other work (dropped), or it went quiet for a day holding it (abandoned)
-    else if (a.read) { a.outcome = 'read'; a.outcomeAt = a.last; a.outcomeFrom = 'read'; }
+    else if (a.after && !a.sha.size && (a.end !== null || a.last < asOf - 86400000)) { a.outcome = 'read'; a.outcomeAt = a.end || a.last; a.outcomeFrom = 'after delivery'; }
     else if (a.dropped) { a.outcome = 'dropped'; a.outcomeAt = a.end; a.outcomeFrom = 'order'; }
     else if (a.end !== null) { a.outcome = 'done'; a.outcomeAt = a.end; a.outcomeFrom = 'own close'; }
     else if (a.last < asOf - 86400000) { a.outcome = 'abandoned'; a.outcomeAt = a.last; a.outcomeFrom = 'idle'; }
     else { a.outcome = null; a.outcomeAt = null; a.outcomeFrom = null; }
     a.abandoned = a.outcome === 'abandoned';
   }
-  for (const a of readAttempts) { a.outcome = 'read'; a.outcomeAt = a.last; a.outcomeFrom = 'read'; a.abandoned = false; }
   return {
-    rows, tasks, taskById, shares, attempts, readAttempts, sessions, empty, vByTask, asOf,
+    rows, tasks, taskById, shares, attempts, sessions, empty, vByTask, asOf,
     unresolved, verdicts: { journal: J.verdicts.filter(v => !v.parsed).length, parsed: J.verdicts.filter(v => v.parsed && !v.via).length,
       byWork, byWorkLost, byClose, unreadable: J.legacyUnbound, noAttempt },
   };
@@ -596,11 +565,6 @@ function statsOf(a, withRows) {
   for (const x of attemptsIn) if (x.outcome === 'reject') wasteAttempts++;
   const sids = { work: new Set(), probe: new Set() };
   for (const s of shares) sids[s.kind === 'probe' ? 'probe' : 'work'].add(s.sid);
-  const readIn = B.readAttempts.filter(x => {
-    const t = B.taskById.get(x.task);
-    if (!okProj((t && t.project) || null) || !okRole(x.role)) return false;
-    return !since || x.start >= since.ms || x.last >= since.ms;
-  });
   out.summary = {
     // the sessions with a step in the window (and the project)
     sessions: { work: sids.work.size, probe: sids.probe.size },
@@ -608,8 +572,8 @@ function statsOf(a, withRows) {
     unbound: money(unbound),
     probes: money(probes),
     waste: { attempts: wasteAttempts, ...money(waste) },
-    // post-delivery messages: tokens counted, not a new attempt and not abandoned work
-    read: { attempts: readIn.length, ...money(read) },
+    // what the roles spent on messages about work they had handed in
+    read: { attempts: attemptsIn.filter(x => x.outcome === 'read').length, ...money(read) },
     empty: B.empty,
     unresolvedRefs: { count: [...B.unresolved.values()].reduce((x, y) => x + y, 0),
       examples: [...B.unresolved.entries()].sort((x, y) => y[1] - x[1] || cmp(x[0], y[0])).slice(0, 5).map(([ref, n]) => ({ ref, n })) },
@@ -618,9 +582,9 @@ function statsOf(a, withRows) {
       rejected: attemptsIn.filter(x => x.outcome === 'reject').length, open: attemptsIn.filter(x => x.end === null && !x.outcome).length,
       // not judged: the hub knows how the attempt ended, no head said whether it was taken
       done: attemptsIn.filter(x => x.outcome === 'done').length, dropped: attemptsIn.filter(x => x.outcome === 'dropped').length,
-      read: readIn.length,
+      read: attemptsIn.filter(x => x.outcome === 'read').length,
       unknown: attemptsIn.filter(x => !x.outcome && x.end !== null).length,
-      outcomeFrom: Object.fromEntries(['verdict', 'decision', 'branch', 'commit', 'close', 'own close', 'order', 'idle'].map(f => [f, attemptsIn.filter(x => x.outcomeFrom === f).length]).concat([['read', readIn.length]])),
+      outcomeFrom: Object.fromEntries(['verdict', 'decision', 'branch', 'commit', 'close', 'own close', 'order', 'after delivery', 'idle'].map(f => [f, attemptsIn.filter(x => x.outcomeFrom === f).length])),
       abandoned: attemptsIn.filter(x => x.abandoned).length },
   };
 
