@@ -127,13 +127,10 @@ export function journalFiles() {
     .filter(f => /^journal.*\.jsonl$/.test(f))
     .sort()
     .map(f => path.join(HUB, f));
-  let personal = [];
-  try {
-    personal = readDir(path.join(HUB, 'personal'))
-      .filter(f => /^journal.*\.jsonl$/.test(f))
-      .sort()
-      .map(f => path.join(HUB, 'personal', f));
-  } catch {}
+  const personal = readDir(path.join(HUB, 'personal'))
+    .filter(f => /^journal.*\.jsonl$/.test(f))
+    .sort()
+    .map(f => path.join(HUB, 'personal', f));
   return top.concat(personal).sort();
 }
 

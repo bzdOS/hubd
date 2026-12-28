@@ -7,7 +7,7 @@ import { deliveries, DELIVERY, MAIL_LIMIT } from '../mail.mjs';
 import { PROJ, now, parseTs, slugify } from '../base/env.mjs';
 import { digestOf, readDir, readText } from '../base/fs.mjs';
 import { RESERVED_CARDS, canonProject, namespaceHint, projectSlugSet, readCard } from './cards-read.mjs';
-import { filterPersonalSlugs, isPersonalProject, personalHere } from '../base/personal.mjs';
+import { isPersonalProject, personalHere } from '../base/personal.mjs';
 import { HUB } from '../base/env.mjs';
 import { goalClosure, ownerRoles, projectGoal } from './rules-read.mjs';
 import { activeClaims, loadClaims } from './claims-store.mjs';

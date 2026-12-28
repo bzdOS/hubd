@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { RESOURCES, now, slugify } from '../base/env.mjs';
+import { assertPersonalPathAllowed, personalHere, personalPaths, isPersonalPath } from '../base/personal.mjs';
+import { HUB } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
 import { appendHistory, atomicWrite, digestOf, readDir, readText } from '../base/fs.mjs';
 import {
@@ -97,6 +99,7 @@ export function runResourceSet(a) {
   const name = a.slug || a.name || a.resource;
   if (!name) throw new Error('resource slug required');
   const slug = slugify(name);
+  assertPersonalPathAllowed(HUB, `resources/${slug}.md`);
   const prev = readResource(name);
   const pairs = parseFront(prev);
   const set = (k, v) => { const p = pairs.find(x => x.key === k); if (p) p.value = v; else pairs.push({ key: k, value: v }); };

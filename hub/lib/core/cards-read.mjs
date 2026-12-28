@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, PROJ, RESOURCES, escRe, now, parseTs, slugify } from '../base/env.mjs';
 import { readDir, readObject, readText } from '../base/fs.mjs';
-import { assertPersonalAllowed, filterPersonalSlugs, isPersonalProject, personalHere } from '../base/personal.mjs';
+import { assertPersonalAllowed, isPersonalProject, personalHere } from '../base/personal.mjs';
 
 export function markerFiles(dir) {
   const candidates = ['README.md', 'tasks.md', 'TODO.md', 'PLAN.md'];

@@ -600,6 +600,16 @@ done
 stage() {
   git add -A
   [ -z "$HELD" ] || git reset -q HEAD -- $HELD
+  # personal paths never enter a common-mesh commit (they are exchanged via .personal.git)
+  pp="$(personal_paths)"
+  if [ -n "$pp" ]; then
+    printf '%s
+' "$pp" | while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      p="${p%/}"
+      git reset -q HEAD -- "$p" "$p/" 2>/dev/null || true
+    done
+  fi
 }
 HEAL_DIR=".git/hubd-heal/$(date -u +%Y%m%dT%H%M%SZ)"
 if [ -n "$DELETED_LOGS" ]; then
@@ -788,15 +798,186 @@ personal_exclude() {
   ex=.git/info/exclude
   pp="$(personal_paths)"
   { sed '/^# hubd-personal begin$/,/^# hubd-personal end$/d' "$ex" 2>/dev/null
+    echo '# hubd-personal begin'
+    echo '/.personal.git'
     if [ -n "$pp" ]; then
-      echo '# hubd-personal begin'
       printf '%s
 ' "$pp" | while IFS= read -r p; do
         [ -n "$p" ] || continue
         case "$p" in /*) echo "$p" ;; *) echo "/$p" ;; esac
       done
-      echo '# hubd-personal end'
     fi
+    echo '# hubd-personal end'
+  } > "$ex.hubd"
+  if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
+}
+# A personal path still tracked in the common mesh index: transfer removes it, not sync.
+# Used only as a local sanity check when there is no fetch/merge context.
+personal_index_conflicts() {
+  pp="$(personal_paths)"
+  [ -n "$pp" ] || return 0
+  printf '%s\n' "$pp" | while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="${p%/}"
+    if git ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git ls-files -- "$p" "$p/" | grep -q .; then
+      printf '%s\n' "$p"
+    fi
+  done
+}
+
+# After fetch, before merge: handle personal paths still in the common mesh index.
+# - incoming tip still has it => refuse (transfer not done yet), exit 4
+# - incoming tip does not have it, .personal.git exists => verify blob is in
+#   .personal.git HEAD under same path, then git rm --cached + commit (file stays on disk)
+# - incoming tip does not have it, no .personal.git => allow merge (file will be removed)
+personal_transfer() {
+  pp="$(personal_paths)"
+  [ -n "$pp" ] || return 0
+  has_personal=
+  [ -d .personal.git ] && has_personal=1
+  PERS_XFER_BAD=""
+  PERS_XFER_REMOVED=""
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="${p%/}"
+    # is this path tracked in common mesh index?
+    tracked_any=""
+    if git ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git ls-files -- "$p" "$p/" | grep -q .; then
+      tracked_any=1
+    fi
+    [ -n "$tracked_any" ] || continue
+    # does incoming tip (FETCH_HEAD) still have it?
+    if git ls-tree -r --name-only FETCH_HEAD -- "$p" "$p/" 2>/dev/null | grep -q .; then
+      PERS_XFER_BAD="$PERS_XFER_BAD $p"
+      continue
+    fi
+    # incoming tip removed it
+    if [ -z "$has_personal" ]; then
+      # no .personal.git here: merge will delete from disk, which is right
+      continue
+    fi
+    # verify every tracked blob is present in .personal.git HEAD at same path
+    ok=1
+    git ls-files -z -- "$p" "$p/" 2>/dev/null > .git/hubd-pers-xfer.$$ || ok=
+    if [ -z "$ok" ] || [ ! -s .git/hubd-pers-xfer.$$ ]; then
+      : # fallback: single file
+    fi
+    while IFS= read -r -d '' f; do
+      [ -n "$f" ] || continue
+      idx_blob="$(git rev-parse --verify ":$f" 2>/dev/null || true)"
+      per_blob="$(git --git-dir=.personal.git rev-parse --verify "HEAD:$f" 2>/dev/null || true)"
+      if [ -z "$idx_blob" ] || [ -z "$per_blob" ] || [ "$idx_blob" != "$per_blob" ]; then
+        echo "mesh-sync: REFUSED — personal path $f is removed from the common mesh, but this node's .personal.git does not hold the same version (index ${idx_blob:-missing}, personal ${per_blob:-missing})" >&2
+        rm -f .git/hubd-pers-xfer.$$
+        return 4
+      fi
+    done < .git/hubd-pers-xfer.$$
+    rm -f .git/hubd-pers-xfer.$$
+    # safe: untrack but keep on disk (working tree may have local edits)
+    git rm -q --cached -r --ignore-unmatch -- "$p" "$p/" 2>/dev/null || git rm -q --cached --ignore-unmatch -- "$p" 2>/dev/null || true
+    PERS_XFER_REMOVED="$PERS_XFER_REMOVED $p"
+  done <<PERS_EOF
+$pp
+PERS_EOF
+  if [ -n "$PERS_XFER_BAD" ]; then
+    echo "mesh-sync: REFUSED — personal path(s) are tracked in the common mesh index (transfer removes them, not exchange):" >&2
+    printf '    %s\n' $PERS_XFER_BAD >&2
+    return 4
+  fi
+  if [ -n "$PERS_XFER_REMOVED" ]; then
+    # commit the untrack so merge sees clean "both deleted" state
+    git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE untracks personal path(s) removed from mesh" >/dev/null 2>&1 || true
+    echo "mesh-sync: untracked personal path(s) removed from common mesh (kept on disk):$PERS_XFER_REMOVED" >&2
+  fi
+  return 0
+}
+
+# NODE STATE OUTSIDE THE BRANCH (see the top).
+# state_owner <path> -> "<family> <node>" for a file a node writes about itself; nothing otherwise.
+state_owner() {
+  case "$1" in
+    snapshot.*.json) f=snapshot; n="${1#snapshot.}"; n="${n%.json}" ;;
+    logtail.*.txt) f=logtail; n="${1#logtail.}"; n="${n%.txt}"; n="${n%%.*}" ;;
+    spend-fleet.*.json) f=spend-fleet; n="${1#spend-fleet.}"; n="${n%.json}" ;;
+    presence.*.json) f=presence; n="${1#presence.}"; n="${n%.json}" ;;
+    sense.*.json) f=sense; n="${1#sense.}"; n="${n%.json}" ;;
+    .sweep/*.json) f=sweep; n="${1#.sweep/}"; n="${n%.json}" ;;
+    mesh/*.beat) f=beat; n="${1#mesh/}"; n="${n%.beat}" ;;
+    *) return 1 ;;
+  esac
+  case "$n" in ''|*[./]*) return 1 ;; esac
+  echo "$f $(printf '%s' "$n" | tr '[:upper:]' '[:lower:]')"
+}
+state_on() { sed -e 's/#.*//' state-refs 2>/dev/null | tr -s ' \t\r,' '\n\n\n\n' | grep -E '^(snapshot|logtail|spend-fleet|presence|sense|sweep|beat)$'; }
+# own_state -> this node's files of the families that are on, one a line
+own_state() {
+  on=" $(state_on | tr '\n' ' ') "
+  for p in snapshot.*.json logtail.*.txt spend-fleet.*.json presence.*.json sense.*.json .sweep/*.json mesh/*.beat; do
+    [ -f "$p" ] || continue
+    o="$(state_owner "$p")" || continue
+    case "$on" in *" ${o% *} "*) ;; *) continue ;; esac
+    case "$OWN" in *" ${o#* } "*) printf '%s\n' "$p" ;; esac
+  done
+}
+# state_blockers -> nodes seen syncing lately that have no state ref: they read state from the branch
+state_blockers() {
+  for f in mesh/*.beat; do
+    [ -f "$f" ] || continue
+    p="${f#mesh/}"; p="${p%.beat}"
+    case "$OWN" in *" $p "*) continue ;; esac
+    a="$(beat_age "$p")"
+    [ "$a" -ge 0 ] && [ "$a" -lt $(( ${HUBD_SYNC_STATE_WAIT_DAYS:-7} * 86400 )) ] || continue
+    git rev-parse -q --verify "refs/hubd-state/$p" >/dev/null 2>&1 || printf '%s ' "$p"
+  done
+}
+# The lines of .git/info/exclude this script owns: peers' files laid from their refs (never staged,
+# and a merge that brings one back into the branch overwrites it) and, while this node's own state
+# is out of the branch, this node's files.
+PEERS=.git/hubd-state-peers
+state_exclude() {
+  ex=.git/info/exclude
+  { sed '/^# hubd-state begin$/,/^# hubd-state end$/d' "$ex" 2>/dev/null
+    if [ -s "$PEERS" ] || [ -n "$STATE_MOVE" ]; then
+      echo '# hubd-state begin'
+      cat "$PEERS" 2>/dev/null
+      if [ -n "$STATE_MOVE" ]; then
+        for n in $OWN; do
+          for fam in $(state_on); do
+            case "$fam" in
+              logtail) echo "/logtail.$n.*.txt" ;;
+              sweep) echo "/.sweep/$n.json" ;;
+              beat) echo "/mesh/$n.beat" ;;
+              *) echo "/$fam.$n.json" ;;
+            esac
+          done
+        done
+      fi
+      echo '# hubd-state end'
+    fi
+  } > "$ex.hubd"
+  if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
+}
+
+# Personal paths: listed in personal-paths, stored in a separate .personal.git on nodes that keep
+# them. The common mesh must never index or carry them. Excluded like state, in its own block.
+personal_paths() {
+  [ -f personal-paths ] || return 0
+  sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' personal-paths | grep -v '^$'
+}
+personal_exclude() {
+  ex=.git/info/exclude
+  pp="$(personal_paths)"
+  { sed '/^# hubd-personal begin$/,/^# hubd-personal end$/d' "$ex" 2>/dev/null
+    echo '# hubd-personal begin'
+    echo '/.personal.git'
+    if [ -n "$pp" ]; then
+      printf '%s
+' "$pp" | while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        case "$p" in /*) echo "$p" ;; *) echo "/$p" ;; esac
+      done
+    fi
+    echo '# hubd-personal end'
   } > "$ex.hubd"
   if cmp -s "$ex.hubd" "$ex"; then rm -f "$ex.hubd"; else mv -f "$ex.hubd" "$ex"; fi
 }
@@ -895,13 +1076,16 @@ if [ -z "$IS_COLD" ]; then
   # this node's state leaves the branch; the files stay on disk
   [ -z "$STATE_MOVE" ] || own_state | while IFS= read -r p; do git rm -q --cached --ignore-unmatch -- ":(literal)$p"; done
 fi
-# A personal path still tracked in the common mesh index: transfer removes it, not exchange.
-PERS_CONFLICTS="$(personal_index_conflicts 2>/dev/null || true)"
-if [ -n "$PERS_CONFLICTS" ]; then
-  echo "mesh-sync: REFUSED — personal path(s) are tracked in the common mesh index (transfer removes them, not exchange):" >&2
-  printf '    %s
-' $PERS_CONFLICTS >&2
-  exit 4
+# A personal path still tracked in the common mesh index: when there is no remote to
+# exchange with, refuse early. When there IS a remote, personal_transfer() runs after
+# fetch and before merge (it needs the incoming tip to decide).
+if ! (git remote | grep -qx origin || [ -n \"${VIA:-}\" ]); then
+  PERS_CONFLICTS="$(personal_index_conflicts 2>/dev/null || true)"
+  if [ -n "$PERS_CONFLICTS" ]; then
+    echo "mesh-sync: REFUSED — personal path(s) are tracked in the common mesh index (transfer removes them, not exchange):" >&2
+    printf '    %s\n' $PERS_CONFLICTS >&2
+    exit 4
+  fi
 fi
 
 # What was staged is compared with what the commit holds, blob by blob: a file written again after
@@ -961,6 +1145,11 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     # merged here, so only its line stays; the node refs are merged one by one below.
     FH="$(git rev-parse --git-path FETCH_HEAD)"
     { head -1 "$FH" > "$FH.hubd" && mv -f "$FH.hubd" "$FH"; } 2>/dev/null
+    # Personal transfer: after fetch, before merge. A personal path removed from the common
+    # mesh on the sending node must not be deleted from a node that keeps it.
+    if git rev-parse -q --verify FETCH_HEAD >/dev/null 2>&1; then
+      personal_transfer || { rc=$?; share_perms; exit $rc; }
+    fi
     # The trial merge, outside the working tree: exit 0 clean, 1 conflicted. Anything else is a git
     # without --write-tree (before 2.38), which merges in place below as it always did.
     MT_OUT="$(git merge-tree --write-tree --name-only HEAD FETCH_HEAD 2>&1)"; MT=$?

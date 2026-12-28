@@ -71,19 +71,14 @@ export function assertPersonalAllowed(hub, slug) {
   return s;
 }
 
-/** Filter out personal project slugs silently (for listings on nodes that don't keep them). */
-export function filterPersonalSlugs(hub, slugs) {
-  const list = personalPaths(hub);
-  if (list === null) return slugs; // no list => nothing personal
-  if (personalHere(hub)) return slugs; // node keeps personal => show them
-  return slugs.filter(s => !isPersonalProject(hub, s));
-}
-
-/** Personal paths as normalized list for shell scripts (or empty). */
-export function personalPathsForSync(hub) {
-  const list = personalPaths(hub);
-  if (list === null) return [];
-  return list.map(p => p.replace(/\\/g, '/').replace(/^\/+/, '')).filter(Boolean);
+/** Refuse a personal path (not only projects/) on a node that does not keep it. */
+export function assertPersonalPathAllowed(hub, rel) {
+  const r = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!r) return r;
+  if (isPersonalPath(hub, r) && !personalHere(hub)) {
+    throw err('EPERSONAL', `${r}: personal, not kept on this node`);
+  }
+  return r;
 }
 
 /** Journal file for personal-project entries on a node that keeps personal data. */

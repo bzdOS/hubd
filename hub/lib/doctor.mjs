@@ -22,6 +22,7 @@ import { coverageText, runPresence } from './core/presence-presence.mjs';
 import { runGraph } from './core/graph-resources.mjs';
 import { rulesFilePath } from './core/rules-commands.mjs';
 import { dirProblem, readJson, reportUnreadable } from './base/fs.mjs';
+import { personalPaths, personalHere, PERSONAL_GIT } from './base/personal.mjs';
 import { roleRegistry } from './core/rules-read.mjs';
 import { conflictedFiles } from './conflicts.mjs';
 import { signatureCensus, loadRoleKey } from './keys.mjs';
@@ -332,6 +333,42 @@ export function runDoctor() {
         (kind === 'queue' ? 'queue' : 'card') + ' resolve');
       for (const f of files.slice(0, 4)) console.log('              ' + path.relative(HUB, f));
       if (files.length > 4) console.log('              ... and ' + (files.length - 4) + ' more');
+    }
+  }
+
+  // Personal paths: tracked in common mesh index is wrong; stale personal sync is a warning.
+  {
+    const pp = (() => { try { return personalPaths(HUB); } catch { return null; } })();
+    if (pp && pp.length) {
+      const bad = [];
+      for (const p of pp) {
+        const q = String(p).replace(/\/+$/, '');
+        if (hubGit(`git ls-files -- ${JSON.stringify(q)} ${JSON.stringify(q + '/')}`)) bad.push(q);
+      }
+      if (bad.length) {
+        warnings++;
+        console.log('  personal: ' + bad.length + ' personal path(s) tracked in the common mesh index  WARNING');
+        for (const f of bad.slice(0, 8)) console.log('            ' + f);
+        console.log('            transfer removes them (git rm --cached), not mesh-sync');
+      } else {
+        console.log('  personal: no personal path tracked in common mesh index');
+      }
+      if (personalHere(HUB)) {
+        const beat = path.join(HUB, PERSONAL_GIT, 'hubd-synced');
+        let ageH = null;
+        try { const st = fs.statSync(beat); ageH = Math.floor((Date.now() - st.mtimeMs) / 3600000); }
+        catch { ageH = null; }
+        if (ageH === null) {
+          warnings++;
+          console.log('  personal: .personal.git exists but no sync mark (never synced?)  WARNING');
+        } else if (ageH >= 24) {
+          warnings++;
+          console.log('  personal: last personal exchange ' + ageH + 'h ago  WARNING');
+          console.log('            run: scripts/personal-sync.sh (or check its schedule)');
+        } else {
+          console.log('  personal: last personal exchange ' + ageH + 'h ago');
+        }
+      }
     }
   }
 

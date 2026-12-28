@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { HUB, PROJ, VERSION, now, parseTs, slugify } from '../base/env.mjs';
-import { filterPersonalSlugs, isPersonalProject, personalHere } from '../base/personal.mjs';
+import { isPersonalProject, personalHere } from '../base/personal.mjs';
 import { requireAuthor } from '../base/guard.mjs';
 import { atomicWrite, digestOf, readDir, readObject, readText, HubReadError } from '../base/fs.mjs';
 import { gitBranch, sh } from '../base/git.mjs';

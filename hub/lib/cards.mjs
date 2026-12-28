@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readDir, readObject, readText, replaceFile } from './base/fs.mjs';
 import { PROJ, HUB, now, slugify } from './base/env.mjs';
+import { assertPersonalPathAllowed, isPersonalPath, personalHere } from './base/personal.mjs';
 import { appendHistory, atomicWrite } from './base/fs.mjs';
 import { cardLimits, editSection, keptWhole, rotateCardOverflow } from './core/cards-edit.mjs';
 import {
@@ -182,6 +183,8 @@ export function runCardsMerge(a = {}) {
   const from = slugify(a.from);
   const into = slugify(a.into);
   const by = a.apply ? requireAuthor(a.by, 'by') : (a.by || null);
+  assertPersonalPathAllowed(HUB, `projects/${from}.md`);
+  assertPersonalPathAllowed(HUB, `projects/${into}.md`);
   if (from === into) throw new Error('cannot merge a card into itself');
   const fromCard = readCard(from);
   if (!fromCard) throw new Error(`no card: ${from}.md`);

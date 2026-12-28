@@ -33,34 +33,63 @@ paths() {
   sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' personal-paths | grep -v '^$'
 }
 
+# configure the same card merge driver as common mesh, stored in .personal.git
+setup_merge_driver() {
+  mkdir -p .personal.git/info
+  if [ ! -f .personal.git/info/attributes ] || ! grep -q 'projects/\*\.md merge=hub-card' .personal.git/info/attributes 2>/dev/null; then
+    { [ -f .personal.git/info/attributes ] && cat .personal.git/info/attributes; echo 'projects/*.md merge=hub-card'; } > .personal.git/info/attributes.tmp
+    mv -f .personal.git/info/attributes.tmp .personal.git/info/attributes
+  fi
+  # resolve cardmerge driver command: prefer local hub checkout's cardmerge.mjs
+  driver=""
+  if [ -n "${HUBD_CLI:-}" ] && [ -f "${HUBD_CLI%/hub.mjs}/cardmerge.mjs" ]; then
+    driver="node ${HUBD_CLI%/hub.mjs}/cardmerge.mjs %O %A %B %L %P"
+  elif [ -f "$DIR/hub/lib/cardmerge.mjs" ]; then
+    driver="node $DIR/hub/lib/cardmerge.mjs %O %A %B %L %P"
+  elif command -v hub >/dev/null 2>&1; then
+    # best-effort: hub card merge-driver config not available for separate gitdir; skip
+    driver=""
+  fi
+  if [ -n "$driver" ]; then
+    $GIT config merge.hub-card.name 'hub card section merge' 2>/dev/null || true
+    $GIT config merge.hub-card.driver "$driver" 2>/dev/null || true
+  fi
+}
+
+setup_merge_driver
+
 # stage listed paths (force to include even if ignored elsewhere)
+# A listed path that does not exist and is not tracked is skipped by a test, not by hiding errors.
 PP="$(paths)"
 if [ -n "$PP" ]; then
-  # shellcheck disable=SC2086
-  printf '%s\n' "$PP" | while IFS= read -r p; do
+  TMPP="$(mktemp "${TMPDIR:-/tmp}/hubd-personal-paths.XXXXXX")"
+  printf '%s\n' "$PP" > "$TMPP"
+  while IFS= read -r p; do
     [ -n "$p" ] || continue
-    $GIT add -A -f -- "$p" 2>/dev/null || true
-  done
+    if [ -e "$p" ] || $GIT ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || [ -n "$($GIT ls-files -- "$p" 2>/dev/null)" ]; then
+      $GIT add -A -f -- "$p"
+    fi
+  done < "$TMPP"
+  rm -f "$TMPP"
 fi
 
-if ! $GIT diff --cached --quiet 2>/dev/null || ! $GIT diff --quiet -- 2>/dev/null; then
-  # commit staged personal changes
-  if [ -n "$PP" ]; then
-    printf '%s\n' "$PP" | while IFS= read -r p; do [ -n "$p" ] && $GIT add -A -f -- "$p" 2>/dev/null || true; done
-  fi
-  if ! $GIT diff --cached --quiet 2>/dev/null; then
-    $GIT -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "personal-sync: $NODE $STAMP" || true
-  fi
+# commit staged personal changes only when something is staged
+if ! $GIT diff --cached --quiet 2>/dev/null; then
+  $GIT -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "personal-sync: $NODE $STAMP"
 fi
 
 # no remote => local-only store, success if commit is consistent
 if ! $GIT remote | grep -qx origin 2>/dev/null; then
   echo "personal-sync: ok (no origin, local only)"
+  date -u +%s > .personal.git/hubd-synced 2>/dev/null || true
   exit 0
 fi
 
-retry() { n=0; max=3; delay=5; while :; do
-  if "$@"; then return 0; fi
+retry_push() { n=0; max=3; delay=5; while :; do
+  rc=0
+  "$@" || rc=$?
+  if [ "$rc" -eq 0 ]; then return 0; fi
+  if [ "$rc" -eq 2 ]; then return 2; fi
   n=$((n+1)); [ "$n" -ge "$max" ] && return 1
   echo "personal-sync: retry $n/$max after ${delay}s" >&2
   sleep "$delay"; delay=$((delay*3))
@@ -85,17 +114,21 @@ sync_once() {
   [ -n "$local_head" ] && [ "$local_head" = "$remote_head" ]
 }
 
-if retry sync_once; then
+rc=0
+retry_push sync_once || rc=$?
+if [ "$rc" -eq 0 ]; then
   echo "personal-sync: ok"
+  date -u +%s > .personal.git/hubd-synced 2>/dev/null || true
   exit 0
 fi
-rc=$?
-# distinguish conflict (code 2) vs push/verify failure
-# retry returned 1 on failure; check last state
+if [ "$rc" -eq 2 ]; then
+  exit 2
+fi
 local_head="$($GIT rev-parse HEAD 2>/dev/null || true)"
 remote_head="$($GIT ls-remote origin "refs/heads/$BR" 2>/dev/null | awk '{print $1}' || true)"
 if [ -n "$local_head" ] && [ "$local_head" = "$remote_head" ]; then
   echo "personal-sync: ok"
+  date -u +%s > .personal.git/hubd-synced 2>/dev/null || true
   exit 0
 fi
 echo "personal-sync: FAILED (local commit kept; remote not confirmed)" >&2

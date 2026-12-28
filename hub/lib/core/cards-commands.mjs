@@ -3,7 +3,7 @@
  */
 import fs from 'node:fs';
 import { PROJ, now, slugify } from '../base/env.mjs';
-import { assertPersonalAllowed } from '../base/personal.mjs';
+import { assertPersonalAllowed, assertPersonalPathAllowed } from '../base/personal.mjs';
 import { HUB } from '../base/env.mjs';
 import { requireAuthor } from '../base/guard.mjs';
 import { appendHistory, atomicWrite, digestOf } from '../base/fs.mjs';
@@ -110,6 +110,7 @@ export function runSectionAdd(a = {}) {
   const by = requireAuthor(a.by ?? a.agent, 'by');
   const targetSlug = slugify(project);
   assertPersonalAllowed(HUB, targetSlug);
+  assertPersonalPathAllowed(HUB, `projects/${targetSlug}.md`);
   const cfg = sectionsConfig();
   const want = String(a.section ?? '').trim();
   if (!want) throw new Error('section required: a key (' + cfg.map(s => s.key).join(' | ') +
