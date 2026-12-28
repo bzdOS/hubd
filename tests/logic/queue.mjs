@@ -1855,4 +1855,23 @@ const AK = mktmp();
   ok(text.split(quoted).length === 5, 'queueSend: the quoted line itself is kept');
 }
 
+// ── --from-now is about a reader's first wait only ──
+// The first message of a new device makes a new file. It came while the reader was between two waits:
+// a cursor seeded at the end of that file loses the message without a trace.
+const fresh = mktmp();
+const put = (node, text) => fs.appendFileSync(path.join(fresh, 'queues', `demo.${node}.queue.md`), `\n## 2026-12-28 10:00 \u00b7 from x \u00b7 id ${node}-1\n${text}\n`);
+const waited = (as) => cli(['queue', 'wait', 'demo', '--from-now', '--timeout', '1', ...as], { env: { HUBD_DIR: fresh, HUBD_TEAM_DIR: fresh, HUBD_NODE: 'pine', PROJECT_HUB_DIR: undefined, HUBD_SUBSCRIBER: undefined } }).out;
+fs.mkdirSync(path.join(fresh, 'queues'), { recursive: true });
+put('oak', 'before anybody read');
+ok(!waited([]).includes('before anybody read'), '--from-now: what was there before the reader is not news');
+put('phone', 'the first word of a new device');
+ok(waited([]).includes('the first word of a new device'), '--from-now: a file that appeared between two waits is handed out');
+const none = mktmp();
+fs.mkdirSync(path.join(none, 'queues'), { recursive: true });
+const waitedNone = () => cli(['queue', 'wait', 'demo', '--from-now', '--timeout', '1'], { env: { HUBD_DIR: none, HUBD_TEAM_DIR: none, HUBD_NODE: 'pine', PROJECT_HUB_DIR: undefined, HUBD_SUBSCRIBER: undefined } }).out;
+waitedNone();
+fs.writeFileSync(path.join(none, 'queues', 'demo.phone.queue.md'), '\n## 2026-12-28 10:00 \u00b7 from x \u00b7 id phone-1\nthe very first\n');
+ok(waitedNone().includes('the very first'), '--from-now: so is the first message a queue ever had');
+for (const d of [fresh, none]) fs.rmSync(d, { recursive: true, force: true });
+
 done();

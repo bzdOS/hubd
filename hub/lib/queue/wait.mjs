@@ -179,18 +179,25 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
   // fan-out and starting a monitor delivered 74 KB of the day's own backlog as
   // if it had just arrived.
   //
-  // fromNow seeds any missing cursor at each file's current end, so the first
-  // wait blocks on what happens next. Deliberately only seeds MISSING cursors:
-  // an existing one is never rewound or skipped forward, or a restarted monitor
-  // would silently drop whatever landed while it was down.
+  // fromNow seeds the cursors at each file's current end, so the first wait blocks on what happens
+  // next. Only the FIRST wait of a reader: a file that appears later (the first message of a new
+  // device) is all news, and a cursor seeded at its end would lose that message without a trace.
+  // The marker says the reader has begun; a reader from before the marker is told by its cursors.
+  // An existing cursor is never rewound or skipped forward, or a restarted monitor would silently
+  // drop whatever landed while it was down.
   if (fromNow) {
     fs.mkdirSync(stateDir, { recursive: true });
-    for (const f of readDir(qdir).filter(x => fileRe.test(x))) {
-      const off = path.join(stateDir, `${f}.offset`);
-      if (!fs.existsSync(off)) {
-        let size = 0; try { size = fs.statSync(path.join(qdir, f)).size; } catch {}
-        fs.writeFileSync(off, String(size), 'utf8'); shareMode(off);
+    const begun = path.join(stateDir, `${role}.begun`);
+    const files = readDir(qdir).filter(x => fileRe.test(x));
+    const cursor = (f) => path.join(stateDir, `${f}.offset`);
+    if (!fs.existsSync(begun)) {
+      if (!files.some(f => fs.existsSync(cursor(f)))) {
+        for (const f of files) {
+          let size = 0; try { size = fs.statSync(path.join(qdir, f)).size; } catch {}
+          fs.writeFileSync(cursor(f), String(size), 'utf8'); shareMode(cursor(f));
+        }
       }
+      fs.writeFileSync(begun, '', 'utf8'); shareMode(begun);
     }
   }
   const waiterFile = path.join(stateDir, `${role}.waiter`);

@@ -10,6 +10,12 @@ a version here never migrates or deletes data.
   the role delivered the task, with no reject or returned stage in between, and commits nothing has the outcome
   `read` and its own line in the summary; one that commits is work, as before.
 
+- **`hub queue wait|monitor --from-now` loses no first message.** The option passed over every file without a
+  cursor, on each wait: the first message of a new device, come between two waits, was never handed out. It is
+  now about a reader's first wait only.
+- **A task id is taken by its text.** An old log says 4, a device says "4": two nodes could make two tasks both
+  shown as 4. The later one is now renumbered.
+
 - **`hub plugin new|check|publish|status`.** A folder of its own to try out the hub's view: `new` puts the
   package there, `check` refuses rights wider than the built-in ones and runs the view on a small stand-in hub
   with only the Lua a plugin gets in an application, `publish` raises the version and puts the package into
