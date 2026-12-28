@@ -1,7 +1,7 @@
 /* records.mjs — hub records: day records, streaks and milestones from the journal.
  * Read-only. Pure computation from journal entries and a clock/timezone; no writes. */
 import { parseTs } from './base/env.mjs';
-import { journalEntries } from './core/journal-read.mjs';
+import { badRecordKind, journalEntries } from './core/journal-read.mjs';
 
 /* Local calendar day (YYYY-MM-DD) and hour (0-23) in the machine's timezone — not UTC. */
 function localDay(ms) {
@@ -25,14 +25,6 @@ function entryMs(e) {
   return Number.isFinite(t) ? t : null;
 }
 
-/* Bad kind names are refused at report admission and ignored in measures (never poison counts). */
-export function badRecordKind(kind) {
-  if (kind == null || kind === '') return null;
-  const s = String(kind);
-  if (/[\n\r<>]/.test(s)) return 'kind must not contain a newline or "<" / ">"';
-  if (s.length > 24) return `kind is ${s.length} chars, 24 at most`;
-  return null;
-}
 const countable = (e) => !badRecordKind(e && e.kind);
 const kindOf = (e) => String((e && e.kind) || '');
 

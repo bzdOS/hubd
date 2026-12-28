@@ -134,6 +134,15 @@ export function journalFiles() {
  * whatsnew, and what they are for is a role's own loop and its head's digest (hub reflect, the
  * law candidates, recall), which read them here. Gitignored, never mesh-synced, and not a journal
  * file, so whatsnew, brief and the cards do not see them. */
+/* What is wrong with the kind of a report, or null. Refused when one is filed; hub records does not count an older one. */
+export function badRecordKind(kind) {
+  if (kind == null || kind === '') return null;
+  const s = String(kind);
+  if (/[\n\r<>]/.test(s)) return 'kind must not contain a newline or "<" / ">"';
+  if (s.length > 24) return `kind is ${s.length} chars, 24 at most`;
+  return null;
+}
+
 export const reflectLocalFile = () => path.join(HUB, 'reflect.local.jsonl');
 /** The journal's entries and this machine's reflections, since `sinceMs`: what reflection readers read. */
 export function* reflectEntries(sinceMs = -Infinity) {

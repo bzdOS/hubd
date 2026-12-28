@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ok, cli, done, T0, REPO } from './_h.mjs';
 
-const { computeRecords, badRecordKind, runRecords } = await import(path.join(REPO, 'hub/lib/records.mjs'));
+const { computeRecords } = await import(path.join(REPO, 'hub/lib/records.mjs'));
+const { badRecordKind } = await import(path.join(REPO, 'hub/lib/core/journal-read.mjs'));
 
 const throws = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
 
