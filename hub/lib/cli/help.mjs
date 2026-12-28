@@ -104,6 +104,8 @@ const HELP = [
   ['stats [--group task|model|role|day|attempt] [--since 7d|<date>] [-p <proj>] [--role <name>] [--task <id>] [--check] [-n 20] [--json]', 'what the sessions cost per task, model, role or day, and what came of it',
     'tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe\'s'],
   ['records [--json] [-p <proj>] [--day <YYYY-MM-DD>]', 'day records, streaks and milestones from the journal (local time; no task text/paths/addresses)'],
+  ['records --publish [--json]', "one journal line (kind records) on the records the last completed day beat; exit 1 when there is none",
+    'for a reaction rule of one node; a day and measure already told is not told again'],
   ['rules [--append "<rule>" --by <you>]', "the team's rules (AGENTS.md), or add one"],
   ['operator', "the operator's card"],
   ['lint', 'the hub against its rules; exit 1 on findings'],

@@ -104,7 +104,7 @@ declareFlags(
   '--harness', '--scope', '--hub', '--print', '--prompt', '--verify', '--uninstall',
   '--opencode', '--rows', '--omp', '--claude', '--commandcode', '--node', '--db', '--dry', '--group', '--pending', '--urgent', '--unheld',
   '-o', '--lens', '--tried', '--result', '--next', '--covered', '--branch', '--builds-on', '--artifact', '--of', '--verdict', '--commitment', '--kind', '--ref',
-  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker', '--holder',
+  '--for', '--only-tags', '--skip-tags', '--exclusive', '--new-reader', '--trunk', '--worker', '--holder', '--publish',
 );
 
 /* Every flag of the CLI that takes a value. A test holds this list to what the families read. */

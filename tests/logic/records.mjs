@@ -1,9 +1,9 @@
 // records.mjs — hub records: day records, streaks and milestones from the journal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ok, cli, done, T0, REPO } from './_h.mjs';
+import { ok, cli, done, mktmp, T0, REPO } from './_h.mjs';
 
-const { computeRecords } = await import(path.join(REPO, 'hub/lib/records.mjs'));
+const { computeRecords, publishRecords } = await import(path.join(REPO, 'hub/lib/records.mjs'));
 const { badRecordKind } = await import(path.join(REPO, 'hub/lib/core/journal-read.mjs'));
 
 const throws = (fn) => { try { fn(); return null; } catch (e) { return e.message; } };
@@ -184,6 +184,53 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
     ok(/[\u0400-\u04FF]/.test(m.title.ru), `ru title has Cyrillic: ${m.id}`);
   }
   ok(!JSON.stringify(j).includes('/opt/') && !JSON.stringify(j).includes('/home/'), 'cli records --json: no paths');
+}
+
+/* ── records --publish: one line for the day that ended, each beaten measure once ── */
+{
+  const dir = mktmp();
+  const env = { HUBD_DIR: dir, HUBD_TEAM_DIR: dir, HUBD_NODE: 'test', HUBD_AGENT: 'dev-test' };
+  const back = (day, n) => { const [y, m, d] = day.split('-').map(Number); return localDay(new Date(y, m - 1, d - n, 12).getTime()); };
+  const yesterday = back(localDay(Date.now() - 3600e3), 1);
+  const before = back(yesterday, 1);
+  const note = (day, agent, kind = 'note') => JSON.stringify({ ts: iso(atLocal(day, 12)), kind, agent, project: 'p', text: 'x' });
+  const file = path.join(dir, 'journal.other.jsonl');
+  const read = () => fs.readdirSync(dir).filter(f => /^journal\..*\.jsonl$/.test(f))
+    .flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)))
+    .filter(e => e.kind === 'records');
+
+  fs.writeFileSync(file, note(yesterday, 'a') + '\n');
+  let r = cli(['records', '--publish'], { env });
+  ok(r.code === 1 && r.stdout === '' && read().length === 0, 'publish: a first value beats nothing, exit 1 and no line');
+
+  fs.writeFileSync(file, [note(before, 'a'), note(before, 'a', 'decision'), note(yesterday, 'a'), note(yesterday, 'b', 'decision'),
+    note(yesterday, 'c', 'decision')].join('\n') + '\n');
+  r = cli(['records', '--publish'], { env });
+  const lines = read();
+  ok(r.code === 0 && lines.length === 1, 'publish: beaten records, one line');
+  const line = lines[0] || {};
+  ok(line.day === yesterday && line.project === 'general' && line.agent === 'records@test', 'publish: the line says the day and who wrote');
+  const told = Object.fromEntries((line.records || []).map(x => [x.id, x]));
+  ok(told.agents && told.agents.value === 3 && told.agents.previous === 1 && told.agents.previousDay === before, 'publish: agents 3, was 1');
+  ok(told.decisions && told.decisions.value === 2 && !told.closed, 'publish: decisions beaten, closed not');
+  ok(line.text.startsWith(`Records of ${yesterday}: agents writing 3 (before: 1, ${before})`), 'publish: a line a reader of any age understands');
+  ok(r.stdout.startsWith(`journal: kind records for ${yesterday} (agents, `) && !r.stdout.includes(line.text), 'publish: what it prints does not repeat the line');
+
+  r = cli(['records', '--publish'], { env });
+  ok(r.code === 1 && read().length === 1, 'publish: told once, the second run writes nothing');
+  fs.appendFileSync(file, note(yesterday, 'd', 'verdict').replace('"kind":"verdict"', '"kind":"verdict","verdict":"accept"') + '\n' +
+    note(before, 'e', 'verdict').replace('"kind":"verdict"', '"kind":"verdict","verdict":"reject"') + '\n');
+  r = cli(['records', '--publish'], { env });
+  ok(r.code === 1, 'publish: a first accepted work beats nothing');
+
+  const today = JSON.parse(cli(['records', '--json'], { env }).stdout).measures;
+  ok(today.find(m => m.id === 'agents').value === 0, 'publish: its own line is nobody who wrote that day');
+
+  r = cli(['records', '--publish', '--day', before], { env });
+  ok(r.code !== 0 && /--publish takes no --day/.test(r.out), 'publish: no --day');
+
+  ok(publishRecords({ nowMs: atLocal('2026-11-16', 0, 30) }).day === '2026-11-14', 'publish: the hour after midnight still belongs to the day before');
+  ok(publishRecords({ nowMs: atLocal('2026-11-16', 1, 30) }).day === '2026-11-15', 'publish: then the day that ended');
 }
 
 /* ── report rejects bad kind ── */

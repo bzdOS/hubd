@@ -1,8 +1,16 @@
 /* records.mjs — hub records: day records, streaks and milestones from the journal and the tasks.
- * Read-only. Pure computation from journal entries and a clock/timezone; no writes. */
-import { parseTs } from './base/env.mjs';
+ * The computation is pure (journal entries and a clock/timezone); the one write is publishRecords, the
+ * day's line of beaten records. */
+import { JOURNAL_NODE, now, parseTs } from './base/env.mjs';
 import { badRecordKind, journalEntries } from './core/journal-read.mjs';
+import { journalAppend } from './core/journal-write.mjs';
 import { loadTasks } from './core/tasks-store.mjs';
+
+/* The journal kind of a published record line. Such a line is the hub speaking about itself: it is
+ * counted by no measure, or publishing would add a day's agent and could set the next record. */
+export const RECORDS_KIND = 'records';
+/* Peer nodes' last lines of a day arrive with the next syncs; the day is read once they had the hour. */
+const SETTLE_MS = 60 * 60 * 1000;
 
 /* Local calendar day (YYYY-MM-DD) and hour (0-23) in the machine's timezone — not UTC. */
 function localDay(ms) {
@@ -37,7 +45,7 @@ function buildDays(entries, { project, tasks = [] } = {}) {
   const byDay = new Map(); // day -> measure accumulators
   const milestoneEvents = []; // countable entries in scan order, for milestone walk
   for (const e of [...entries, ...closings]) {
-    if (!e || !e.ts) continue;
+    if (!e || !e.ts || kindOf(e) === RECORDS_KIND) continue;
     if (proj && e.project !== proj) continue;
     const ms = entryMs(e);
     if (ms == null) continue;
@@ -207,6 +215,31 @@ export function runRecords(a = {}) {
   const nowMs = a.nowMs;
   const all = [...journalEntries()];
   return { ok: true, ...computeRecords(all, { day, project, nowMs, tasks: loadTasks().tasks }) };
+}
+
+function recordsText(day, fresh) {
+  const said = fresh.map(m => `${m.title.en.toLowerCase()} ${m.value} (before: ${m.previous.value}, ${m.previous.day})`);
+  return `${fresh.length > 1 ? 'Records' : 'Record'} of ${day}: ${said.join('; ')}`;
+}
+
+/* One journal line about the last completed day: the measures that beat an earlier day's best (a first
+ * value beats nothing), each (day, measure) once, whichever node asked before. Writes nothing when there
+ * is none. */
+export function publishRecords({ nowMs } = {}) {
+  const day = dayAdd(localDay((nowMs == null ? Date.now() : nowMs) - SETTLE_MS), -1);
+  const all = [...journalEntries()];
+  const { measures } = computeRecords(all, { day, tasks: loadTasks().tasks });
+  const told = new Set(all.filter(e => e && e.kind === RECORDS_KIND && e.day === day && Array.isArray(e.records))
+    .flatMap(e => e.records.map(x => x && x.id)));
+  const fresh = measures.filter(m => m.record && m.previous.day && !told.has(m.id));
+  if (!fresh.length) return { day, entry: null };
+  const entry = {
+    ts: now(), project: 'general', agent: `records@${JOURNAL_NODE}`, kind: RECORDS_KIND,
+    text: recordsText(day, fresh), day,
+    records: fresh.map(m => ({ id: m.id, value: m.value, previous: m.previous.value, previousDay: m.previous.day })),
+  };
+  journalAppend(entry);
+  return { day, entry };
 }
 
 export function formatRecordsHuman(r) {
