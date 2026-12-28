@@ -321,6 +321,8 @@ Also: `hub res`
 
 - `hub stats [--group task|model|role|day|attempt] [--since 7d|<date>] [-p <proj>] [--role <name>] [--task <id>] [--check] [-n 20] [--json]` — what the sessions cost per task, model, role or day, and what came of it
 
+A message on a task after the role handed that work in is counted as `read` (tokens counted, not a new attempt and not abandoned work). A reject or a returned stage after delivery opens a new attempt.
+
   tokens read from the ledger, attempts and verdicts measured from the journal, notional dollars at list price; --check: every token is bound, unbound or a probe's
 
 ## records

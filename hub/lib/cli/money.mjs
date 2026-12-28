@@ -112,10 +112,12 @@ command('stats', () => {
   const A = S.attempts;
   const V = S.verdicts, F = A.outcomeFrom || {};
   console.log(`MEASURED  ${A.total} attempt(s): ${A.accepted} accepted, ${A.rejected} rejected · not judged: ${A.done} closed by their role, ${A.dropped} dropped for other work, ${A.abandoned} abandoned · ${A.open} open` +
+    (A.read ? ` · ${A.read} read after delivery` : '') +
     (A.unknown ? ` · ${A.unknown} outcome unknown` : ''));
   console.log(`  judged by: ${F.verdict || 0} VERDICT, ${F.decision || 0} decision naming the task, ${(F.branch || 0) + (F.commit || 0)} decision naming its branch or commit, ${F.close || 0} close by another` +
     ` \u00b7 ${V.unreadable} decision(s) naming no work, ${V.byWorkLost} naming work no attempt touched, ${V.noAttempt} without an attempt`);
   if (S.waste.attempts) console.log(`  rejected work: ${costLine(S.waste)}`);
+  if (S.read && S.read.attempts) console.log(`  read after delivery: ${costLine(S.read)}`);
   const E = S.empty;
   if (E.repeats || E.invalid || E.errors) console.log(`  ${E.repeats} repeated call(s), ${E.invalid} invalid call(s), ${E.errors} errored message(s)`);
   if (S.unresolvedRefs.count) console.log(`  ${S.unresolvedRefs.count} order(s) name a task the hub does not hold: ` + S.unresolvedRefs.examples.map(x => `#${x.ref}×${x.n}`).join(' '));

@@ -281,4 +281,84 @@ if (sqlite) {
   ok(true, 'ingest --opencode: skipped, no node:sqlite in this Node');
 }
 
+
+/* A message after delivery is read, not a dropped attempt; a return reopens it. */
+{
+  const d1 = core.runTaskAdd({ project: 'alpha', text: 'delivered then pinged', by }).task.id;
+  const d2 = core.runTaskAdd({ project: 'alpha', text: 'pinged before delivery', by }).task.id;
+  const d3 = core.runTaskAdd({ project: 'alpha', text: 'returned then pinged', by }).task.id;
+  const B = Date.UTC(2026, 9, 2, 10, 0);
+  const min = (n) => B + n * 60000;
+  const ROWS2 = [];
+  let seq2 = 0;
+  const nid2 = (p) => `${p}${String(++seq2).padStart(4, '0')}`;
+  const tok2 = (input, output = 0, reasoning = 0, read = 0, write = 0) => ({ input, output, reasoning, cache: { read, write } });
+  function sess(id, agent, t0, t1, extra = {}) {
+    const t = extra.totals || [0,0,0,0,0];
+    ROWS2.push({ table: 'session', row: { id, project_id: 'p1', parent_id: extra.parent || null, slug: id, directory: '/work', title: 's', version: '1',
+      time_created: t0, time_updated: t1, agent, model: null, cost: 0, tokens_input: t[0], tokens_output: t[1], tokens_reasoning: t[2],
+      tokens_cache_read: t[3], tokens_cache_write: t[4], metadata: null } });
+  }
+  function usr(sid, at, text, agent) {
+    const mid = nid2('msg');
+    ROWS2.push({ table: 'message', row: { id: mid, session_id: sid, time_created: at, time_updated: at,
+      data: JSON.stringify({ role: 'user', time: { created: at }, agent, model: { providerID: 'prov', modelID: 'model-x' } }) } });
+    ROWS2.push({ table: 'part', row: { id: nid2('prt'), message_id: mid, session_id: sid, time_created: at, time_updated: at, data: JSON.stringify({ type: 'text', text }) } });
+  }
+  function asst(sid, at, agent, model, parts) {
+    const mid = nid2('msg');
+    const [providerID, modelID] = model.split('/');
+    ROWS2.push({ table: 'message', row: { id: mid, session_id: sid, time_created: at, time_updated: at,
+      data: JSON.stringify({ role: 'assistant', agent, mode: agent, providerID, modelID, time: { created: at }, cost: 0 }) } });
+    for (const [pat, data] of parts) ROWS2.push({ table: 'part', row: { id: nid2('prt'), message_id: mid, session_id: sid, time_created: pat, time_updated: pat, data: JSON.stringify(data) } });
+  }
+  const step2 = (at, t, cost = 0) => [at, { type: 'step-finish', tokens: t, cost }];
+  const tool2 = (at, name, input, output, status = 'completed') => [at, { type: 'tool', tool: name, state: { status, input, output: JSON.stringify(output), time: { start: at, end: at } } }];
+  const ctx2 = (at) => tool2(at, 'hubd_hub_context', { cwd: '/work' }, { project: 'alpha' });
+  const hdr2 = (hhmm, id, ...tasks) => `## 2026-10-02 ${hhmm} · from head-a · id ${id}` + tasks.map(t => ` · task #${t}`).join('');
+
+  sess('ses-d1', 'worker-d', min(0), min(12), { totals: [35,0,0,0,0] });
+  usr('ses-d1', min(0), hdr2('10:00', 'cedar-90', d1) + '\n\nwork it', 'worker-d');
+  asst('ses-d1', min(1), 'worker-d', 'prov/model-x', [
+    step2(min(2), tok2(10)),
+    tool2(min(3), 'hubd_hub_report', { project: 'alpha', text: `DONE: #${d1} delivered`, by: 'worker-d' }, { ok: true, project: 'alpha', done: [d1] }),
+  ]);
+  usr('ses-d1', min(10), hdr2('10:10', 'cedar-91', d1) + '\n\nping after delivery', 'worker-d');
+  asst('ses-d1', min(11), 'worker-d', 'prov/model-x', [ctx2(min(11)), step2(min(12), tok2(25))]);
+
+  sess('ses-d2', 'worker-e', min(20), min(40), { totals: [20,0,0,0,0] });
+  usr('ses-d2', min(20), hdr2('10:20', 'cedar-92', d2) + '\n\nstart it', 'worker-e');
+  asst('ses-d2', min(21), 'worker-e', 'prov/model-x', [step2(min(22), tok2(10))]);
+  usr('ses-d2', min(30), hdr2('10:30', 'cedar-93', 'cedar-3') + '\n\nother work', 'worker-e');
+  asst('ses-d2', min(31), 'worker-e', 'prov/model-x', [step2(min(32), tok2(10))]);
+
+  sess('ses-d3', 'worker-f', min(50), min(80), { totals: [30,0,0,0,0] });
+  usr('ses-d3', min(50), hdr2('10:50', 'cedar-94', d3) + '\n\nwork it', 'worker-f');
+  asst('ses-d3', min(51), 'worker-f', 'prov/model-x', [
+    step2(min(52), tok2(10)),
+    tool2(min(53), 'hubd_hub_report', { project: 'alpha', text: `DONE: #${d3} delivered`, by: 'worker-f' }, { ok: true, project: 'alpha', done: [d3] }),
+  ]);
+  core.runReport({ project: 'alpha', text: `VERDICT: reject #${d3} of=worker-f — redo`, by: 'head-a' });
+  usr('ses-d3', min(70), hdr2('11:10', 'cedar-95', d3) + '\n\nafter reject', 'worker-f');
+  asst('ses-d3', min(71), 'worker-f', 'prov/model-x', [ctx2(min(71)), step2(min(72), tok2(20))]);
+
+  const rowsFile2 = path.join(mktmp(), 'rows2.jsonl');
+  fs.writeFileSync(rowsFile2, ROWS2.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const ing2 = await sessions.runSessionsIngest({ rows: rowsFile2, db: 'agent' });
+  ok(ing2.added === 3, 'read: fixture ingested');
+
+  const Sd1 = stats.runStats({ task: d1 });
+  ok(Sd1.task.attempts === 1 && Sd1.task.outcome === null, 'read: ping after delivery does not open a new attempt');
+  ok(Sd1.task.attemptList.length === 1 && Sd1.task.attemptList[0].outcome === 'done', 'read: the real attempt stays done');
+  ok(Sd1.summary.read.attempts === 1 && Sd1.summary.read.tokens === 25, 'read: post-delivery tokens counted as read');
+  ok(Sd1.summary.attempts.read === 1, 'read: counted as read, not as an attempt outcome bucket');
+
+  const Sd2 = stats.runStats({ task: d2 });
+  ok(Sd2.task.attemptList.some(x => x.outcome === 'dropped'), 'read: ping before delivery is still dropped when moved away');
+
+  const Sd3 = stats.runStats({ task: d3 });
+  ok(Sd3.task.attemptList.length >= 2, 'read: reject after delivery opens a new attempt');
+  ok(Sd3.task.attemptList.some(x => x.outcome === 'reject') && Sd3.task.attemptList.some(x => x.outcome === 'done' || x.outcome === null), 'read: rejected attempt stays, post-reject work is a new attempt');
+}
+
 done();
