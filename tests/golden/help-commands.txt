@@ -149,6 +149,10 @@
                                    switch a role off: its open tasks go to the heir, and nothing more may be addressed to it
   role list [--json]               the role cards: rank, project, head, status
   role on <role> --by <you>        switch it back on (its tasks stay with the heir)
+== lead --help
+  lead [<project>] [--json]        who answers a person in each project's chat now, and what waits there
+  lead <project> <role>|--clear | lead --duty <role>|--clear [--after <minutes>] --by <you>
+                                   name the role that answers in a project's chat, or the one that answers where nobody is; without either the live session in the project's folder does
 == graph --help
   graph [-p <proj>] [--type <t>]   typed relationship graph (runs_on/depends_on/deploys_to/...)
 == harvest --help
@@ -237,7 +241,8 @@
                                    the blocks, each pending or read; moves no cursor
   queue resolve [file...]          a conflicted queue file: ours in place, theirs appended
   queue gc [--days 30] [--apply]   archive queue files nobody ever read
-  queue ack <role> <id>...         a block is carried out; without an id, the role's open blocks
+  queue ack <role> <id>... [--no-answer]
+                                   a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none
   queue defer <role> <id>... --until <time>
                                    a block that cannot be carried out yet: handed out again at that time, not open until then
     the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before <time> holds a block from the start

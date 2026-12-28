@@ -521,6 +521,7 @@ export const TOOLS = [
       id: { type: ['string', 'integer'], description: 'block id — the `· id` in the delivered block header, as "pine-12"; a bare number for a block from before 0.9.54' },
       ids: { type: 'array', items: { type: ['string', 'integer'] }, description: 'several block ids at once, e.g. every block a turn handled; with or instead of id' },
       defer_until: { type: 'string', description: 'do not ack: put the block(s) off to this time, 2026-12-18T08:41:22Z (with its zone) or a delay from now, 90m, 12h, 2d. For an order that cannot be carried out yet and says when it can: it is not handed out, and does not count as open, until then. Left open instead, it comes back on the next wait.' },
+      no_answer: { type: 'boolean', description: 'for a person\'s letter in a project\'s chat (role = the project): it needs no answer. Without it an ack only says the letter was read, and it goes on waiting' },
     }, required: ['role'] } },
 
   { name: 'hub_queue_forward',

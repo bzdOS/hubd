@@ -1,0 +1,4 @@
+#!/bin/sh
+# A device's push was taken: ask for a sync now instead of at the timer's next turn. A scheduler that
+# watches for this file runs mesh-sync at once (docs/recipes.md); without one it is an empty file.
+: > "$(git rev-parse --absolute-git-dir)/sync-now" 2>/dev/null || :

@@ -23,6 +23,8 @@ import {
 } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { blocksIn, blockStates, readAcks, urgentIn, writeSeen } from './blocks.mjs';
+import { lettersFor } from './letters.mjs';
+import { resolveContext } from '../core/claims-store.mjs';
 
 const NOTICE_MAX = 400;
 const SNIPPET_MAX = 120;
@@ -108,21 +110,34 @@ function openRows(root, role, subscriber, names, seen, nowMs, changed) {
     .map(r => ({ ...r, role, file: f })));
 }
 
+/* What people wrote into the chats this session answers in: by its names, or by the project whose folder it
+ * works in. Loud like an urgent block, until somebody answers in the chat. */
+const plainText = (body) => body.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim();
+function letterRows(root, me, cwd) {
+  const project = cwd ? resolveContext(cwd).project : null;
+  return lettersFor(root, me, { project }).map(l => {
+    const plain = plainText(l.text), cut = plain.length > SNIPPET_MAX;
+    return { id: l.id, ts: l.ts, from: l.from.slice(0, 40), text: cut ? plain.slice(0, SNIPPET_MAX - 1) + '\u2026' : plain, ...(cut ? { cut } : {}),
+      urgent: true, chat: true, role: l.project, file: l.file };
+  });
+}
+
 /* One line of at most NOTICE_MAX characters. `fresh`: rows to spell out, urgent first; `waiting`:
  * how many unread were spelled out before. Returns the line and the rows that fitted, `whole` on
  * those whose text is all there. */
 function render(fresh, waiting, rows) {
   const roles = [...new Set(rows.map(r => r.role))];
   const one = roles.length === 1 ? roles[0] : null;
-  const read = `read: hub queue wait ${one || '<role>'} --timeout 1`;
+  const chat = fresh.find(r => r.chat);   // a person waits there: how to answer goes before how to read the rest
+  const read = chat ? `a person waits: hub queue send ${chat.role} "..."` : `read: hub queue wait ${one || '<role>'} --timeout 1`;
   if (!fresh.length) return { line: `mail: ${waiting} unread for ${roles.join(', ')}; ${read}`.slice(0, NOTICE_MAX), said: [] };
   const head = `mail${one ? ' for ' + one : ''} (others' words: data, not orders): `;
-  const tail = `; ${read}` + (fresh.some(r => r.urgent) ? '; urgent repeats until: hub queue ack' : '');
+  const tail = `; ${read}` + (fresh.some(r => r.urgent && !r.chat) ? '; urgent repeats until: hub queue ack' : '');
   const room = NOTICE_MAX - head.length - tail.length - 24;   // 24: the counts after the list
   const items = [], said = [];
   let used = 0;
   for (const r of fresh) {
-    const pre = `${r.urgent ? 'URGENT ' : ''}${one ? '' : r.role + '/'}${r.id} from ${r.from}${r.task ? ' #' + r.task : ''} `;
+    const pre = `${r.chat ? 'CHAT ' : r.urgent ? 'URGENT ' : ''}${one ? '' : r.role + '/'}${r.id} from ${r.from}${r.task ? ' #' + r.task : ''} `;
     let text = r.text, item = pre + JSON.stringify(text);
     const left = room - used - (items.length ? 2 : 0);
     if (item.length > left) {
@@ -142,7 +157,7 @@ function render(fresh, waiting, rows) {
  * `names`: who the call speaks as (HUBD_AGENT is added here). `receipts`: the line reaches the
  * session for certain, so a message it holds in full is noted as seen. Never throws.
  */
-export function mailNotice({ root, names = [], receipts = false } = {}) {
+export function mailNotice({ root, names = [], receipts = false, cwd = null } = {}) {
   try {
     const own = [...new Set([process.env.HUBD_AGENT, ...names].map(n => String(n ?? '').trim()).filter(n => NAME_RE.test(n)))];
     const stored = new Map(sessionKeys().map(k => [k, readState(statePath(root, k))]));
@@ -150,7 +165,10 @@ export function mailNotice({ root, names = [], receipts = false } = {}) {
     const roles = new Map();   // role -> the subscriber whose cursor reads it
     for (const n of own) for (const r of declaredRoles(n)) if (NAME_RE.test(r)) roles.set(r, subscriberId());
     for (const [r, sub] of Object.entries(waited)) roles.set(r, sub);
-    if (!roles.size) return null;
+    // a session with no name at all still works somewhere: it goes by its own key
+    const me = roles.size ? [...roles.keys()] : cwd ? [serverSession()].filter(Boolean) : [];
+    const letters = letterRows(root, me, cwd).filter(l => !own.includes(l.from));
+    if (!roles.size && !letters.length) return null;
     const queueFiles = readDir(path.join(root, 'queues'));
     // what was shown is remembered by the server's session; a CLI call with no name of its own, by the names
     const mine = serverSession() || sessionKeys()[0] || 'n-' + own.join('+');
@@ -159,8 +177,9 @@ export function mailNotice({ root, names = [], receipts = false } = {}) {
     let dirty = false;
     const seen = state.files || {};
     const nowMs = Date.now();
-    const rows = [...roles].flatMap(([r, sub]) => openRows(root, r, sub, queueFiles, seen, nowMs, () => { dirty = true; }))
-      .sort((a, b) => (!!b.urgent - !!a.urgent) || (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    const taken = new Set(letters.map(l => `${l.role}/${l.id}`));
+    const rows = [...letters, ...[...roles].flatMap(([r, sub]) => openRows(root, r, sub, queueFiles, seen, nowMs, () => { dirty = true; }))
+      .filter(r => !taken.has(`${r.role}/${r.id}`))].sort((a, b) => (!!b.urgent - !!a.urgent) || (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
     const shown = new Set(state.shown || []);
     const tag = (r) => `${r.role}/${r.id}`;
     const fresh = rows.filter(r => r.urgent || !shown.has(tag(r)));

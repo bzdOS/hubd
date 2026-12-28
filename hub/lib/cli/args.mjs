@@ -109,9 +109,9 @@ declareFlags(
 
 /* Every flag of the CLI that takes a value. A test holds this list to what the families read. */
 export const VALUE_FLAGS = new Set([
-  '--accept', '--addr', '--address', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--at', '--attr',
+  '--accept', '--addr', '--address', '--after', '--agent', '--append', '--append-line', '--artifact', '--as', '--assignee', '--at', '--attr',
   '--branch', '--builds-on', '--by', '--cat', '--check', '--class', '--claude', '--commandcode', '--commitment', '--cost', '--covered',
-  '--cwd', '-d', '--day', '--days', '--db', '--digest', '--dir', '--empty', '--exec', '--exit-reason', '--file', '--for', '--from',
+  '--cwd', '-d', '--day', '--days', '--db', '--digest', '--dir', '--duty', '--empty', '--exec', '--exit-reason', '--file', '--for', '--from',
   '--group', '-h', '--harness', '--heir', '--holder', '--hours', '--hub', '--human', '-i', '--interval', '-k', '--keep',
   '--kind', '--law', '--lens', '--level', '--limit', '--link', '-m', '--min', '--model', '-n', '--needs', '--next',
   '--node', '--not-before', '--note', '-o', '--of', '--omp', '--only-tags', '--opencode', '--os', '--out', '-p', '--port',

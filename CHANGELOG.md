@@ -6,6 +6,19 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **A person who writes into a project's chat has somebody to answer.** The chat belonged to no role, so a letter
+  written there waited in a file nobody reads. Now the hub decides who answers, with nothing to configure: the
+  project's lead when it is here, else the live session at work in the project's folder, else the role on duty.
+  They get the letter by their ordinary `hub queue wait` and in the new-mail line of every call until somebody
+  answers in the chat; left without an answer for 15 minutes, it is seen by the next in that order as well. An ack
+  says a letter was read and does not close it: an answer does, or `hub queue ack <project> <id> --no-answer`.
+  `hub lead` shows who answers where and names a lead or a role on duty (`duty.json`).
+- **A message into a project's chat needs no reader on record**, and a role of the same name that is switched off
+  no longer closes the chat.
+- **A chat is synced at once.** Such a message, and a device's push taken by `device-gate.sh`, leave an empty file
+  `sync-now` (under `.qstate/`, in the common repository) that a scheduler can watch instead of waiting for its
+  timer: docs/recipes.md has the systemd unit.
+
 - **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
   phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question
   first, and the chat of the project gets it once. The answer makes the task ready and goes to its holder and to

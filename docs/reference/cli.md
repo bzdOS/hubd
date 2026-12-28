@@ -42,6 +42,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`unfreeze`](#unfreeze) | let it sync again |
 | [`resource`](#resource) | a resource card; infra/topology cards (hosts, vms, services, roles, components, ...); one resource + its in/out relationships |
 | [`role`](#role) | switch a role off: its open tasks go to the heir, and nothing more may be addressed to it; the role cards: rank, project, head, status; switch it back on (its tasks stay with the heir) |
+| [`lead`](#lead) | who answers a person in each project's chat now, and what waits there; name the role that answers in a project's chat, or the one that answers where nobody is; without either the live session in the project's folder does |
 | [`graph`](#graph) | typed relationship graph (runs_on/depends_on/deploys_to/...) |
 | [`harvest`](#harvest) | print the Harvest Protocol prompt (also served as an MCP prompt) |
 | [`prompts`](#prompts) | a role's rules from prompts/meta; --check: exit 1 if the file differs |
@@ -65,7 +66,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`cold`](#cold) | what would move into HUB/cold, the hub's second repository; make or clone HUB/cold on this node; move closed ledger segments into it, counted and checked |
 | [`secret`](#secret) | values kept outside the replicated hub |
 | [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
-| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
+| [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
 | [`board`](#board) | every track: roles, done, next, blocked, and what waits for you |
 | [`sense`](#sense) | a head's sensor: exit 0 = wake with this text, 1 = nothing |
 | [`serve`](#serve) | read-only dashboard: summary, tracks, kanban, history |
@@ -270,6 +271,11 @@ Also: `hub res`
 - `hub role list [--json]` — the role cards: rank, project, head, status
 - `hub role on <role> --by <you>` — switch it back on (its tasks stay with the heir)
 
+## lead
+
+- `hub lead [<project>] [--json]` — who answers a person in each project's chat now, and what waits there
+- `hub lead <project> <role>|--clear | lead --duty <role>|--clear [--after <minutes>] --by <you>` — name the role that answers in a project's chat, or the one that answers where nobody is; without either the live session in the project's folder does
+
 ## graph
 
 - `hub graph [-p <proj>] [--type <t>]` — typed relationship graph (runs_on/depends_on/deploys_to/...)
@@ -385,7 +391,7 @@ Also: `hub res`
 - `hub queue list <role>... [--pending] [--since 3h|<time>] [--as <sub>] [-n N] [--json]` — the blocks, each pending or read; moves no cursor
 - `hub queue resolve [file...]` — a conflicted queue file: ours in place, theirs appended
 - `hub queue gc [--days 30] [--apply]` — archive queue files nobody ever read
-- `hub queue ack <role> <id>...` — a block is carried out; without an id, the role's open blocks
+- `hub queue ack <role> <id>... [--no-answer]` — a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none
 - `hub queue defer <role> <id>... --until <time>` — a block that cannot be carried out yet: handed out again at that time, not open until then
 
   the time is 2026-12-18T08:41:22Z or a delay, 90m, 12h, 2d (30 days at most); queue send --not-before &lt;time> holds a block from the start
@@ -427,6 +433,7 @@ The commands each flag appears with, in their usage lines.
 | --- | --- |
 | `--accept` | [reflect](#reflect), [task](#task) |
 | `--addr` | [resource](#resource) |
+| `--after` | [lead](#lead) |
 | `--agent` | [setup](#setup), [log](#log), [report](#report), [claim](#claim), [release](#release), [usage](#usage) |
 | `--alive` | [presence](#presence) |
 | `--all` | [prep](#prep), [board](#board) |
@@ -441,12 +448,12 @@ The commands each flag appears with, in their usage lines.
 | `--attr` | [resource](#resource) |
 | `--branch` | [task](#task) |
 | `--builds-on` | [attempt](#attempt) |
-| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
+| `--by` | [reflect](#reflect), [task](#task), [attempt](#attempt), [card](#card), [cards](#cards), [section](#section), [absorb](#absorb), [freeze](#freeze), [role](#role), [lead](#lead), [price](#price), [rules](#rules), [audit](#audit), [gc](#gc), [goal](#goal) |
 | `--cat` | [task](#task) |
 | `--check` | [setup](#setup), [task](#task), [attempt](#attempt), [prompts](#prompts), [stats](#stats) |
 | `--class` | [queue](#queue) |
 | `--claude` | [sessions](#sessions) |
-| `--clear` | [goal](#goal) |
+| `--clear` | [lead](#lead), [goal](#goal) |
 | `--commandcode` | [sessions](#sessions) |
 | `--commitment` | [attempt](#attempt) |
 | `--cost` | [usage](#usage) |
@@ -457,6 +464,7 @@ The commands each flag appears with, in their usage lines.
 | `--days` | [usage](#usage), [audit](#audit), [gc](#gc), [cold](#cold), [queue](#queue), [board](#board) |
 | `--db` | [sessions](#sessions) |
 | `--dry` | [self-update](#self-update), [sweep](#sweep), [sessions](#sessions), [price](#price) |
+| `--duty` | [lead](#lead) |
 | `--exclusive` | [claim](#claim) |
 | `--exec` | [watch](#watch) |
 | `--file` | [task](#task) |
@@ -475,7 +483,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [lead](#lead), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |
@@ -492,6 +500,7 @@ The commands each flag appears with, in their usage lines.
 | `--needs` | [task](#task) |
 | `--new-reader` | [queue](#queue) |
 | `--next` | [attempt](#attempt) |
+| `--no-answer` | [queue](#queue) |
 | `--node` | [sessions](#sessions) |
 | `--not-before` | [queue](#queue) |
 | `--note` | [claim](#claim), [queue](#queue) |

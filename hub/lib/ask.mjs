@@ -23,7 +23,7 @@ function openTask(id) {
 
 // The field is what counts; a message that cannot be sent is named and undoes nothing.
 function say(role, text, from, task) {
-  try { queueSendChecked(role, text.slice(0, TASK_MSG_MAX), { from, task, newReader: true }); return { role }; }
+  try { queueSendChecked(role, text.slice(0, TASK_MSG_MAX), { from, task, newReader: true, aside: true }); return { role }; }
   catch (e) { return { role, error: e.message }; }
 }
 

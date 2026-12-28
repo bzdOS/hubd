@@ -44,6 +44,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `card-template.md` | A free-form card template. Deprecated: `hub doctor` says to fold it into `sections.json`. | you | yes |
 | `reactions.json` | The event -> action rules the MCP server runs, and the only commands they may run (docs/recipes.md, section 10). | the owner, a fleet role, a project's head | yes |
 | `rules.json` | Which checks refuse instead of warn (`strict`), the wording and date of the rules behind `hub lint` and `hub audit` findings (`laws`), and the projects that are money bets (`money`). | you | yes |
+| `duty.json` | Who answers a person in the projects' chats: `leads` (a role per project), `role` (where nobody is) and `handoffMin` (minutes a letter waits before the next sees it, 15). | `hub lead` | yes |
 | `limits.json` | Size limits: a card's digest, section and whole (`card.digestBytes`, `card.sectionBytes`, `card.cardBytes`), a queue's unread messages and bytes (`queue.msgs`, `queue.bytes`, `queue.exempt`). And what the owner decides: with `owner.classes` (say `["money", "release", "security", "hands"]`) a message to an owner role, or to a name in `owner.roles`, needs `--class` with one of them and `--task` with an open task, or it is refused and the refusal names who decides instead. | you | yes |
 | `private-words` | Words `hubd commons` refuses to send to a public commons, besides the names it reads from the hub, one a line; `-<word>` lets a word through. | you | yes |
 | `owner-roles.json` | The roles a person answers in: their queues are buttons, and a next step they set is not replaced without `force`. | you | yes |
@@ -74,7 +75,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `queues/<role>.queue.md` | A queue from before per-node files: read, never written. | older hubd | yes |
 | `queues/read/<role>.<node>.json` | How far `<role>`'s reader on this node got, so every node counts what is unread the same way. | `hub queue wait`, `hub_queue_ack` | yes |
 | `queues/archive/` | Queue files nobody read, retired, and the copies of one message folded out of a queue (`<role>.<node>.folded-<time>.md`): moved, never deleted. | `hub gc --apply`, `hub queue gc --apply`, `hub queue dedupe --apply` | yes |
-| `.qstate/` | This node's read offsets (`<file>.offset`), waiter marks (`<role>.waiter`), message id counters (`ids.<node>`), one folder of cursors per broadcast reader, and what each session waited on and was told of new mail (`_mail/`). | `hub queue` | no |
+| `.qstate/` | This node's read offsets (`<file>.offset`), waiter marks (`<role>.waiter`), message id counters (`ids.<node>`), one folder of cursors per broadcast reader, what each session waited on and was told of new mail (`_mail/`), and `sync-now`: a chat was written into, sync without waiting for the timer. | `hub queue` | no |
 
 ## Elsewhere
 

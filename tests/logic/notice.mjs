@@ -198,6 +198,21 @@ function session(H, agent, more = {}) {
   ok(sh(H, ['task', 'list'], loop).stderr.includes(quiet) && !seen().some(a => a.seen === quiet), "the CLI's line notes nothing");
 }
 
+// ── a person in the chat of the project a nameless session works in ──
+{
+  const H = hub(), repo = mktmp();
+  fs.writeFileSync(path.join(H, 'projects', 'garden.md'), '# garden\n\n## Digest\n\nbeds\n');
+  fs.writeFileSync(path.join(repo, '.hubd'), 'garden\n');
+  const at = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  fs.writeFileSync(path.join(H, 'queues', 'garden.bc-1.queue.md'), `\n## ${at} · from ann · id bc-1-chat-1\nanyone here?\n`);
+  const s = session(H, null);
+  ok(!(await s.call('hub_task_list')).mail, 'a session elsewhere hears nothing of it');
+  const r = await s.call('hub_context', { cwd: repo });
+  ok(/CHAT bc-1-chat-1 from ann "anyone here\?"; a person waits: hub queue send garden/.test(r.mail || ''), `with nothing configured, the session in the folder is told on its first call (${r.mail})`);
+  await s.call('hub_queue_send', { role: 'garden', text: 'here', from: 'helper' });
+  ok(!(await s.call('hub_context', { cwd: repo })).mail, 'and no more once it answered');
+}
+
 // ── the CLI: last line on stderr, stdout untouched ──
 {
   const H = hub();

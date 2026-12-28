@@ -277,6 +277,13 @@ export const writeCursor = (offFile, off, mark) => {
 
 export function acksPath(qfile) { return qfile.replace(/\.queue\.md$/, '.acks'); }
 
+/** Ask for a sync now, not at the timer's next turn: a person reads the chat this was written into. An empty file
+ *  under .qstate (this node's, never synced) that the node's scheduler may watch for (docs/recipes.md). */
+export function wantSync(root) {
+  const file = path.join(root, '.qstate', 'sync-now');
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); replaceFile(file, ''); } catch { /* the timer brings it */ }
+}
+
 /* ── What hubd remembers of one session ──
  * <queue root>/.qstate/_mail/<session>.json, this node's and never synced: the queues the session
  * waited on, and what its new-mail line already said (notice.mjs). */

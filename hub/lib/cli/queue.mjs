@@ -8,13 +8,15 @@ import { queueLedger, queueList } from '../queue/inspect.mjs';
 import { unreadLoad, unreadWhere } from '../queue/policy.mjs';
 import { sinceToMs } from '../core/journal-read.mjs';
 import { CONFLICT_RE } from '../core/cards-read.mjs';
-import { resolveQueueConflicts } from '../conflicts.mjs';
 import { readDir, readText, replaceFile } from '../base/fs.mjs';
-import { runQueueGc, runQueueRepair, runQueueDedupe } from '../queue/gc.mjs';
 import { queueForward } from '../queue/views.mjs';
 import { queueAck, queueDefer } from '../queue/ack.mjs';
 import { command } from './registry.mjs';
 import { args, positionals, die, getFlag, getFlags, authorOrDie, done } from './args.mjs';
+
+// the housekeeping verbs bring modules of their own, which the calls made all day long must not pay for
+const { resolveQueueConflicts, runQueueGc, runQueueRepair, runQueueDedupe } = ['resolve', 'gc', 'repair', 'dedupe'].includes(args[1])
+  ? { ...await import('../conflicts.mjs'), ...await import('../queue/gc.mjs') } : {};
 
 /* A role's work queue as text: the tasks it should take, in order, each with what was said about
  * it. Offered = ready and not started by anyone; in progress = claimed, until the claim lapses. */
@@ -76,6 +78,7 @@ command('queue', () => {
     if (args.includes('--json')) { console.log(JSON.stringify({ ok: true, role, ...sent })); done(0); return; }
     console.log(`→ ${path.basename(sent.file)} delivered, id ${sent.id}` + (typeof taskRef === 'string' ? `  (about task #${sent.task}${sent.taskAsGiven ? ', given as ' + sent.taskAsGiven : ''})` : ''));
     if (sent.urgent) console.log('  urgent: repeated to its reader on every call until acked');
+    if (sent.answers) console.log(`  answers ${sent.answers.join(', ')}`);
     if (sent.notBefore) console.log(`  held until ${sent.notBefore}: not handed out before`);
     if (sent.replaced) console.log(`  replaced ${sent.replaced.join(', ')}: acked`);
     for (const f of sent.replaceFailed || []) console.error(`  warning: could not ack ${f.id}: ${f.error}`);
@@ -319,17 +322,18 @@ command('queue', () => {
     // not offer it, so a role loop had no way to ack a block.
     // Every id given is acked: a role loop acks the blocks of a turn in one call, and an id past
     // the first used to be dropped in silence, so the loop's own count said done and the queue did not.
-    const rest = positionals(2, {});
+    const rest = positionals(2, { booleans: ['--no-answer'] });
     if (rest.length < 2) {
       let open = []; try { open = rest.length ? openBlocksOf(rest[0]) : []; } catch {}
-      die('Usage: hub queue ack <role> <block-id> [<block-id>...]' + (open.length ? `\nopen blocks of ${rest[0]}: ${open.join(' ')}` : ''));
+      die('Usage: hub queue ack <role> <block-id> [<block-id>...] [--no-answer]' + (open.length ? `\nopen blocks of ${rest[0]}: ${open.join(' ')}` : ''));
     }
     let failed = 0;
     for (const id of rest.slice(1)) {
       try {
-        const r = queueAck(rest[0], id, { root: resolveQueueRoot() });
+        const r = queueAck(rest[0], id, { root: resolveQueueRoot(), noAnswer: args.includes('--no-answer'), by: process.env.HUBD_AGENT || null });
         if (r && r.ok === false) failed++;
         console.log(r && r.ok === false ? `  ack ${id}: ${r.reason || 'not acked'}` : `  ack ${id}: acked`);
+        if (r && r.unanswered) console.log('    ' + r.unanswered);
       } catch (e) { failed++; console.log(`  ack ${id}: ${e && e.message ? e.message : e}`); }
     }
     done(failed ? 1 : 0);

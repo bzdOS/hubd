@@ -17,6 +17,7 @@ import { ackedBlocks, blockStates, blocksIn, heldNow, readAcks, writeAck } from 
 import { QueueStalled, cursorStalls, drainFile, markNotWritten } from './drain.mjs';
 import { parseTaskRefs } from './policy.mjs';
 import { recentBlocks } from './views.mjs';
+import { takeLetters } from './letters.mjs';
 
 /**
  * Block until new content appears in ANY of this role's queue files
@@ -280,6 +281,8 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
       // Nothing new on the shared cursor: a block handed out earlier and never acked comes again.
       let again = [];
       if (!parts.length && !fanout) { again = redeliver(role, r, holder); if (again.length) parts.push(again.map(a => a.text).join('\n')); }
+      // what people wrote into the chats this role answers now; a tap of a broadcast answers nobody
+      if (!fanout) parts.push(...takeLetters(r, role, { holder, gone: holderGone }));
       const view = work ? roleWork(role, { root: r }) : null;
       const offered = view ? view.filter(w => !w.claim) : [];
       if (parts.length || offered.length) {
