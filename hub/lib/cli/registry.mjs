@@ -13,6 +13,7 @@ export const FAMILIES = {
   cards: ['absorb', 'cards', 'card', 'resource', 'res', 'graph', 'section', 'sections'],
   money: ['usage', 'sessions', 'price', 'stats', 'records'],
   queue: ['queue'],
+  plugin: ['plugin'],
 };
 export const FAMILY_OF = new Map(Object.entries(FAMILIES).flatMap(([family, names]) => names.map(n => [n, family])));
 

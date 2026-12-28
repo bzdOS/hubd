@@ -88,50 +88,13 @@ const CASES = {
   linked: filled([card('a-1'), card('a-2', { depends_on: ['a-1'], status: 'in_progress' }), card('a-3', { closed: true })]),
 };
 
+const stand = fs.readFileSync(path.join(REPO, 'hub/lib/plugin_stand.lua'), 'utf8');
+
 const run = (name, c) => {
   const script = `
-local CASE = ${lit({ ...c, roles })}
-local function all() return CASE.cards end
-function hub_widgets_vocab()
-  local names = {}
-  for _, list in pairs(CASE.roles) do for _, n in ipairs(list) do names[#names + 1] = n end end
-  return { names = names, by_role = CASE.roles }
-end
-function hub_rooms() return { { id = "!hub-demo:hubd", name = "demo" } } end
-function hub_room_events() return CASE.events end
-function hub_tasks() return CASE.events end
-function hub_journal_tail() return CASE.tail end
-function hub_presence() return CASE.presence end
-function hub_laws() return CASE.laws end
-if CASE.resources then
-  function hub_resources(_, opts)
-    if CASE.resources.kinds then
-      print("asked", tostring(opts.around), tostring(opts.depth), tostring(opts.query))
-    end
-    return CASE.resources
-  end
-end
-function hub_now() return "2027-01-03 10:00" end
-function hub_task_cards(_, fields)
-  local open, items = 0, {}
-  for _, c in ipairs(all()) do
-    if not c.closed then open = open + 1 end
-    -- as the host does it: only the fields asked for come in extra; an older
-    -- host takes no second argument and hands over neither extra nor review
-    local one = {}
-    for k, v in pairs(c) do one[k] = v end
-    one.extra = nil
-    if CASE.old then
-      one.review = nil
-    elseif fields and c.extra then
-      one.extra = {}
-      for _, key in ipairs(fields) do one.extra[key] = c.extra[key] end
-    end
-    items[#items + 1] = one
-  end
-  return { total = #all(), open = open, items = items }
-end
-function hub_task_card(id) for _, c in ipairs(all()) do if c.id == id then return c end end end
+local __hub_case = ${lit({ ...c, roles })}
+local __hub_names = {}
+${stand}
 dofile(${JSON.stringify(path.join(dir, 'hub.lua'))})
 local view = hub_widget_view("!hub-demo:hubd")
 for _, w in ipairs(view.widgets) do

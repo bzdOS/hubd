@@ -132,6 +132,10 @@ const HELP = [
   ['sense <head> [events|check <branch>|verdict <branch> accept|reject <text>|brief|status]', "a head's sensor: exit 0 = wake with this text, 1 = nothing"],
   ['serve [-p 7777]', 'read-only dashboard: summary, tracks, kanban, history'],
   ['demo [dir]', 'write a demo hub into a new folder (default: the temp dir) to look at first; your hub is untouched'],
+  ['plugin new <dir>', 'scaffold a plugin workspace (manifest, hub.lua, widgets.md, AGENTS.md) for view experiments'],
+  ['plugin check <dir>', 'validate a plugin package: files, manifest, limits, rights, Lua loads and renders the main view'],
+  ['plugin publish <dir>', 'check, bump version, install into <hub>/plugins/hub/ atomically; hub plugin status shows what is installed'],
+  ['plugin status [--json]', 'show built-in and installed hub plugin versions'],
 ];
 
 const helpName = (usage) => usage.split(/[\s|]/)[0];

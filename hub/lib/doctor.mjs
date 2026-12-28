@@ -144,7 +144,7 @@ export function caseCollisions() {
 }
 
 /** Print the report; returns the number of warnings (0 = healthy). */
-export function runDoctor() {
+export async function runDoctor() {
   let warnings = 0;
   const told = new Set();
   const stop = reportUnreadable((e) => { if (!told.has(e.path)) { told.add(e.path); warnings++; console.log('WARNING ' + e.message); } });
@@ -383,6 +383,22 @@ export function runDoctor() {
       console.log('  untrack on ONE node (keeps its copy):  git -C "' + HUB + '" rm -r -q --cached -- ' + tracked.map(t => t.replace(/\/$/, '')).join(' ') + ' && git -C "' + HUB + '" commit -q -m "untrack node-local files"');
       console.log('  every peer\'s next pull then deletes its own copy (for .mesh-freeze: unfreezes a node frozen by accident);');
       console.log('  a peer that changed the file meanwhile stops on a modify/delete conflict — do it while the others are quiet');
+    }
+  }
+
+  // Plugin package: plugins/hub/ must not be ignored by hub .gitignore.
+  {
+    const { pluginGitignoreIssues } = await import('./plugin.mjs');
+    const pg = pluginGitignoreIssues(HUB);
+    if (!pg.ok) {
+      warnings++;
+      console.log('');
+      for (const issue of pg.issues) {
+        console.log('plugin: ' + issue.message + '  WARNING');
+      }
+      const broad = pg.issues.find(i => i.kind === 'broad-hub-ignore');
+      if (broad) console.log('  fix: change "' + broad.text.trim() + '" to "/hub/" in ' + path.join(HUB, '.gitignore'));
+      else console.log('  fix: make sure plugins/hub/ is not matched by ' + path.join(HUB, '.gitignore'));
     }
   }
 

@@ -70,6 +70,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`sense`](#sense) | a head's sensor: exit 0 = wake with this text, 1 = nothing |
 | [`serve`](#serve) | read-only dashboard: summary, tracks, kanban, history |
 | [`demo`](#demo) | write a demo hub into a new folder (default: the temp dir) to look at first; your hub is untouched |
+| [`plugin`](#plugin) | scaffold a plugin workspace (manifest, hub.lua, widgets.md, AGENTS.md) for view experiments; validate a plugin package: files, manifest, limits, rights, Lua loads and renders the main view; check, bump version, install into &lt;hub>/plugins/hub/ atomically; hub plugin status shows what is installed; show built-in and installed hub plugin versions |
 
 ## init
 
@@ -409,6 +410,13 @@ Also: `hub res`
 
 - `hub demo [dir]` — write a demo hub into a new folder (default: the temp dir) to look at first; your hub is untouched
 
+## plugin
+
+- `hub plugin new <dir>` — scaffold a plugin workspace (manifest, hub.lua, widgets.md, AGENTS.md) for view experiments
+- `hub plugin check <dir>` — validate a plugin package: files, manifest, limits, rights, Lua loads and renders the main view
+- `hub plugin publish <dir>` — check, bump version, install into &lt;hub>/plugins/hub/ atomically; hub plugin status shows what is installed
+- `hub plugin status [--json]` — show built-in and installed hub plugin versions
+
 ## Flags
 
 The commands each flag appears with, in their usage lines.
@@ -465,7 +473,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |

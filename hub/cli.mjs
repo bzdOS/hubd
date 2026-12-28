@@ -42,6 +42,7 @@ function readOnlyRun() {
     case 'claim': return sub === 'check';
     case 'card': return sub === 'show';
     case 'queue': return sub === 'status' || (['gc', 'repair', 'dedupe'].includes(sub) && dry);
+    case 'plugin': return sub === 'status' || sub === 'check' || sub === 'new';
   }
   return args.includes('--help');
 }

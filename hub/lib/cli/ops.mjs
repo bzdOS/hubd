@@ -80,7 +80,7 @@ command('init', () => {
   done(0);
 });
 
-command('doctor', () => done(runDoctor() ? 1 : 0));
+command('doctor', async () => done((await runDoctor()) ? 1 : 0));
 
 /* hubd into a harness's MCP config, tried before it is written (lib/setup.mjs). The author is the
  * owner's to name, so it is asked for and never made up: on a terminal the command asks, anywhere
