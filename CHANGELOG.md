@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **The plugin lays out the task map.** The application draws only points, lines, planes and words on a canvas;
+  the camera, the height, the legend of the colors, the choice of flat or volume and the list of the points are
+  in `plugin/hub.lua`, so a change to them shows as soon as the plugin is loaded again, with no build of the
+  application. It needs widget set 1.4.0: an application with an older one stays on the view it was built with.
+  Plugin version 13.
 - **A person who writes into a project's chat has somebody to answer.** The chat belonged to no role, so a letter
   written there waited in a file nobody reads. Now the hub decides who answers, with nothing to configure: the
   project's lead when it is here, else the live session at work in the project's folder, else the role on duty.

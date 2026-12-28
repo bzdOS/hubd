@@ -754,9 +754,26 @@ local function depth_data(cards)
   return memo
 end
 
+-- How the task map looks. The application only draws points, lines, planes and words on a canvas:
+-- the view of it and, in map_widget, what stands under it are laid out here, so a change shows as
+-- soon as the plugin is loaded again, with no build of the application.
+local MAP_CAMERA = { yaw = 0.6, pitch = 0.4, zoom = 1, turn = true }
+-- The height of the canvas in points; nil leaves it to the application.
+local MAP_HEIGHT = nil
+-- What the color of a point says, in the order of the legend.
+local MAP_LEGEND = {
+    { color = "acc", text = words("longest chain", "\u{0441}\u{0430}\u{043C}\u{0430}\u{044F} \u{0434}\u{043B}\u{0438}\u{043D}\u{043D}\u{0430}\u{044F} \u{0446}\u{0435}\u{043F}\u{043E}\u{0447}\u{043A}\u{0430}") },
+    { color = "blue", text = words("in work", "\u{0432} \u{0440}\u{0430}\u{0431}\u{043E}\u{0442}\u{0435}") },
+    { color = "violet", text = words("being checked", "\u{043D}\u{0430} \u{043F}\u{0440}\u{043E}\u{0432}\u{0435}\u{0440}\u{043A}\u{0435}") },
+    { color = "amber", text = words("waits for something", "\u{0436}\u{0434}\u{0451}\u{0442}") },
+    { color = "red", text = words("older than most get", "\u{0436}\u{0438}\u{0432}\u{0451}\u{0442} \u{0434}\u{043E}\u{043B}\u{044C}\u{0448}\u{0435} \u{0434}\u{0440}\u{0443}\u{0433}\u{0438}\u{0445}") },
+    { color = "ink2", text = words("closed this week", "\u{0437}\u{0430}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0437}\u{0430} \u{043D}\u{0435}\u{0434}\u{0435}\u{043B}\u{044E}") },
+    { color = "ink3", text = words("open or on hold", "\u{043E}\u{0442}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0438}\u{043B}\u{0438} \u{043D}\u{0430} \u{043F}\u{0430}\u{0443}\u{0437}\u{0435}") },
+}
+
 -- map_scene:start
 --   purpose: 3D task map (Scene contract): points per task, dependency lines,
---            "today" plane, critical chain in acc, legend/summary/list/texts.
+--            "today" plane, critical chain in acc, lane and date words, summary.
 --            Uses hub_task_rows-shaped rows. No hub_task_rows -> no map (handled by caller).
 --   input:   rows, now, opts { project? = room project slug or nil for whole-hub }
 --   output:  Scene widget data table
@@ -891,7 +908,7 @@ function map_scene(rows, now, opts)
   local crit_set = {}
   for _, id in ipairs(crit.critical or {}) do crit_set[tostring(id)] = true end
 
-  local points, lines, texts, list = {}, {}, {}, {}
+  local points, lines, texts = {}, {}, {}
   local no_term_count = 0
   local max_term = 0
   for _, c in ipairs(selected) do
@@ -983,8 +1000,9 @@ function map_scene(rows, now, opts)
       note = { en = table.concat(en, ", "), ru = table.concat(ru, ", ") }
     end
 
-    points[#points + 1] = { id = id, at = { x, y, z }, size = 1, shape = shape, color = color, label = label, note = note }
-    list[#list + 1] = { id = id, title = label, note = note }
+    -- a point of an open or held task gives way to a colored one for the room of its words
+    local rank = color ~= "ink3" and 1 or 0
+    points[#points + 1] = { id = id, at = { x, y, z }, size = 1, shape = shape, color = color, rank = rank, label = label, note = note }
 
     if not held and not closed and f.likely ~= nil and f.late ~= nil and f.late > f.likely then
       lines[#lines + 1] = { from = id, to = { f.late, y, z }, color = color, width = 1, dash = true }
@@ -1043,17 +1061,55 @@ function map_scene(rows, now, opts)
     summary.ru = summary.ru .. string.format(" \u{0415}\u{0449}\u{0451} %d \u{043D}\u{0435} \u{043F}\u{043E}\u{043C}\u{0435}\u{0441}\u{0442}\u{0438}\u{043B}\u{0438}\u{0441}\u{044C}.", overflow)
   end
 
-  local legend = {
-    { color = "acc", text = words("longest chain", "\u{0441}\u{0430}\u{043C}\u{0430}\u{044F} \u{0434}\u{043B}\u{0438}\u{043D}\u{043D}\u{0430}\u{044F} \u{0446}\u{0435}\u{043F}\u{043E}\u{0447}\u{043A}\u{0430}") },
-    { color = "blue", text = words("in work", "\u{0432} \u{0440}\u{0430}\u{0431}\u{043E}\u{0442}\u{0435}") },
-    { color = "violet", text = words("being checked", "\u{043D}\u{0430} \u{043F}\u{0440}\u{043E}\u{0432}\u{0435}\u{0440}\u{043A}\u{0435}") },
-    { color = "amber", text = words("waits for something", "\u{0436}\u{0434}\u{0451}\u{0442}") },
-    { color = "red", text = words("older than most get", "\u{0436}\u{0438}\u{0432}\u{0451}\u{0442} \u{0434}\u{043E}\u{043B}\u{044C}\u{0448}\u{0435} \u{0434}\u{0440}\u{0443}\u{0433}\u{0438}\u{0445}") },
-    { color = "ink2", text = words("closed this week", "\u{0437}\u{0430}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0437}\u{0430} \u{043D}\u{0435}\u{0434}\u{0435}\u{043B}\u{044E}") },
-    { color = "ink3", text = words("open or on hold", "\u{043E}\u{0442}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0438}\u{043B}\u{0438} \u{043D}\u{0430} \u{043F}\u{0430}\u{0443}\u{0437}\u{0435}") },
-  }
+  -- the application puts its camera back only for another key: an edited MAP_CAMERA is one
+  local camera = { key = string.format("%g %g %g", MAP_CAMERA.yaw, MAP_CAMERA.pitch, MAP_CAMERA.zoom) }
+  for k, v in pairs(MAP_CAMERA) do camera[k] = v end
 
-  return { points = points, lines = lines, planes = planes, texts = texts, camera = { yaw = 0.6, pitch = 0.4, zoom = 1, turn = true }, legend = legend, summary = summary, list = list }
+  return { points = points, lines = lines, planes = planes, texts = texts, camera = camera, height = MAP_HEIGHT, summary = summary }
+end
+
+-- Flat or in volume, as this device chose last.
+local MAP_VIEW_KEY = "map-view"
+local function keeps_map_view()
+  return hub_local_get and hub_local_set and true or false
+end
+
+-- map_widget:start
+--   purpose: The map tab: the canvas and, under it, what the application does not draw itself:
+--            the choice of flat or volume (when the host keeps it), the legend of the colors and
+--            the list of the points.
+--   input:   scene from map_scene
+--   output:  a view entry, a Column with role "scene" in the tab "map"
+--   sideEffects: none
+-- map_widget:end
+local function map_widget(scene)
+  local children = { { type = "Scene", data = scene, on = OPENS_CARD } }
+  if keeps_map_view() then
+    local kept = hub_local_get(MAP_VIEW_KEY)
+    -- nothing chosen: the application follows the system's setting of motion
+    if kept == "flat" then scene.camera.flat = true
+    elseif kept == "volume" then scene.camera.flat = false end
+    -- one button, named after the other way of drawing
+    local flat = scene.camera.flat == true
+    children[#children + 1] = { type = "Row", data = { gap = 12, children = {
+      { type = "Button", data = { text = flat and words("Volume", "\u{041E}\u{0431}\u{044A}\u{0451}\u{043C}")
+          or words("Flat", "\u{041F}\u{043B}\u{043E}\u{0441}\u{043A}\u{043E}") },
+        on = { onTap = { action = "map_view", args = { flat = not flat } } } },
+    } } }
+  end
+  local dots = {}
+  for i, item in ipairs(MAP_LEGEND) do
+    dots[i] = { type = "Dot", data = { color = item.color, text = item.text } }
+  end
+  local rows = {}
+  for i, p in ipairs(scene.points) do
+    rows[i] = { type = "ListRow", data = { title = p.label, note = p.note },
+                on = { onTap = { action = "task_get", args = { id = p.id } } } }
+  end
+  -- no empty lists: a host may pass one on as an object, and that is no list of widgets
+  if #dots > 0 then children[#children + 1] = { type = "Row", data = { gap = 10, children = dots } } end
+  if #rows > 0 then children[#children + 1] = { type = "Column", data = { gap = 0, children = rows } } end
+  return { type = "Column", role = "scene", tab = "map", data = { gap = 6, children = children } }
 end
 
 
@@ -1953,6 +2009,10 @@ local function offered()
         actions[#actions + 1] = { id = "chat_say", writes = true }
         actions[#actions + 1] = { id = "chat_seen", writes = false, keeps = true }
     end
+    -- not drawn either: the buttons of map_widget call it
+    if keeps_map_view() then
+        actions[#actions + 1] = { id = "map_view", writes = false, keeps = true }
+    end
     return actions
 end
 
@@ -2076,8 +2136,7 @@ function hub_widget_view(room_id)
             tabs = tabs or {
                 { id = "tasks", label = words("Tasks", "\u{0417}\u{0430}\u{0434}\u{0430}\u{0447}\u{0438}") },
             }
-            local map = map_scene(items, now, { project = project or "" })
-            widgets[#widgets + 1] = { type = "Scene", role = "scene", tab = "map", data = map, on = OPENS_CARD }
+            widgets[#widgets + 1] = map_widget(map_scene(items, now, { project = project or "" }))
             tabs[#tabs + 1] = { id = "map", label = words("Map", "\u{041A}\u{0430}\u{0440}\u{0442}\u{0430}"), experimental = true }
         end
     end
@@ -2387,6 +2446,20 @@ function ACTIONS.chat_seen(args)
     end
     hub_local_set(chat_key(project), mark_text(seen))
     return { project = project }
+end
+
+-- map_view:start
+--   purpose: Keep whether this device shows the task map flat or in volume.
+--   input:   flat (boolean)
+--   output:  { flat }
+--   sideEffects: this device's own state only
+-- map_view:end
+function ACTIONS.map_view(args)
+    if type(args.flat) ~= "boolean" then
+        error("missing flat", 0)
+    end
+    hub_local_set(MAP_VIEW_KEY, args.flat and "flat" or "volume")
+    return { flat = args.flat }
 end
 
 -- hub_call:start
