@@ -67,6 +67,16 @@ export function writeUrgent(acksFile, id, by) {
 }
 export const urgentIn = (acks) => new Set(acks.filter(a => a.urgent != null).map(a => idOf(a.urgent)));
 
+/* ── Seen ──
+ * {seen: <block id>}, a line of the same kind: a session had the message spelled out in full on an
+ * answer (notice.mjs). It tells the sender the message arrived; the block stays unread and is handed
+ * out as before. One line per block, and none once the log speaks of its delivery. */
+export function writeSeen(acksFile, id, by) {
+  if (readAcks(acksFile).some(a => idOf(a.seen ?? a.id) === id)) return;
+  appendWhole(acksFile, JSON.stringify({ seen: id, ts: now(), by }) + '\n');
+  shareMode(acksFile);
+}
+
 /* ── Not before a time ──
  * An order can name a moment it must wait for: "not before 08:41, the soak ends then". The queue had no
  * place for that, so the worker that took such an order could only leave it unacked, its loop handed it

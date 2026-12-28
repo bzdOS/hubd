@@ -499,7 +499,7 @@ async function handleMessage(msg, mode = 'stdio') {
     // New mail for this session, on whatever it called (lib/queue/notice.mjs): read after the call,
     // so that what the call itself took or acked is not announced. A shared server has no session.
     const mail = () => (mode === 'stdio'
-      ? mailNotice({ root: teamRoot(), names: [params?.arguments, withAuthorFloor(params?.arguments || {})].flatMap(a => AUTHOR_KEYS.map(k => a?.[k])) })
+      ? mailNotice({ root: teamRoot(), receipts: true, names: [params?.arguments, withAuthorFloor(params?.arguments || {})].flatMap(a => AUTHOR_KEYS.map(k => a?.[k])) })
       : null);
     try {
       // HUBD_AGENT is the floor for attribution: it is set by whoever configured this
