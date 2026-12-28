@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **`hub plugin new|check|publish|status`.** A folder of its own to try out the hub's view: `new` puts the
+  package there, `check` refuses rights wider than the built-in ones and runs the view on a small stand-in hub
+  with only the Lua a plugin gets in an application, `publish` raises the version and puts the package into
+  `plugins/hub/` in one step. `hub doctor` names a `.gitignore` line that would keep it from the other machines.
+
 **`hub records`: what a day was the best at.**
 
 - `hub records [--day <YYYY-MM-DD>] [-p <project>] [--json]`: of one day, how many agents wrote (in the day and
