@@ -1,7 +1,8 @@
-/* records.mjs — hub records: day records, streaks and milestones from the journal.
+/* records.mjs — hub records: day records, streaks and milestones from the journal and the tasks.
  * Read-only. Pure computation from journal entries and a clock/timezone; no writes. */
 import { parseTs } from './base/env.mjs';
 import { badRecordKind, journalEntries } from './core/journal-read.mjs';
+import { loadTasks } from './core/tasks-store.mjs';
 
 /* Local calendar day (YYYY-MM-DD) and hour (0-23) in the machine's timezone — not UTC. */
 function localDay(ms) {
@@ -28,12 +29,14 @@ function entryMs(e) {
 const countable = (e) => !badRecordKind(e && e.kind);
 const kindOf = (e) => String((e && e.kind) || '');
 
-/* Per-day measures from that day's entries. */
-function buildDays(entries, { project } = {}) {
+/* Per-day measures from that day's entries and the tasks closed on it. A report of kind "done" is a word about
+ * a turn, several to a task, and closes nothing: tasks are counted from the tasks. */
+function buildDays(entries, { project, tasks = [] } = {}) {
+  const closings = tasks.filter(t => t && t.status === 'done' && t.done).map(t => ({ ts: t.done, project: t.project, closes: true }));
   const proj = project ? String(project) : null;
   const byDay = new Map(); // day -> measure accumulators
   const milestoneEvents = []; // countable entries in scan order, for milestone walk
-  for (const e of entries) {
+  for (const e of [...entries, ...closings]) {
     if (!e || !e.ts) continue;
     if (proj && e.project !== proj) continue;
     const ms = entryMs(e);
@@ -50,11 +53,11 @@ function buildDays(entries, { project } = {}) {
       s.add(ag);
     }
     const k = kindOf(e);
-    if (k === 'done') m.closed++;
+    if (e.closes) m.closed++;
     else if (k === 'verdict' && e.verdict === 'accept') m.accepted++;
     else if (k === 'decision') m.decisions++;
     else if (k === 'blocked') m.blocked++;
-    milestoneEvents.push({ ms, day, kind: k, agent: ag, ts: e.ts || '' });
+    milestoneEvents.push({ ms, day, closes: !!e.closes, agent: ag, ts: e.ts || '' });
   }
   const days = [...byDay.keys()].sort();
   const measures = new Map();
@@ -123,7 +126,7 @@ function milestonesOf(milestoneEvents) {
   let nextClosed = nextTh(0);
   let nextAgents = nextTh(0);
   for (const e of list) {
-    if (e.kind === 'done') {
+    if (e.closes) {
       closedTotal++;
       while (nextClosed != null && closedTotal >= nextClosed) {
         out.push({ id: `closed_${nextClosed}`, title: { en: 'Tasks closed total', ru: '\u0417\u0430\u043A\u0440\u044B\u0442\u043E \u0437\u0430\u0434\u0430\u0447 \u0432\u0441\u0435\u0433\u043E' }, value: nextClosed, unit: 'tasks', day: e.day, total: closedTotal });
@@ -155,9 +158,9 @@ function bestStreak(measures, days, pred) {
 
 /* `record`: more than on any day before; `previous`: the best of those days. A later day may have beaten it
  * since: `best`, `rank`. */
-export function computeRecords(entries, { day, project, nowMs } = {}) {
+export function computeRecords(entries, { day, project, nowMs, tasks } = {}) {
   const targetDay = day ? String(day) : localDay(nowMs == null ? Date.now() : nowMs);
-  const { days, measures, milestoneEvents } = buildDays(entries, { project });
+  const { days, measures, milestoneEvents } = buildDays(entries, { project, tasks });
   const today = measures.get(targetDay) || zero();
 
   const items = DEFS.map(def => {
@@ -203,7 +206,7 @@ export function runRecords(a = {}) {
   const project = a.project ? String(a.project) : undefined;
   const nowMs = a.nowMs;
   const all = [...journalEntries()];
-  return { ok: true, ...computeRecords(all, { day, project, nowMs }) };
+  return { ok: true, ...computeRecords(all, { day, project, nowMs, tasks: loadTasks().tasks }) };
 }
 
 export function formatRecordsHuman(r) {

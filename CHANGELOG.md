@@ -11,8 +11,9 @@ a version here never migrates or deletes data.
 - `hub records [--day <YYYY-MM-DD>] [-p <project>] [--json]`: of one day, how many agents wrote (in the day and
   in its busiest hour), tasks closed, works accepted, decisions; whether that was more than on any day before,
   the best day and the place; streaks (days in a row with closed tasks, without a blocked report) and round
-  totals (1, 2, 5, 10, 20, 50 ...) with their days. Days are those of the machine's time zone. Counts only: no
-  task text, names or paths, so a card can be made of it.
+  totals (1, 2, 5, 10, 20, 50 ...) with their days. Tasks are counted from the tasks: a report of kind `done`
+  is a word about a turn. Days are those of the machine's time zone. Counts only: no task text, names or
+  paths, so a card can be made of it.
 - `hub report`: a kind longer than 24 characters, or with a line break, `<` or `>`, is refused.
 
 **The hub view has a map of the tasks, as a trial.**

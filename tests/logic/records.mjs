@@ -42,8 +42,11 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
     mk(A, 15, 1, { kind: 'blocked', agent: 'carol', project: 'p' }),
     mk(B, 9, 0,  { kind: 'note', agent: 'alice', project: 'p' }),
     mk(B, 9, 1,  { kind: 'done', agent: 'bob', project: 'p' }),
+    mk(A, 9, 41, { kind: 'done', agent: 'bob', project: 'p' }), // a word about a turn closes nothing
   ];
-  const r = computeRecords(entries, { day: A });
+  const closed = (day, hh, status = 'done') => ({ status, done: iso(atLocal(day, hh)), project: 'p' });
+  const tasks = [closed(A, 9), closed(A, 10), closed(B, 9), closed(B, 11, 'open'), { status: 'open', project: 'p' }];
+  const r = computeRecords(entries, { day: A, tasks });
   ok(r.day === A, 'compute: day echoed');
   const by = Object.fromEntries(r.measures.map(m => [m.id, m]));
   ok(by.agents.value === 4, 'agents: 4 on A (alice,bob,head,carol)');
@@ -51,12 +54,12 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
   ok(by.agents.previous.value === 0 && by.agents.previous.day === null, 'agents: B is later, not a previous best');
   ok(by.agents.record === true, 'agents: record on A (no day before)');
   ok(by.agents_hour.value === 2, 'agents_hour: 2 agents in 09:xx hour');
-  ok(by.closed.value === 2, 'closed: 2');
+  ok(by.closed.value === 2, 'closed: 2 tasks, not the 3 reports "done"');
   ok(by.accepted.value === 1, 'accepted: 1');
   ok(by.decisions.value === 1, 'decisions: 1');
   ok(by.closed_streak.value === 1, 'closed_streak: 1 (B not included when asking A)');
 
-  const rB = computeRecords(entries, { day: B });
+  const rB = computeRecords(entries, { day: B, tasks });
   const byB = Object.fromEntries(rB.measures.map(m => [m.id, m]));
   ok(byB.agents.value === 2, 'agents on B: 2');
   ok(byB.agents.record === false, 'agents on B: not a record (A was 3)');
@@ -129,9 +132,10 @@ ok(/</.test(badRecordKind('a<b')), 'kind: angle bracket refused');
   const entries = [];
   // 10 distinct agents on one day => crosses 1,2,5,10 agent milestones
   for (let i = 0; i < 10; i++) entries.push(mk('2026-03-01', 8, i, { kind: 'note', agent: `a${i}`, project: 'p' }));
-  // 12 done events => crosses 1,2,5,10 closed milestones
-  for (let i = 0; i < 12; i++) entries.push(mk('2026-03-02', 9, i, { kind: 'done', agent: 'a0', project: 'p' }));
-  const r = computeRecords(entries, { day: '2026-03-02' });
+  // 12 closed tasks => crosses 1,2,5,10 closed milestones
+  const tasks = [];
+  for (let i = 0; i < 12; i++) tasks.push({ status: 'done', done: iso(atLocal('2026-03-02', 9, i)), project: 'p' });
+  const r = computeRecords(entries, { day: '2026-03-02', tasks });
   const ids = r.milestones.map(m => m.id);
   ok(ids.includes('agents_total_1') && ids.includes('agents_total_2') && ids.includes('agents_total_5') && ids.includes('agents_total_10'), 'milestones: agent thresholds crossed');
   ok(!ids.includes('agents_total_20'), 'milestones: not crossed');
