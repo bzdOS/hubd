@@ -30,7 +30,8 @@ export HUBD_REACTIONS_TICK_S=1
 mkfifo "$WORK/s1" "$WORK/s2"
 $HUBD <"$WORK/s1" >/dev/null 2>&1 & S1=$!
 $HUBD <"$WORK/s2" >/dev/null 2>&1 & S2=$!
-trap 'kill $S1 $S2 2>/dev/null' EXIT
+# waited for: a server writes its state as it goes, and the folder is removed right after
+trap 'kill $S1 $S2 2>/dev/null; wait $S1 $S2 2>/dev/null' EXIT
 exec 3>"$WORK/s1" 4>"$WORK/s2"
 wait_for 10 "test -f '$HUBD_DIR/.reactions/janitor.elm.lease'" || fail "nobody took the lease"
 run reactions

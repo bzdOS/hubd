@@ -71,6 +71,21 @@ ok([...core.journalEntries()].filter(e => /^entry \d+ /.test(e.text)).length ===
   ok(arch().length >= 2 && fs.statSync(live).size <= 4000 + 1000, `queue: a file read through moves to the archive past the segment size (${arch().length} archived)`);
   ok(got.length === 30 && new Set(got).size === 30, `queue: every block delivered once across the moves (${got.length}, ${new Set(got).size} distinct)`);
   ok(allIds.length === 30 && new Set(allIds).size === 30 && Math.max(...allIds.map(x => +x.split('-')[1])) - Math.min(...allIds.map(x => +x.split('-')[1])) === 29, 'queue: ids go on past a move, none taken twice');
+  // what was read and not acked is still acked by its id, in the log beside its archived file
+  const acksIn = (f) => { try { return fs.readFileSync(path.join(QR, 'queues', 'archive', f.replace(/\.queue\.md$/, '.acks')), 'utf8'); } catch { return ''; } };
+  const liveAcks = () => fs.readFileSync(path.join(QR, 'queues', 'w.n1.acks'), 'utf8');
+  const inFile = (f) => ids(fs.readFileSync(path.join(QR, 'queues', 'archive', f), 'utf8'))[0];
+  const liveBefore = liveAcks();
+  for (const f of arch()) queueLib.queueAck('w', inFile(f), { root: QR });
+  ok(arch().every(f => acksIn(f).split('\n').filter(l => l.includes(`"${inFile(f)}"`) && l.includes('"acked"')).length === 1) && liveAcks() === liveBefore,
+    `queue: a block of an archived file is acked by its id, in every archived file (${arch().length})`);
+  queueLib.queueAck('w', inFile(arch()[0]), { root: QR });
+  ok(acksIn(arch()[0]).split('\n').filter(l => l.includes('"acked"')).length === 1, 'queue: acking it again writes nothing');
+  const says = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+  const second = ids(fs.readFileSync(path.join(QR, 'queues', 'archive', arch()[0]), 'utf8'))[1];
+  ok(/archived/.test(says(() => queueLib.queueDefer('w', second, '2h', { root: QR }))), 'queue: a block of an archived file cannot be put off, and the refusal says why');
+  ok(/not found/.test(says(() => queueLib.queueAck('w', 'n1-9999', { root: QR }))) && /not found/.test(says(() => queueLib.queueAck('v', second, { root: QR }))),
+    'queue: an id no file holds, or another role\'s, is still refused');
   const before = arch().length;
   for (let i = 30; i < 45; i++) send(i);
   ok(arch().length === before && fs.statSync(live).size > 4000, 'queue: a file with blocks unread is not moved, however large');

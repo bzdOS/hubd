@@ -75,6 +75,19 @@ function findBlock(role, id, root) {
   return { blockId, qdir, files, holders };
 }
 
+/* The archived files of the role that hold a block. A queue file moves to queues/archive/ once it is
+ * read through (rotateReadQueue), and what its reader was handed and did not ack goes with it: the
+ * reader still acks it by its id. Only a whole id: a bare number is its own file's, and the archive
+ * holds many. */
+function archivedHolders(role, blockId, qdir) {
+  if (typeof blockId === 'number') return [];
+  const fileRe = roleFileRe(role);
+  return readDir(path.join(qdir, 'archive'))
+    .filter(f => fileRe.test(f) || fileRe.test(f.replace(/\.\d+\.queue\.md$/, '.queue.md')))
+    .filter(f => [...(readText(path.join(qdir, 'archive', f)) ?? '').matchAll(BLOCK_ID_RE)].some(m => idOf(m[1]) === blockId))
+    .map(f => path.join('archive', f));
+}
+
 /** Confirm that a delivered block was processed by the consumer.
  *  Writes "acked" to the blocks ack file. A block no reader was handed is closed all the same: it
  *  stops counting as waiting and is not handed out (see ackedBlocks). No "delivered" line is made up
@@ -86,7 +99,8 @@ function findBlock(role, id, root) {
  *  several, nothing is acked and the error names them.
  *  @returns {{ ok: true, id: number|string, status: string }} */
 export function queueAck(role, id, { root } = {}) {
-  const { blockId, qdir, files, holders } = findBlock(role, id, root);
+  const { blockId, qdir, files, holders: live } = findBlock(role, id, root);
+  const holders = live.length ? live : archivedHolders(role, blockId, qdir);
   // A bare id from before 0.9.54 is per file: "1" can be acked in one node's file and still
   // waiting in another's. Ack it in the first file that holds it and has not acked it; an id every
   // such file has acked is already done.
@@ -115,7 +129,11 @@ export function queueDefer(role, id, until, { root, by = null } = {}) {
     writeAck(af, blockId, 'deferred', { until: at, ...(by ? { by } : {}) });
     return { ok: true, id: blockId, status: 'deferred', until: at };
   }
-  throw new Error(holders.length ? `block ${blockId} is already acked: there is nothing to put off` : `block id ${blockId} not found in any queue file for role ${role}`);
+  if (holders.length) throw new Error(`block ${blockId} is already acked: there is nothing to put off`);
+  // nothing is handed out of the archive: a time written there would never come
+  if (archivedHolders(role, blockId, qdir).length)
+    throw new Error(`block ${blockId} was read and its queue file is archived: it is not handed out again. Ack it, or send ${role} a new message for that time`);
+  throw new Error(`block id ${blockId} not found in any queue file for role ${role}`);
 }
 
 /** Return blocks that have been delivered but not yet acked.

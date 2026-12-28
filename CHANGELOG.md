@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**A message of an archived queue file can be acked.**
+
+- A queue file read through moves to `queues/archive/`; `hub queue ack` (MCP `hub_queue_ack`) looked for the
+  id in the live files only and answered "not found" for one its reader had been handed. It now acks it in
+  the log beside the archived file. `hub queue defer` of such a message says that it is not handed out again.
+
 **What a device sends is compared with the whole of the hub's history.**
 
 - `scripts/device-gate.sh`: a push whose history meets the hub's in two places is compared with both merged,
