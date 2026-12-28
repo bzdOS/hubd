@@ -4,10 +4,10 @@
  * plugins/hub/ and the Lua is run in a sandbox-like stand-in (the same hub_* natives as the tests).
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HUB } from './base/env.mjs';
+import { dropTemp, tempDir } from './base/temp.mjs';
 import { readBytes, readDir, readText, replaceFile } from './base/fs.mjs';
 
 const PKG_DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../plugin');
@@ -287,13 +287,13 @@ if __type(view) ~= "table" then __io_stderr:write("hub_widget_view must return a
 `;
   // a file of its own, outside the checked folder: the app watches that one once a second, and
   // texlua does not read a script from stdin
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-plugin-check-'));
+  const tmp = tempDir('hub-plugin-check-');
   let r;
   try {
     replaceFile(path.join(tmp, 'probe.lua'), script);
     r = spawnSync(lua, [path.join(tmp, 'probe.lua')], { encoding: 'utf8', timeout: 15000 });
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    dropTemp(tmp);
   }
   if (r.status === 0) return { ok: true };
   const msg = ((r.stderr || '') + '\n' + (r.stdout || '')).trim().split('\n').find(l => l.trim()) || 'lua check failed';
