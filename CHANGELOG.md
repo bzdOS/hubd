@@ -6,6 +6,11 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **`hub duty` and `hub task linked`.** `hub duty` lists letters with no answer, unowned tasks, ready tasks with no
+  movement for 3 days, and tasks whose dependency links were not reviewed, with ready outcome commands for each row;
+  `--stats` reports row count and oldest age. `hub task linked <id>` marks dependency review on a task; a text change
+  makes it stale (same mark rule as prep). Letters input is a placeholder (empty) until answerer wiring.
+
 - **`hub task ask` and `hub task answer`.** A question only a person can answer is a field of the task, not a
   phrase in its text: until the answer the task is not "ready", `hub plan`, `agenda` and `next` name the question
   first, and the chat of the project gets it once. The answer makes the task ready and goes to its holder and to

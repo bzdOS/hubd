@@ -52,6 +52,8 @@ const HELP = [
   ['holds <project> | holds add|set|drop|run <project> …', 'what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here'],
   ['task prep <id> --keep "<why>" --by <head>', 'record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch'],
   ['prep [project] [--stats] [--all] [--limit N] [--json]', 'what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought'],
+  ['duty [--json] [--limit N] [--stats]', 'the duty list: letters with no answer, unowned tasks, stuck ready tasks, tasks whose links were not reviewed — with ready commands for each outcome'],
+  ['task linked <id> --by <you> [--json]', 'mark that the task\'s dependencies were reviewed; a text change makes it stale again'],
   ['task get <id> [--json]', 'one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts'],
   ['attempt <task> -o dead|lead|partial|claim|review --lens "<approach>" [--tried ..] [--result ..] [--why ..] [--next ..] [--covered ..] [--builds-on <id>] [--artifact <url>] [--commitment <sha256>] [--of <id> --check <c> --verdict pass|fail] --by <you> [--json]', 'record what you tried on a task and what came of it'],
   ['task hold <id> --why "<whose word, and when>" --by <you>', 'pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out'],

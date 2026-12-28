@@ -1,6 +1,6 @@
 // cli/tasks.mjs — task commands: tasks, attempts, holds, goals, prep and what to do next.
 import { runTrajectory } from '../core/views-read.mjs';
-import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep } from '../core/tasks-commands.mjs';
+import { runTaskAdd, runTaskList, runTaskGet, runTaskPrep, runTaskReview, runAttemptAdd, runPrep, runTaskLinked } from '../core/tasks-commands.mjs';
 import { TASK_CATS } from '../core/tasks-fields.mjs';
 import { runTaskUpdate, runTaskRetag, runTaskHold, runTaskRelease, runTaskPauseText } from '../core/tasks-update.mjs';
 import { runTaskStage } from '../core/tasks-stage.mjs';
@@ -11,6 +11,9 @@ import { runSweep, SWEEP_MIN_S } from '../sweep.mjs';
 import { runNext, runAgenda } from '../core/views-next.mjs';
 import { runTaskAnswer, runTaskAsk } from '../ask.mjs';
 import { renderHolds } from '../holds.mjs';
+import { dutyList } from '../duty-list.mjs';
+import { loadTasks } from '../core/tasks-store.mjs';
+import { lastMoved } from '../core/tasks-dossier.mjs';
 import { command } from './registry.mjs';
 import { args, getFlag, done, positionals, die, getFlags, authorOrDie, knownFlags, declareFlags } from './args.mjs';
 
@@ -134,6 +137,13 @@ command('task', () => {
       if (rows.length) console.log(`${label}: ` + rows.map(x => `#${x.id} (${x.status})`).join(', '));
     }
     if (r.standing) printThread(r);
+  } else if (sub === 'linked') {
+    const LU = 'Usage: hub task linked <id> --by <you> [--json]';
+    let pos; try { pos = positionals(2, { values: ['--by'], booleans: ['--json'] }); } catch (e) { die(e.message + '\n' + LU); }
+    if (!pos[0]) die(LU);
+    let r; try { r = runTaskLinked({ id: pos[0], by: authorOrDie('--by') }); } catch (e) { die(e.message); }
+    if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
+    console.log(`Task #${r.id} [${r.project}] links reviewed by ${r.links.by} ${r.links.ts}` + (r.was && r.was.by ? ` (was ${r.was.by} ${r.was.ts || ''})` : ''));
   } else if (sub === 'prep') {
     /* The prep of one task, as hub_task_prep writes it. --step, --file and --trap repeat, one value
      * each and taken whole: a step is a sentence, and splitting it at its commas (as the list flags
@@ -232,7 +242,7 @@ command('task', () => {
       ? `Moved ${r.moved}/${r.count} off-enum categories into tags${r.failed.length ? ' (failed: #' + r.failed.join(' #') + ')' : ''}`
       : `${r.count} task(s) carry an off-enum cat. Re-run with --apply --by <you> to move them into tags (append-only, nothing is rewritten).`);
   } else {
-    die('task subcommands: add, get, update, done, list, hold, release, pause-text, review, stage, retag');
+    die('task subcommands: add, get, update, done, list, hold, release, pause-text, review, stage, linked, prep, retag');
   }
   done(0);
 });
@@ -451,6 +461,35 @@ command('prep', () => {
   done(0);
 });
 
+
+command('duty', () => {
+  const DU = 'Usage: hub duty [--json] [--limit N] [--stats]';
+  declareFlags('--json', '--limit', '--stats');
+  try { positionals(1, { values: ['--limit'], booleans: ['--json', '--stats'] }); } catch (e) { die(e.message + '\n' + DU); }
+  const lim = getFlag('--limit');
+  const limit = typeof lim === 'string' ? parseInt(lim, 10) : 10;
+  const db = loadTasks();
+  const tasks = db.tasks.map(t => ({ ...t, lastMoved: lastMoved(t, db) }));
+  const letters = []; // no-answer letters wired later by answerer/orchestrator
+  const r = dutyList(tasks, letters, Date.now(), { limit });
+  if (args.includes('--json')) { console.log(JSON.stringify(r, null, 2)); done(0); }
+  if (args.includes('--stats')) {
+    console.log(`duty: ${r.total} row(s), oldest ${r.oldestAge || '—'}  (mail ${r.counts.mail}, unowned ${r.counts.unowned}, stuck ${r.counts.stuck}, needs-links ${r.counts.needsLinks})`);
+    done(0);
+  }
+  console.log(`── DUTY · ${r.now || ''} ──  ${r.total} row(s), oldest ${r.oldestAge || '—'}`);
+  for (const row of r.rows) {
+    if (row.kind === 'mail') {
+      console.log(`mail  ${row.age || '?'}  ${row.role || '?'}${row.owner ? ' [owner]' : ''}  ${row.subject || ''}`);
+    } else {
+      console.log(`${row.kind}  #${row.id} [${row.project || '?'}]${row.assignee ? ' @' + row.assignee : ''}  ${row.age || '?'}  holds:${row.holds}  ${row.reason}`);
+      console.log(`  ${row.text}`);
+    }
+    for (const c of (row.outcomes || [])) console.log(`  -> ${c}`);
+  }
+  if (r.total > r.rows.length) console.log(`  ... ${r.total - r.rows.length} more (--limit ${limit + (r.total - r.rows.length)})`);
+  done(0);
+});
 command('agenda', () => {
   const proj = args[1] && !args[1].startsWith('-') ? args[1] : (getFlag('-p') || null);
   const r = runAgenda({ project: proj || undefined });

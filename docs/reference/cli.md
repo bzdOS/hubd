@@ -27,10 +27,11 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`reflect`](#reflect) | the reflection digest: results and obstacles per role, the latest facts, repeated rules; candidates for the project's laws: a rule said by 2 roles; take a law out of the card, into the project's history; the head's verdict on a candidate; an accepted one is a law, in hub_context; the head dictates a law: no reflection has to have grown it first; the project's laws, one per line |
 | [`decide`](#decide) | append a decision to ## Decisions |
 | [`next`](#next) | set ## Next step |
-| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out; lift the pause: everything that stood under it is ready again; stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question; the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines; sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText; move categories off the fixed list into tags (dry run without --apply) |
+| [`task`](#task) | a new task; --accept: the check that closes it (hub sweep); change one task (reassign it); a head rules for its project on a task that touches it; where a task stands on its way to the trunk; the gate writes it; close a task on a ground: what was checked, what it showed; tasks; make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write; record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch; mark that the task's dependencies were reviewed; a text change makes it stale again; one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts; pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out; lift the pause: everything that stood under it is ready again; stop the task on a question only a person can answer: it is not ready until then, the plan names it first, and the chat of the project gets the question; the answer: the task is ready again, its holder and the one who asked are told, the journal keeps both lines; sentences that pause a task in words: list them; --apply takes them out of the paused ones (--unheld: of all), keeping previousText; move categories off the fixed list into tags (dry run without --apply) |
 | [`sweep`](#sweep) | run the open tasks' accept commands here; exit 0 closes the task |
 | [`holds`](#holds) | what must be true for the goal, each line with how it is checked: a command, a human, or nobody (said so); run runs the commands here |
 | [`prep`](#prep) | what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought |
+| [`duty`](#duty) | the duty list: letters with no answer, unowned tasks, stuck ready tasks, tasks whose links were not reviewed — with ready commands for each outcome |
 | [`attempt`](#attempt) | record what you tried on a task and what came of it |
 | [`card`](#card) | set a project card without a folder; fix lines of a card, leave the rest byte-for-byte; read a card back: whole, its sections as data, or one section's body (exit 1 when the card does not hold it); a typed edge on a project card (depends_on:&lt;project>, part_of, ...): the frontmatter block made if absent, targets unioned, the rest of the card untouched; an unknown target is refused; union the list hunks of a conflicted card, name the rest; on this node, merge cards by ## section (both versions kept and marked), and snapshot/presence/sense/read-mark files by their time |
 | [`cards`](#cards) | move the overflow of over-long card sections into projects/history/ (dry run without --apply); merge two cards for the same project (dry run without --apply); fold a section a card holds twice (same heading, or two locales) into the live one |
@@ -191,6 +192,7 @@ Also: `hub where`
 - `hub task list [-p proj] [--status open|done|all] [--json]` — tasks
 - `hub task prep <id> --step "<action>" [--step …] --check "<command>" [--file <path>]… [--trap "<text>"]… --by <head>` — make a task ready for a plain executor: the steps in order, the files, the one check, the traps; the head's or a fleet role's to write
 - `hub task prep <id> --keep "<why>" --by <head>` — record that the task needs no new prep as its text stands: it leaves the prep list until the text changes or a turn is stopped by the dispatch
+- `hub task linked <id> --by <you> [--json]` — mark that the task's dependencies were reviewed; a text change makes it stale again
 - `hub task get <id> [--json]` — one task, where else its id appears, what holds it (who has each task it waits on), its external review (who ruled, who still must), and its thread of attempts
 - `hub task hold <id> --why "<whose word, and when>" --by <you>` — pause a task and the parts only it needs: one record, no text touched; next, agenda and claim give none of them out
 - `hub task release <id> --by <you>` — lift the pause: everything that stood under it is ready again
@@ -210,6 +212,10 @@ Also: `hub where`
 ## prep
 
 - `hub prep [project] [--stats] [--all] [--limit N] [--json]` — what a strong role should go over before workers take it: a prep a turn sent back, a task that outgrew its prep, a stale prep, then the unprepared; --stats: what the preps bought
+
+## duty
+
+- `hub duty [--json] [--limit N] [--stats]` — the duty list: letters with no answer, unowned tasks, stuck ready tasks, tasks whose links were not reviewed — with ready commands for each outcome
 
 ## attempt
 
@@ -475,7 +481,7 @@ The commands each flag appears with, in their usage lines.
 | `--hub` | [setup](#setup) |
 | `-i` | [task](#task) |
 | `--interval` | [watch](#watch) |
-| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
+| `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [duty](#duty), [attempt](#attempt), [card](#card), [role](#role), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
 | `--kind` | [log](#log) |
@@ -483,7 +489,7 @@ The commands each flag appears with, in their usage lines.
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |
 | `--level` | [reflect](#reflect) |
-| `--limit` | [recall](#recall), [prep](#prep), [board](#board) |
+| `--limit` | [recall](#recall), [prep](#prep), [duty](#duty), [board](#board) |
 | `--link` | [resource](#resource) |
 | `-m` | [card](#card), [resource](#resource), [sync](#sync) |
 | `--min` | [queue](#queue) |
@@ -533,7 +539,7 @@ The commands each flag appears with, in their usage lines.
 | `--stale-days` | [recall](#recall) |
 | `-start` | [queue](#queue) |
 | `--state` | [task](#task) |
-| `--stats` | [prep](#prep) |
+| `--stats` | [prep](#prep), [duty](#duty) |
 | `--status` | [task](#task), [resource](#resource), [heartbeat](#heartbeat) |
 | `--step` | [task](#task) |
 | `-t` | [claim](#claim) |
