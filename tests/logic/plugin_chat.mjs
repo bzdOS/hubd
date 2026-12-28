@@ -131,9 +131,10 @@ const listed = { 'subscriber-roles.json': ['other', 'demo'] };
 
 // ── who has a chat ──
 const bare = device({ files: { 'subscriber-roles.json': ['other'], 'queues/demo.pine.queue.md': block(NOW, 'ann', 'pine-1', 'hi') } });
-const off = bare.view();
-ok(!off.tabs && !off.feed && !off.composer, 'a project not in subscriber-roles.json: no tabs, no chat');
-ok(bare.say('x', { expectError: true }).failed, 'and nothing can be said there');
+const listedNot = bare.view();
+ok(listedNot.tabs && listedNot.composer && listedNot.items.map((i) => i.id).join() === 'pine-1', 'a project not in subscriber-roles.json has its chat too');
+bare.say('x');
+ok(bare.read('queues/demo.cedar.queue.md').includes('\nx\n'), 'and a message can be said there');
 const old = device({ files: listed, host: false }).view();
 ok(!old.tabs && !old.feed && !old.actions.some((a) => a.id.startsWith('chat_')), 'a host without the file functions: the view as before');
 ok(!device({ files: listed }).call({ room: '!hubd-hub:hubd' }).tabs, 'the view of the whole hub has no tabs');

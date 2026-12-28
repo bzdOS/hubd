@@ -14,9 +14,9 @@ directory is the source of the plugin.
 
 ## The chat of a project
 
-A project listed in `subscriber-roles.json` has a queue every reader gets whole, and its view has
-two tabs: "Tasks", the view as it is without a chat, and "Chat". A project that is not listed, or
-a host without the file functions, gets the view with no tabs.
+The view of every project has two tabs: "Tasks", the view as it is without a chat, and "Chat". A
+host without the file functions gets the view with no tabs. A queue that `subscriber-roles.json`
+lists is read whole by every reader of it; any other queue gives a message to one reader.
 
 - The chat is the queue files `queues/<project>.*.queue.md`, one per machine that writes: the last
   64 KiB of each, merged by time, a block id once, the last 200 messages. History that hubd has
@@ -34,7 +34,6 @@ The rights on files, all the plugin asks for:
 | path | rights | what for |
 |---|---|---|
 | `queues` | read, append | the chat; append only to this device's own file |
-| `subscriber-roles.json` | read | which projects have a chat |
 | `owner-roles.json` | read | the name this device writes under |
 
 ## How an application gets it

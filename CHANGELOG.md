@@ -20,6 +20,8 @@ a version here never migrates or deletes data.
   package there, `check` refuses rights wider than the built-in ones and runs the view on a small stand-in hub
   with only the Lua a plugin gets in an application, `publish` raises the version and puts the package into
   `plugins/hub/` in one step. `hub doctor` names a `.gitignore` line that would keep it from the other machines.
+- **The hub page has a chat for every project.** It had one only for a project listed in `subscriber-roles.json`;
+  a queue that is not listed gives each message to one reader, as before. Plugin version 12.
 
 **`hub records`: what a day was the best at.**
 

@@ -1243,9 +1243,10 @@ local function graph_part(cards)
     return filled(graph.edges, graph)
 end
 
--- chat: the queue named after a project, shown as a conversation. A project has
--- one when subscriber-roles.json lists it (every reader of such a queue gets
--- every message) and the host lets the plugin reach the files.
+-- chat: the queue named after a project, shown as a conversation. Every project
+-- has one when the host lets the plugin reach the files. A queue that
+-- subscriber-roles.json lists is read by every reader of it; any other queue
+-- gives a message to one reader.
 local CHAT_MESSAGES = 200
 local CHAT_TAIL_BYTES = 64 * 1024
 local CHAT_TEXT_CHARS = 4000
@@ -1275,15 +1276,7 @@ local function name_list(path)
 end
 
 local function chat_project(project)
-    if not (chat_host() and project and project:match("^%w[%w_-]*$")) then
-        return false
-    end
-    for _, name in ipairs(name_list("subscriber-roles.json")) do
-        if name == project then
-            return true
-        end
-    end
-    return false
+    return chat_host() and project and project:match("^%w[%w_-]*$") and true or false
 end
 
 -- The name this device writes under.

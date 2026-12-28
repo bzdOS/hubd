@@ -12,7 +12,7 @@
 # manifest:end
 
 name = "hub"
-version = "11"
+version = "12"
 matrix_identity = "@hubd:hubd"
 
 data = ["m.hub.project", "m.hub.task", "m.hub.journal"]
@@ -25,10 +25,6 @@ rights = ["subscribe"]
 [[files]]
 path = "queues"
 rights = ["read", "append"]
-
-[[files]]
-path = "subscriber-roles.json"
-rights = ["read"]
 
 [[files]]
 path = "owner-roles.json"
