@@ -6,6 +6,14 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+**The hub view has a map of the tasks, as a trial.**
+
+- `plugin/`: a last tab, "Map", draws the open tasks of the hub or of one project as a scene: how many days off
+  the likely end of each is, what waits for what, and which project or role it belongs to. The end is estimated
+  from how long the tasks of the project have lived in the last 60 days; the same estimate made two weeks ago is
+  checked against what happened, and the shares that came true are written under the map. A host without
+  `hub_task_rows` or the `Scene` widget shows the tabs it had.
+
 **The money of a subscription is not called paid.**
 
 - `hub stats` printed "paid $64.67" beside a model of a subscription. That number is what the client counts at

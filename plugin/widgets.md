@@ -15,3 +15,4 @@ naming the view role it serves.
 - `ResourceMap` — resources
 - `Feed` — chat
 - `Composer` — chat
+- `Scene` — scene

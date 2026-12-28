@@ -483,6 +483,580 @@ local function graph_data(cards)
     return { nodes = nodes, edges = edges, critical_path = critical, items = items, critical = chain }
 end
 
+-- forecast:start
+--   purpose: Kaplan-Meier life curve per project over tasks created in the last
+--            60 days (closed = event, open = censored). Term is the REMAINING
+--            days from now (or from as_of) for a task that already lived to age a:
+--            likely = smallest t-a with S(t) <= S(a)*0.5, late S(a)*0.2. A curve
+--            that never reaches a level gives nil (no term). A held task has no
+--            term. With dependencies the term is max(own, deps); a cycle does not
+--            hang. One curve function serves forecast and forecast_backtest.
+--   input:   rows/cards, now stamp string
+--   output:  { by = { [id] = { likely=days|nil, late=days|nil, held=bool,
+--            no_term=bool } }, summary = { projects, with_term, no_term, held } }
+--   sideEffects: none
+-- forecast:end
+local FORECAST_WINDOW = 60
+local FORECAST_LIMITS = { { key = "likely", q = 0.5 }, { key = "late", q = 0.8 } }
+
+function stamp_days(stamp)
+  if type(stamp) == "number" then
+    local sec = stamp > 1e11 and stamp // 1000 or stamp
+    return sec / 86400
+  end
+  local day = day_of(stamp)
+  if not day then return nil end
+  local h, m = tostring(stamp):match("^%d+%-%d+%-%d+[ T](%d%d):(%d%d)")
+  return day + ((tonumber(h) or 0) * 60 + (tonumber(m) or 0)) / 1440
+end
+
+local function card_project(c)
+  local p = c.project or c.room or c.proj
+  if type(p) == "string" and p ~= "" then return p end
+  return "_"
+end
+
+local function is_held(c)
+  if c.held == true then return true end
+  local extra = type(c.extra) == "table" and c.extra or nil
+  if not extra then return false end
+  if extra.held == true then return true end
+  local h = extra.hold
+  if h == nil or h == false then return false end
+  if type(h) == "table" then return next(h) ~= nil end
+  return true
+end
+
+local function is_closed_card(c)
+  return c.closed == true
+end
+
+-- The days a row was created and closed, read from its stamps once: a view asks
+-- for them many times over thousands of rows.
+local row_days = setmetatable({}, { __mode = "k" })
+local function days_of(c)
+  local d = row_days[c]
+  if not d then
+    d = { created = stamp_days(c.created), done = c.closed == true and c.done and stamp_days(c.done) or nil }
+    row_days[c] = d
+  end
+  return d
+end
+
+-- The rows of every project, sorted out once per list of rows.
+local project_rows = setmetatable({}, { __mode = "k" })
+local function rows_of(cards, project)
+  local all = project_rows[cards]
+  if not all then
+    all = {}
+    for _, c in ipairs(cards) do
+      local p = card_project(c)
+      all[p] = all[p] or {}
+      table.insert(all[p], c)
+    end
+    project_rows[cards] = all
+  end
+  return all[project] or {}
+end
+
+-- One KM curve: list of {t, S} at event times, built from lives { {t, ev_bool_or_1_0} }.
+function km_curve(lives)
+  local s = {}
+  for _, v in ipairs(lives) do
+    local ev = 0
+    if v[2] == 1 or v[2] == true then ev = 1 end
+    s[#s + 1] = { t = v[1], ev = ev }
+  end
+  table.sort(s, function(a, b) return a.t < b.t end)
+  local left = #s
+  local surv = 1.0
+  local out = {}
+  local i = 1
+  while i <= #s do
+    local t = s[i].t
+    local d, c = 0, 0
+    while i <= #s and s[i].t == t do
+      if s[i].ev == 1 then d = d + 1 end
+      c = c + 1
+      i = i + 1
+    end
+    if d > 0 and left > 0 then
+      surv = surv * (1 - d / left)
+      out[#out + 1] = { t = t, S = surv }
+    end
+    left = left - c
+  end
+  return out
+end
+
+function km_quant(curve, age, q)
+  local sa = 1.0
+  for _, pt in ipairs(curve) do
+    if pt.t <= age then sa = pt.S else break end
+  end
+  if sa <= 0 then return nil end
+  local target = sa * (1 - q)
+  for _, pt in ipairs(curve) do
+    if pt.t > age and pt.S <= target + 1e-12 then
+      return pt.t - age
+    end
+  end
+  return nil
+end
+
+function lives_of(cards, project, as_of)
+  local lives = {}
+  for _, c in ipairs(rows_of(cards or {}, project)) do
+    local d = days_of(c)
+    if d.created and d.created < as_of and d.created > as_of - FORECAST_WINDOW then
+      local was = d.done and d.done <= as_of
+      lives[#lives + 1] = { math.max(0, (was and d.done or as_of) - d.created), was and 1 or 0 }
+    end
+  end
+  return lives
+end
+
+function curve_of(cards, project, as_of)
+  return km_curve(lives_of(cards, project, as_of))
+end
+
+function forecast_at(cards, _, as_of)
+  local by, own, open_rows, curves, summary = {}, {}, {}, {}, { projects = 0, with_term = 0, no_term = 0, held = 0 }
+  local function of_project(project)
+    local known = curves[project]
+    if not known then
+      local curve = curve_of(cards, project, as_of)
+      known = { curve = curve, most = km_quant(curve, 0, 0.8) }
+      curves[project] = known
+      summary.projects = summary.projects + 1
+    end
+    return known
+  end
+  -- What was open on the day looked from; only that has a term and is waited for.
+  for _, c in ipairs(cards or {}) do
+    local id, d = tostring(c.id or ""), days_of(c)
+    local row = { held = is_held(c), no_term = true }
+    if id ~= "" then by[id] = row end
+    if id ~= "" and d.created and d.created <= as_of and (d.done and d.done > as_of or not is_closed_card(c)) then
+      open_rows[id] = c
+      if not row.held then
+        local life, age = of_project(card_project(c)), as_of - d.created
+        row.old = life.most ~= nil and age > life.most
+        own[id] = { likely = km_quant(life.curve, age, 0.5), late = km_quant(life.curve, age, 0.8) }
+      end
+    end
+  end
+  -- The latest term of the task and of all it waits for, near and far; one of
+  -- them without a term leaves none. Those of a circle wait for the same ones.
+  local function term(id, which)
+    local seen, queue, latest = { [id] = true }, { id }, 0
+    while #queue > 0 do
+      local at = table.remove(queue)
+      local mine = own[at] and own[at][which]
+      if not mine then return nil end
+      latest = math.max(latest, mine)
+      for _, dep in ipairs(open_rows[at].depends_on or {}) do
+        local d = tostring(dep)
+        if open_rows[d] and not seen[d] then
+          seen[d] = true
+          queue[#queue + 1] = d
+        end
+      end
+    end
+    return latest
+  end
+  for id in pairs(open_rows) do
+    local row = by[id]
+    row.likely, row.late = term(id, "likely"), term(id, "late")
+    row.no_term = row.likely == nil and row.late == nil
+    local kind = row.held and "held" or row.no_term and "no_term" or "with_term"
+    summary[kind] = summary[kind] + 1
+  end
+  return { by = by, summary = summary }
+end
+
+function forecast(cards, now)
+  local now_d = stamp_days(now)
+  if not now_d then return { by = {}, summary = { projects = 0, with_term = 0, no_term = 0, held = 0 } } end
+  return forecast_at(cards, now, now_d)
+end
+
+-- forecast_backtest:start
+--   purpose: The same estimate made 14 days ago, checked against what happened.
+--            Counted are tasks whose term (from as_of) has already come due by now.
+--            Hit when closed no later than as_of + term.
+--   input:   cards, now
+--   output:  { as_of_days_ago=14, likely_hit, likely_total, late_hit, late_total }
+--   sideEffects: none
+-- forecast_backtest:end
+function forecast_backtest(cards, now)
+  local now_d = stamp_days(now)
+  local ago = 14
+  local res = { as_of_days_ago = ago, likely_hit = 0, likely_total = 0, late_hit = 0, late_total = 0 }
+  if not now_d then return res end
+  local as_of = now_d - ago
+  local fc = forecast_at(cards, now, as_of)
+  for _, c in ipairs(cards or {}) do
+    local id = tostring(c.id or "")
+    local row = fc.by[id]
+    if row and not row.held then
+      local created = days_of(c).created
+      local done = days_of(c).done
+      local closed = is_closed_card(c)
+      if created and created < as_of and not (closed and done and done <= as_of) then
+        local actual = (closed and done) and (done - created) or nil
+        local age_as_of = as_of - created
+        for _, lim in ipairs(FORECAST_LIMITS) do
+          local v = row[lim.key]
+          if v ~= nil and (as_of + v) <= now_d then
+            res[lim.key .. "_total"] = res[lim.key .. "_total"] + 1
+            if actual ~= nil and actual <= age_as_of + v then
+              res[lim.key .. "_hit"] = res[lim.key .. "_hit"] + 1
+            end
+          end
+        end
+      end
+    end
+  end
+  return res
+end
+
+-- depth_data:start
+--   purpose: Depth of each task in the dependency chain (0 = no deps). Cycle-safe.
+--   input:   cards
+--   output:  map id -> depth
+--   sideEffects: none
+-- depth_data:end
+local function depth_data(cards)
+  local by = {}
+  for _, c in ipairs(cards or {}) do by[tostring(c.id)] = c end
+  local memo, visiting = {}, {}
+  local function depth(id)
+    if memo[id] ~= nil then return memo[id] end
+    if visiting[id] then return 0 end
+    visiting[id] = true
+    local c = by[id]
+    local d = 0
+    if c then
+      for _, dep in ipairs(c.depends_on or {}) do
+        local dep_id = tostring(dep)
+        if by[dep_id] then
+          local dd = depth(dep_id)
+          if dd + 1 > d then d = dd + 1 end
+        end
+      end
+    end
+    visiting[id] = nil
+    memo[id] = d
+    return d
+  end
+  for id, _ in pairs(by) do depth(id) end
+  return memo
+end
+
+-- map_scene:start
+--   purpose: 3D task map (Scene contract): points per task, dependency lines,
+--            "today" plane, critical chain in acc, legend/summary/list/texts.
+--            Uses hub_task_rows-shaped rows. No hub_task_rows -> no map (handled by caller).
+--   input:   rows, now, opts { project? = room project slug or nil for whole-hub }
+--   output:  Scene widget data table
+--   sideEffects: may call hub_task_card for titles of shown points only
+-- map_scene:end
+local MAP_MAX_POINTS = 300
+-- A text no longer than so many bytes, cut between letters.
+local function cut(text, bytes)
+  if #text <= bytes + 3 then return text end
+  local last = bytes
+  while last > 0 and (text:byte(last + 1) & 0xC0) == 0x80 do last = last - 1 end
+  return text:sub(1, last) .. "\u{2026}"
+end
+local MAP_CLOSED_DAYS = 7
+-- Days for a reader: whole ones, and "less than one" as such.
+local function in_days(d) return d < 1 and "<1" or tostring(math.floor(d + 0.5)) end
+local function share(part, all) return all > 0 and string.format("%d%%", math.floor(100 * part / all + 0.5)) or "\u{2014}" end
+
+-- The first day of the month three months back: the forecast reads the tasks of
+-- 60 days, and its check does so from a day two weeks ago.
+local function rows_since(now)
+  local y, m = tostring(now):match("^(%d+)%-(%d+)")
+  if not y then return "1970-01-01 00:00" end
+  local months = tonumber(y) * 12 + tonumber(m) - 4
+  return string.format("%04d-%02d-01 00:00", months // 12, months % 12 + 1)
+end
+
+function map_scene(rows, now, opts)
+  opts = opts or {}
+  local now_d = stamp_days(now) or 0
+  local fc = forecast(rows, now)
+  local bt = forecast_backtest(rows, now)
+  local closed_count = 0
+  local open_count = 0
+  for _, c in ipairs(rows or {}) do if is_closed_card(c) then closed_count = closed_count + 1 else open_count = open_count + 1 end end
+  local by_id = {}
+  local open_ids = {}
+  for _, c in ipairs(rows or {}) do
+    local id = tostring(c.id or "")
+    if id ~= "" then by_id[id] = c; if not is_closed_card(c) then open_ids[id] = true end end
+  end
+  local rdep = {}
+  for _, c in ipairs(rows or {}) do
+    local id = tostring(c.id or "")
+    for _, dep in ipairs(c.depends_on or {}) do
+      local d = tostring(dep)
+      rdep[d] = rdep[d] or {}
+      rdep[d][#rdep[d] + 1] = id
+    end
+  end
+
+  local selected = {}
+  local selected_set = {}
+  local function add(c)
+    local id = tostring(c.id)
+    if id == "" or selected_set[id] then return end
+    selected_set[id] = true
+    selected[#selected + 1] = c
+  end
+  for _, c in ipairs(rows or {}) do
+    local id = tostring(c.id or "")
+    if id ~= "" then
+      local closed = is_closed_card(c)
+      local has_dep = type(c.depends_on) == "table" and #c.depends_on > 0
+      local depended = rdep[id] and #rdep[id] > 0
+      local in_progress = (c.status == "in_progress") or (c.status == "work")
+      local high = c.priority == "high" or c.importance == "high"
+      local include = false
+      if not closed then
+        if has_dep or depended or in_progress or high then include = true end
+      else
+        local done = days_of(c).done
+        local recent = done and (now_d - done) <= MAP_CLOSED_DAYS and (now_d - done) >= 0
+        local linked_to_open = false
+        if recent then
+          for _, dep in ipairs(c.depends_on or {}) do if open_ids[tostring(dep)] then linked_to_open = true break end end
+          if not linked_to_open then
+            for _, rid in ipairs(rdep[id] or {}) do if open_ids[rid] then linked_to_open = true break end end
+          end
+        end
+        if recent and linked_to_open then include = true end
+      end
+      if include then add(c) end
+    end
+  end
+
+  local total_selected = #selected
+  local overflow = 0
+  if #selected > MAP_MAX_POINTS then
+    table.sort(selected, function(a, b)
+      local ao = is_closed_card(a) and 1 or 0
+      local bo = is_closed_card(b) and 1 or 0
+      if ao ~= bo then return ao < bo end
+      local ah = (a.priority == "high" or a.importance == "high") and 1 or 0
+      local bh = (b.priority == "high" or b.importance == "high") and 1 or 0
+      if ah ~= bh then return ah > bh end
+      return tostring(a.id) < tostring(b.id)
+    end)
+    overflow = #selected - MAP_MAX_POINTS
+    local trimmed = {}
+    for i = 1, MAP_MAX_POINTS do trimmed[i] = selected[i] end
+    selected = trimmed
+    selected_set = {}
+    for _, c in ipairs(selected) do selected_set[tostring(c.id)] = true end
+  end
+
+  local depths = depth_data(selected)
+  -- lane key: whole hub => project, single project => assignee
+  local single_project = opts.project and opts.project ~= "" and opts.project ~= "!hubd-hub:hubd"
+  local lane_key = function(c)
+    if single_project then
+      local a = c.assignee
+      if type(a) == "string" and a ~= "" then return a end
+      return words("unassigned", "\u{0431}\u{0435}\u{0437} \u{0438}\u{0441}\u{043F}\u{043E}\u{043B}\u{043D}\u{0438}\u{0442}\u{0435}\u{043B}\u{044F}")
+    end
+    return card_project(c)
+  end
+  local proj_lane = {}
+  local lane_names = {}
+  local lane_n = 0
+  for _, c in ipairs(selected) do
+    local p = lane_key(c)
+    local k = type(p) == "table" and (p.en or "") or tostring(p)
+    if proj_lane[k] == nil then
+      lane_n = lane_n + 1
+      proj_lane[k] = lane_n
+      lane_names[lane_n] = p
+    end
+  end
+
+  local crit = graph_data(selected)
+  local crit_set = {}
+  for _, id in ipairs(crit.critical or {}) do crit_set[tostring(id)] = true end
+
+  local points, lines, texts, list = {}, {}, {}, {}
+  local no_term_count = 0
+  local max_term = 0
+  for _, c in ipairs(selected) do
+    local id = tostring(c.id)
+    local f = fc.by[id] or {}
+    if not is_held(c) and not is_closed_card(c) then
+      local m = f.late or f.likely
+      if m and m > max_term then max_term = m end
+    end
+  end
+  local no_term_x = max_term + 2
+
+  local function lane_z(c)
+    local p = lane_key(c)
+    local k = type(p) == "table" and (p.en or "") or tostring(p)
+    return ((proj_lane[k] or 1) - 1) * 2
+  end
+
+  for _, c in ipairs(selected) do
+    local id = tostring(c.id)
+    local f = fc.by[id] or {}
+    local held = f.held or is_held(c)
+    local closed = is_closed_card(c)
+    local z = lane_z(c)
+    local y = (depths[id] or 0) * 1.5
+    local x
+    local no_term = false
+    if held then
+      x = no_term_x
+      no_term = true
+    elseif closed then
+      local done = days_of(c).done
+      x = done and (done - now_d) or 0
+    elseif f.likely ~= nil then
+      x = f.likely
+    elseif f.late ~= nil then
+      x = f.late
+    else
+      x = no_term_x
+      no_term = true
+    end
+    if no_term then no_term_count = no_term_count + 1 end
+
+    local color = "ink3"
+    if crit_set[id] then color = "acc"
+    elseif held then color = "ink3"
+    elseif closed then color = "ink2"
+    elseif c.status == "blocked" then color = "amber"
+    elseif c.status == "in_progress" or c.status == "work" then color = "blue"
+    else
+      local extra = type(c.extra) == "table" and c.extra or {}
+      local stage = type(extra.stage) == "table" and extra.stage or nil
+      local waits = type(extra.waits) == "table" and extra.waits or nil
+      if waits and type(waits.what) == "string" then color = "amber"
+      elseif stage and (stage.at == "review" or stage.at == "ci" or stage.at == "merged") then color = "violet"
+      elseif stage and stage.state == "red" then color = "red"
+      else color = "ink3" end
+    end
+    if color ~= "acc" and not closed and not held and f.old then color = "red" end
+
+    local shape = "ball"
+    if held then shape = "box"
+    elseif closed then shape = "ring" end
+
+    local title = c.title or c.text
+    if (type(title) ~= "string" or title == "") and type(hub_task_card) == "function" then
+      local card = hub_task_card(id)
+      if type(card) == "table" then title = card.title or card.text end
+    end
+    if type(title) ~= "string" or title == "" then title = id end
+    local label = cut(title, 57)
+
+    local note_parts = {}
+    if held then note_parts[1] = words("on hold", "\u{043D}\u{0430} \u{043F}\u{0430}\u{0443}\u{0437}\u{0435}") end
+    if f.likely ~= nil then
+      local d = in_days(f.likely)
+      note_parts[#note_parts+1] = words("likely in " .. d .. " d", "\u{0441}\u{043A}\u{043E}\u{0440}\u{0435}\u{0435} \u{0432}\u{0441}\u{0435}\u{0433}\u{043E} \u{0447}\u{0435}\u{0440}\u{0435}\u{0437} " .. d .. " \u{0434}\u{043D}.")
+    end
+    if f.late ~= nil then
+      local d = in_days(f.late)
+      note_parts[#note_parts+1] = words("no later than " .. d .. " d", "\u{043D}\u{0435} \u{043F}\u{043E}\u{0437}\u{0436}\u{0435} " .. d .. " \u{0434}\u{043D}.")
+    end
+    if no_term and not held then note_parts[1] = words("no term", "\u{0441}\u{0440}\u{043E}\u{043A}\u{0430} \u{043D}\u{0435}\u{0442}") end
+    local note = nil
+    if #note_parts == 1 then note = note_parts[1]
+    elseif #note_parts > 1 then
+      local en, ru = {}, {}
+      for _, p in ipairs(note_parts) do en[#en+1] = p.en; ru[#ru+1] = p.ru end
+      note = { en = table.concat(en, ", "), ru = table.concat(ru, ", ") }
+    end
+
+    points[#points + 1] = { id = id, at = { x, y, z }, size = 1, shape = shape, color = color, label = label, note = note }
+    list[#list + 1] = { id = id, title = label, note = note }
+
+    if not held and not closed and f.likely ~= nil and f.late ~= nil and f.late > f.likely then
+      lines[#lines + 1] = { from = id, to = { f.late, y, z }, color = color, width = 1, dash = true }
+    end
+    for _, dep in ipairs(c.depends_on or {}) do
+      local ds = tostring(dep)
+      if selected_set[ds] then
+        lines[#lines + 1] = { from = ds, to = id, color = "ink3", width = 1, dash = false, arrow = true }
+      end
+    end
+  end
+
+  local max_y, min_x, max_x = 1, 0, no_term_x
+  for _, p in ipairs(points) do
+    if p.at[2] > max_y then max_y = p.at[2] end
+    if p.at[1] < min_x then min_x = p.at[1] end
+    if p.at[1] > max_x then max_x = p.at[1] end
+  end
+  local max_z = math.max(2, (math.max(1, lane_n) - 1) * 2)
+  local planes = { { corners = { {0, -0.5, -1}, {0, max_y + 1.5, -1}, {0, max_y + 1.5, max_z + 1}, {0, -0.5, max_z + 1} }, color = "acc", fade = 0.08, label = words("today", "\u{0441}\u{0435}\u{0433}\u{043E}\u{0434}\u{043D}\u{044F}") } }
+
+  -- lane labels
+  for i = 1, lane_n do
+    local name = lane_names[i]
+    local label = name
+    if type(name) ~= "table" then label = tostring(name) end
+    texts[#texts + 1] = { at = { min_x, -0.8, (i - 1) * 2 }, text = label, color = "ink2", size = 1 }
+  end
+  -- x axis labels
+  local x_marks = { { x = 0, en = "today", ru = "\u{0441}\u{0435}\u{0433}\u{043E}\u{0434}\u{043D}\u{044F}" } }
+  local step = 7
+  for w = 1, 8 do
+    local xv = w * step
+    if xv < max_x - 1 then x_marks[#x_marks + 1] = { x = xv, en = "+" .. xv .. " d", ru = "+" .. xv .. " \u{0434}\u{043D}." } end
+  end
+  for w = 1, 4 do
+    local xv = -w * step
+    if xv > min_x + 1 then x_marks[#x_marks + 1] = { x = xv, en = xv .. " d", ru = xv .. " \u{0434}\u{043D}." } end
+  end
+  if no_term_count > 0 then
+    x_marks[#x_marks + 1] = { x = no_term_x, en = "no term", ru = "\u{0441}\u{0440}\u{043E}\u{043A}\u{0430} \u{043D}\u{0435}\u{0442}" }
+  end
+  for _, m in ipairs(x_marks) do
+    texts[#texts + 1] = { at = { m.x, max_y + 1.2, -0.5 }, text = { en = m.en, ru = m.ru }, color = "ink3", size = 1 }
+  end
+
+  local likely, late = share(bt.likely_hit, bt.likely_total), share(bt.late_hit, bt.late_total)
+  local summary = {
+    en = string.format("%d tasks, %d on the map, %d of them without a term. The forecast of two weeks ago came true: \"likely\" for %s, \"no later than\" for %s.",
+      open_count, #points, no_term_count, likely, late),
+    ru = string.format("\u{041E}\u{0442}\u{043A}\u{0440}\u{044B}\u{0442}\u{044B}\u{0445} \u{0437}\u{0430}\u{0434}\u{0430}\u{0447} %d, \u{043D}\u{0430} \u{043A}\u{0430}\u{0440}\u{0442}\u{0435} %d, \u{0438}\u{0437} \u{043D}\u{0438}\u{0445} \u{0431}\u{0435}\u{0437} \u{0441}\u{0440}\u{043E}\u{043A}\u{0430} %d. \u{041F}\u{0440}\u{043E}\u{0433}\u{043D}\u{043E}\u{0437} \u{0434}\u{0432}\u{0443}\u{0445}\u{043D}\u{0435}\u{0434}\u{0435}\u{043B}\u{044C}\u{043D}\u{043E}\u{0439} \u{0434}\u{0430}\u{0432}\u{043D}\u{043E}\u{0441}\u{0442}\u{0438} \u{0441}\u{0431}\u{044B}\u{043B}\u{0441}\u{044F}: \u{00AB}\u{0441}\u{043A}\u{043E}\u{0440}\u{0435}\u{0435} \u{0432}\u{0441}\u{0435}\u{0433}\u{043E}\u{00BB} \u{2014} %s, \u{00AB}\u{043D}\u{0435} \u{043F}\u{043E}\u{0437}\u{0436}\u{0435}\u{00BB} \u{2014} %s.",
+      open_count, #points, no_term_count, likely, late),
+  }
+  if overflow > 0 then
+    summary.en = summary.en .. string.format(" %d more did not fit.", overflow)
+    summary.ru = summary.ru .. string.format(" \u{0415}\u{0449}\u{0451} %d \u{043D}\u{0435} \u{043F}\u{043E}\u{043C}\u{0435}\u{0441}\u{0442}\u{0438}\u{043B}\u{0438}\u{0441}\u{044C}.", overflow)
+  end
+
+  local legend = {
+    { color = "acc", text = words("longest chain", "\u{0441}\u{0430}\u{043C}\u{0430}\u{044F} \u{0434}\u{043B}\u{0438}\u{043D}\u{043D}\u{0430}\u{044F} \u{0446}\u{0435}\u{043F}\u{043E}\u{0447}\u{043A}\u{0430}") },
+    { color = "blue", text = words("in work", "\u{0432} \u{0440}\u{0430}\u{0431}\u{043E}\u{0442}\u{0435}") },
+    { color = "violet", text = words("being checked", "\u{043D}\u{0430} \u{043F}\u{0440}\u{043E}\u{0432}\u{0435}\u{0440}\u{043A}\u{0435}") },
+    { color = "amber", text = words("waits for something", "\u{0436}\u{0434}\u{0451}\u{0442}") },
+    { color = "red", text = words("older than most get", "\u{0436}\u{0438}\u{0432}\u{0451}\u{0442} \u{0434}\u{043E}\u{043B}\u{044C}\u{0448}\u{0435} \u{0434}\u{0440}\u{0443}\u{0433}\u{0438}\u{0445}") },
+    { color = "ink2", text = words("closed this week", "\u{0437}\u{0430}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0437}\u{0430} \u{043D}\u{0435}\u{0434}\u{0435}\u{043B}\u{044E}") },
+    { color = "ink3", text = words("open or on hold", "\u{043E}\u{0442}\u{043A}\u{0440}\u{044B}\u{0442}\u{0430} \u{0438}\u{043B}\u{0438} \u{043D}\u{0430} \u{043F}\u{0430}\u{0443}\u{0437}\u{0435}") },
+  }
+
+  return { points = points, lines = lines, planes = planes, texts = texts, camera = { yaw = 0.6, pitch = 0.4, zoom = 1, turn = true }, legend = legend, summary = summary, list = list }
+end
+
+
 -- journal_rows:start
 --   purpose: Journal lines as the client's JournalRow reads them: kind, text and
 --            either time (a ready string) or ts (unix seconds; hub numeric
@@ -1411,15 +1985,36 @@ function hub_widget_view(room_id)
         actions = offered(),
     }
     local project = room:match("^!hub%-(.-):hubd$")
+    local tabs = nil
     if chat_project(project) then
         local chat = chat_view(project)
-        view.tabs = {
+        tabs = {
             { id = "tasks", label = words("Tasks", "\u{0417}\u{0430}\u{0434}\u{0430}\u{0447}\u{0438}") },
             { id = "chat", label = words("Chat", "\u{0427}\u{0430}\u{0442}"), badge = chat.badge, shown = chat.shown },
         }
         for _, w in ipairs(chat.widgets) do
             widgets[#widgets + 1] = w
         end
+    end
+    local has_scene = false
+    for _, n in ipairs(vocab.names or {}) do
+        if n == "Scene" then has_scene = true break end
+    end
+    if has_scene and type(hub_task_rows) == "function" then
+        local now = hub_now()
+        local rows = hub_task_rows(room, rows_since(now), { "hold", "stage", "waits" })
+        local items = (type(rows) == "table" and rows.items) or {}
+        if #items > 0 then
+            tabs = tabs or {
+                { id = "tasks", label = words("Tasks", "\u{0417}\u{0430}\u{0434}\u{0430}\u{0447}\u{0438}") },
+            }
+            local map = map_scene(items, now, { project = project or "" })
+            widgets[#widgets + 1] = { type = "Scene", role = "scene", tab = "map", data = map, on = OPENS_CARD }
+            tabs[#tabs + 1] = { id = "map", label = words("Map", "\u{041A}\u{0430}\u{0440}\u{0442}\u{0430}"), experimental = true }
+        end
+    end
+    if tabs then
+        view.tabs = tabs
     end
     return view
 end
