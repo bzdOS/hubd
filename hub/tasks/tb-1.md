@@ -1,3 +1,7 @@
+second note Task: tb-1 Kind: technical
+
+Task: tb-1
+Kind: technical
 first note Task: tb-1 Kind: technical
 
 Task: tb-1
