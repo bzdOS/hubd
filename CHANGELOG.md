@@ -14,6 +14,10 @@ a version here never migrates or deletes data.
   of a personal project are files apart, under `personal/`. `hub doctor` names a personal file that is still in the
   common mesh, a card whose history is not on the list, and an exchange older than a day. docs/recipes.md has the
   steps. A hub without the list works as before.
+- **The role on duty gets its list where it asks for mail.** `hub queue wait <role>` (and `hub_queue_wait`) with no
+  letters answers `NO_CHANGES` as before and, for the role named by `hub lead --duty`, the first three things that
+  move for nobody, each with the commands that end it. The duty was a rule in a letter: a session whose context was
+  compacted went on waiting for mail and left 186 rows standing. The exit code and `changed` are the same.
 - **The record of the day.** `hub records --publish` writes one journal line (kind `records`) on the measures the
   last completed day beat (a first value beats nothing), each day and measure once; exit 1 when there is none, so a
   reaction rule of one node can run it every hour. The line counts in no measure. The plugin (version 14) opens

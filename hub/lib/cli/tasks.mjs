@@ -10,7 +10,7 @@ import { runSweep, SWEEP_MIN_S } from '../sweep.mjs';
 import { runAgenda, runNext, runTrajectory } from '../core/views-plan.mjs';
 import { runTaskAnswer, runTaskAsk } from '../ask.mjs';
 import { renderHolds } from '../holds.mjs';
-import { runDuty } from '../duty.mjs';
+import { dutyRows, runDuty } from '../duty.mjs';
 import { command } from './registry.mjs';
 import { args, getFlag, done, positionals, die, getFlags, authorOrDie, knownFlags, declareFlags } from './args.mjs';
 
@@ -485,10 +485,7 @@ command('duty', () => {
   const c = r.counts;
   console.log(r.total ? `${r.total} on the duty list, the oldest ${r.oldest}: ${c.letter} letter(s), ${c.unowned} with nobody, ${c.stuck} without movement, ${c.unlinked} with dependencies not looked at` : 'nothing on the duty list');
   if (args.includes('--stats')) done(0);
-  for (const x of r.rows) {
-    console.log(`\n${(x.kinds || [x.kind]).join(', ')}  ${x.kind === 'letter' ? x.id : '#' + x.id} [${x.project}]${x.from ? ' from ' + x.from : ''}${x.assignee ? ' @' + x.assignee : ''}  ${x.age}${x.holds ? `, holds up ${x.holds}` : ''}\n  ${x.text}`);
-    for (const o of x.outcomes) console.log('  ' + o);
-  }
+  if (r.rows.length) console.log('\n' + dutyRows(r.rows));
   if (r.total > r.rows.length) console.log(`\n${r.total - r.rows.length} more (--limit <n>)`);
   done(0);
 });

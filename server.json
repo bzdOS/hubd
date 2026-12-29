@@ -6,12 +6,12 @@
     "url": "https://github.com/bzdOS/hubd",
     "source": "github"
   },
-  "version": "0.9.96-rc.10",
+  "version": "0.9.96-rc.11",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@bzdos/hubd",
-      "version": "0.9.96-rc.10",
+      "version": "0.9.96-rc.11",
       "transport": {
         "type": "stdio"
       }

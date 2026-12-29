@@ -60,6 +60,12 @@ const row = (r, id) => r.rows.find(x => x.id === id);
   core.runTaskUpdate({ id: t.id, text: 'Something else', replace: true, by: 'dev' });
   ok(kinds() === 'unowned,unlinked', 'until the text changes');
   ok(/^2 on the duty list, the oldest \d+m: 1 letter/.test(cli(['duty', '--stats'], { env }).out), 'the count and the age for whoever watches the duty');
+  const wait = (...a) => cli(['queue', 'wait', ...a, '--timeout', '0'], { env });
+  const quiet = () => { let w; do w = wait('watch'); while (w.code === 0); return w; };
+  const w = quiet();
+  ok(w.code === 2 && w.out.startsWith('NO_CHANGES') && w.out.includes('on duty: ') && w.out.includes(`#${t.id} [app]`) && w.out.includes('hub task linked'), `no letters: the role on duty gets its list instead (${w.out.slice(0, 200)})`);
+  ok(JSON.parse(wait('watch', '--json').out.split('\n')[0]).duty.rows.length <= 3, 'the head of it, not the whole');
+  ok(!wait('dev').out.includes('on duty') && !('duty' in JSON.parse(wait('dev', '--json').out.split('\n')[0])), 'and nobody else does');
   ok(cli(['lead', 'app', 'dev', '--scope', 'app', '--by', 'dev'], { env }).code !== 0, '--scope is the duty\'s');
 }
 done();

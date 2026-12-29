@@ -15,3 +15,14 @@ export function runDuty({ limit = 10, nowMs = Date.now() } = {}) {
   const letters = [...openLetters(resolveQueueRoot(), { nowMs })].filter(([p]) => mine(p)).flatMap(([, l]) => l);
   return { duty: duty.role || null, ...dutyList(tasks, letters, nowMs, { limit }) };
 }
+
+/** What the role on duty gets with "no letters": the head of its list, so the duty is done by whoever asks for mail
+ *  and is not a rule a session forgets with its context. {} for every other role. */
+export const dutyHead = (role) => {
+  if (dutyConfig().role !== role) return {};
+  const { total, counts, rows } = runDuty({ limit: 3 });
+  return total ? { duty: { total, counts, rows } } : {};
+};
+
+export const dutyRows = (rows) => rows.map(x => `${(x.kinds || [x.kind]).join(', ')}  ${x.kind === 'letter' ? x.id : '#' + x.id} [${x.project}]${x.from ? ' from ' + x.from : ''}${x.assignee ? ' @' + x.assignee : ''}  ${x.age}${x.holds ? `, holds up ${x.holds}` : ''}\n  ${x.text}\n` +
+  x.outcomes.map(o => '  ' + o).join('\n')).join('\n\n');

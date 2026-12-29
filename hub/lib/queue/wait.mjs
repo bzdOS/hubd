@@ -35,7 +35,7 @@ import { takeLetters } from './letters.mjs';
  *
  * @param {string} role
  * @param {{ timeout?: number, root?: string }} options
- * @returns {Promise<{ changed: true, text: string } | { changed: false }>}
+ * @returns {Promise<{ changed: true, text: string } | { changed: false, duty?: object }>} duty: for the role on duty, the head of its list
  */
 /* ── A role's queue as a view on its tasks ──
  *
@@ -298,7 +298,7 @@ export async function queueWait(role, { timeout = 540, root, subscriber, fromNow
         }
       }
       if (stalled.length) throw stalled[0];
-      if (Date.now() >= deadline) return { changed: false };
+      if (Date.now() >= deadline) return { changed: false, ...(fanout ? {} : (await import('../duty.mjs')).dutyHead(role)) };
 
       writeWaiter();
       await new Promise(resolve => setTimeout(resolve, 2000));

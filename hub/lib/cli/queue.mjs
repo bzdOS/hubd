@@ -124,7 +124,7 @@ command('queue', () => {
       // from the command line -- so the environment notice that says "declare the
       // role and every waiter gets its own cursor" could not actually be acted on
       // by anyone using the CLI, which is every supervisor and every monitor.
-      queueWait(role, { timeout, subscriber, fromNow, work: args.includes('--tasks'), holder }).then(result => {
+      queueWait(role, { timeout, subscriber, fromNow, work: args.includes('--tasks'), holder }).then(async result => {
         if (json) { console.log(JSON.stringify(result)); done(result.changed ? 0 : 2); }
         if (result.changed) {
           if (result.text) console.log(result.text);
@@ -133,6 +133,7 @@ command('queue', () => {
           done(0);
         } else {
           console.log('NO_CHANGES');
+          if (result.duty) console.log(`\n# on duty: ${result.duty.total} thing(s) move for nobody; take these, then ask again (hub duty)\n\n${(await import('../duty.mjs')).dutyRows(result.duty.rows)}`);
           done(2);
         }
       }).catch(e => die(e.message));
