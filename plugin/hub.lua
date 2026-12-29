@@ -1857,12 +1857,48 @@ end
 -- Where `hub records --publish` writes, and how far back the report looks for it.
 local RECORDS_ROOM, RECORDS_TAIL = "!hub-general:hubd", 200
 
+-- The measures a records line may name, as the report says them in Russian
+-- (their titles in hub/lib/records.mjs); the English sentence is the line's own.
+local RECORD_RU = {
+    agents = "\u{0430}\u{0433}\u{0435}\u{043D}\u{0442}\u{043E}\u{0432} \u{043F}\u{0438}\u{0441}\u{0430}\u{043B}\u{043E}",
+    agents_hour = "\u{0430}\u{0433}\u{0435}\u{043D}\u{0442}\u{043E}\u{0432} \u{0437}\u{0430} \u{0447}\u{0430}\u{0441}",
+    closed = "\u{0437}\u{0430}\u{0434}\u{0430}\u{0447} \u{0437}\u{0430}\u{043A}\u{0440}\u{044B}\u{0442}\u{043E}",
+    accepted = "\u{0440}\u{0430}\u{0431}\u{043E}\u{0442} \u{043F}\u{0440}\u{0438}\u{043D}\u{044F}\u{0442}\u{043E}",
+    decisions = "\u{0440}\u{0435}\u{0448}\u{0435}\u{043D}\u{0438}\u{0439}",
+    closed_streak = "\u{0434}\u{043D}\u{0435}\u{0439} \u{043F}\u{043E}\u{0434}\u{0440}\u{044F}\u{0434} \u{0441} \u{0437}\u{0430}\u{043A}\u{0440}\u{044B}\u{0442}\u{044B}\u{043C}\u{0438} \u{0437}\u{0430}\u{0434}\u{0430}\u{0447}\u{0430}\u{043C}\u{0438}",
+    no_blocked_streak = "\u{0434}\u{043D}\u{0435}\u{0439} \u{043F}\u{043E}\u{0434}\u{0440}\u{044F}\u{0434} \u{0431}\u{0435}\u{0437} \u{0431}\u{043B}\u{043E}\u{043A}\u{0438}\u{0440}\u{043E}\u{0432}\u{043E}\u{043A}",
+}
+
+-- record_sentence:start
+--   purpose: A records line said in Russian from its `records`.
+--   input:   journal line of kind "records"
+--   output:  the sentence, or nil when the line names a measure this plugin has
+--            no word for, or lacks a figure; the line then reads as written
+--   sideEffects: none
+-- record_sentence:end
+local function record_sentence(line)
+    local said = {}
+    for _, m in ipairs(type(line.records) == "table" and line.records or {}) do
+        local name = type(m) == "table" and RECORD_RU[m.id]
+        if not (name and type(m.value) == "number" and type(m.previous) == "number") then
+            return nil
+        end
+        said[#said + 1] = string.format("%s %.0f (\u{0431}\u{044B}\u{043B}\u{043E}: %.0f, %s)", name, m.value, m.previous, tostring(m.previousDay))
+    end
+    if #said == 0 then
+        return nil
+    end
+    local head = #said > 1 and "\u{0420}\u{0435}\u{043A}\u{043E}\u{0440}\u{0434}\u{044B}" or "\u{0420}\u{0435}\u{043A}\u{043E}\u{0440}\u{0434}"
+    return head .. " \u{0437}\u{0430} " .. tostring(line.day) .. ": " .. table.concat(said, "; ")
+end
+
 -- record_rows:start
 --   purpose: The record of the day as rows of the morning report: the lines of
 --            kind "records" written within the last day that tell of the newest
 --            day any of them tells of.
 --   input:   journal tail of the records' room, hub_now() stamp
---   output:  array of rows, oldest first; empty when nothing was beaten
+--   output:  array of rows, oldest first; empty when nothing was beaten. A row
+--            with `textWord` says `text` in the app's language
 --   sideEffects: none
 -- record_rows:end
 local function record_rows(tail, now)
@@ -1873,7 +1909,13 @@ local function record_rows(tail, now)
         if at and moment - at < DAY then
             day = day or line.day
             if line.day == day then
-                table.insert(rows, 1, { kind = "records", kindWord = KIND_WORDS.records, text = line.text or "" })
+                local text, ru = line.text or "", record_sentence(line)
+                table.insert(rows, 1, {
+                    kind = "records",
+                    kindWord = KIND_WORDS.records,
+                    text = text,
+                    textWord = ru and words(text, ru),
+                })
             end
         end
     end

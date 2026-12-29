@@ -93,7 +93,9 @@ const CASES = {
     const newest = told('2027-01-02', '2027-01-03 01:00', 'Record of 2027-01-02: agents 5');
     c.tail.push(newest);
     c.general = [told('2027-01-01', '2027-01-02 23:00', 'Record of 2027-01-01: agents 4'), newest,
-      told('2027-01-02', '2027-01-03 02:00', 'Record of 2027-01-02: decisions 7')];
+      { ...told('2027-01-02', '2027-01-03 02:00', 'Record of 2027-01-02: decisions 7'),
+        records: [{ id: 'decisions', value: 7, previous: 6, previousDay: '2027-01-01' }] }];
+    newest.records = [{ id: 'a_measure_of_a_later_hubd', value: 5, previous: 4, previousDay: '2027-01-01' }];
     return c;
   })(),
   stale: (() => {
@@ -170,7 +172,10 @@ if map then
 end
 for _, w in ipairs(view.widgets) do
   if w.role == "morning" or w.role == "whatsnew" or w.role == "journal" then
-    for _, row in ipairs(w.data.rows or w.data.entries) do print("row-" .. w.role, row.kind, row.text) end
+    for _, row in ipairs(w.data.rows or w.data.entries) do
+      print("row-" .. w.role, row.kind, row.text)
+      if row.textWord then print("worded-" .. w.role, row.textWord.en, row.textWord.ru) end
+    end
   end
 end
 for _, row in ipairs(hub_call("whatsnew", {}).journal) do print("row-action", row.kind, row.text) end
@@ -301,6 +306,11 @@ if (lua) {
   ok(records.lines('row-morning').slice(0, 3).join(';') === 'records | Record of 2027-01-02: agents 5;'
     + 'records | Record of 2027-01-02: decisions 7;note | a line',
   'the morning report opens with the records of the newest day told within the last day');
+  // a test of this repository holds no word of another language: the Russian one is told by its letters and figures
+  const [en, ru = ''] = (records.lines('worded-morning')[0] || '').split(' | ');
+  ok(records.lines('worded-morning').length === 1 && en === 'Record of 2027-01-02: decisions 7'
+    && /[^\x00-\x7f]/.test(ru) && /2027-01-02: \S+ 7 \(\S+: 6, 2027-01-01\)$/.test(ru),
+    `a record is said in the app's language, one of an unknown measure as written (${records.lines('worded-morning')})`);
   const feeds = ['row-journal', 'row-whatsnew', 'row-action'].map((key) => records.lines(key));
   ok(feeds.every((rows) => rows.includes('note | a line') && !rows.some((row) => row.startsWith('records'))),
     'and a records line is not news a second time');
