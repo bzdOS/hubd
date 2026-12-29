@@ -1,3 +1,7 @@
+first note Task: tb-1 Kind: technical
+
+Task: tb-1
+Kind: technical
 third note Task: tb-1 Kind: technical
 
 Task: tb-1
@@ -33,6 +37,9 @@ assignee:
 needs:
 created:
 
+
+## Result: --result
+status: done
 
 ## Result: --result
 status: done
