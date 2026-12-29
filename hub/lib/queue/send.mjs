@@ -47,8 +47,7 @@ function nextBlockN(root, nk, floor) {
       for (const a of readAcks(acksPath(full))) n = Math.max(n, ownN(a.id, nk));
     }
     // a file read through moves to the archive (rotateReadQueue); its ids are still this node's
-    const adir = path.join(qdir, 'archive');
-    for (const f of readDir(adir)) {
+    for (const adir of [path.join(qdir, 'archive'), path.join(root, 'cold', 'queues', 'archive')]) for (const f of readDir(adir)) {
       const full = path.join(adir, f);
       if (/\.queue\.md$/.test(f)) n = Math.max(n, highestOwnN(readText(full) ?? '', nk));
       else if (/\.acks$/.test(f)) for (const a of readAcks(full)) n = Math.max(n, ownN(a.id, nk));

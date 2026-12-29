@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, escRe, slugify } from '../base/env.mjs';
-import { readDir, readList, readObject, readText, replaceFile, HubReadError } from '../base/fs.mjs';
+import { hubName, readDir, readList, readObject, readText, replaceFile, HubReadError } from '../base/fs.mjs';
 import { sessionId, subscriberId } from '../session.mjs';
 
 // A directory is a hubd TEAM ROOT only if it holds a hub-DATA file that a plain
@@ -115,7 +115,10 @@ export function archiveQueueFile(root, file) {
   const adir = path.join(root, 'queues', 'archive');
   fs.mkdirSync(adir, { recursive: true });
   let dest = path.join(adir, file);
-  for (let n = 2; fs.existsSync(dest); n++) dest = path.join(adir, file.replace(/\.queue\.md$/, `.${n}.queue.md`));
+  // a name whose file moved on to cold, or whose late acks lie here, is still that file's
+  const inCold = new Set(readDir(path.join(root, 'cold', 'queues', 'archive')).map(hubName));
+  const taken = (f) => fs.existsSync(f) || fs.existsSync(acksPath(f)) || inCold.has(path.basename(f));
+  for (let n = 2; taken(dest); n++) dest = path.join(adir, file.replace(/\.queue\.md$/, `.${n}.queue.md`));
   fs.renameSync(path.join(root, 'queues', file), dest);
   // The ack log goes with its queue: left behind, it would answer for the next file's id 1.
   const acks = acksPath(path.join(root, 'queues', file));

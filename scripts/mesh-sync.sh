@@ -385,7 +385,7 @@ sync_cold() {
 sync_cold
 if [ -n "$IS_COLD" ]; then
   # a file in cold is never written again
-  git -c core.quotePath=false diff --name-only --diff-filter=M HEAD -- '*.jsonl' 2>/dev/null | while IFS= read -r f; do
+  git -c core.quotePath=false diff --name-only --diff-filter=M HEAD -- '*.jsonl' '*.md' '*.acks' 2>/dev/null | while IFS= read -r f; do
     case "$f" in mesh/*) continue ;; esac
     mkdir -p .git/hubd-heal && cp -p "$f" ".git/hubd-heal/$(date -u +%Y%m%dT%H%M%SZ)-${f##*/}"
     git checkout -q HEAD -- "$f" && echo "mesh-sync: healed - cold/$f was changed here; HEAD's copy put back (cold files are never rewritten)" >&2
@@ -554,7 +554,7 @@ archived() {
   done
   return 1
 }
-# A ledger file moved into the cold repository (hub cold move).
+# A file moved into the cold repository (hub cold move).
 # cold_has <ref> <file> -> every line of the hub's HEAD:<file> is in cold's <ref>, in ledger files
 # of the same node. The whole file as one blob is the usual case, answered without reading it.
 cold_has() {
@@ -568,6 +568,19 @@ cold_has() {
     awk -v sep="$SEP" '$0 == sep { k = 1; next } !k { lost[$0] = 1; next } { delete lost[$0] } END { n = 0; for (l in lost) n++; print n }')"
   [ "$left" = 0 ]
 }
+# cold_whole <ref> <file> -> the hub's HEAD:<file> is in cold's <ref> whole, under any name. What is
+# no ledger moves as it is: a closed journal segment, a card's past, an archived queue.
+COLD_LIST=""; COLD_LIST_OF=""
+cold_whole() {
+  want="$(git rev-parse -q --verify "HEAD:$2" 2>/dev/null)" || return 1
+  [ "$COLD_LIST_OF" = "$1" ] || { COLD_LIST="$(git -C cold ls-tree -r "$1" 2>/dev/null | cut -f1 | cut -d' ' -f3)"; COLD_LIST_OF="$1"; }
+  case "
+$COLD_LIST
+" in (*"
+$want
+"*) return 0 ;; esac
+  return 1
+}
 SEP="--- hubd cold $$ ---"
 # Where cold's lines have to be for a removal to leave this node: at cold's mirror, when the hub
 # has one; in cold's own HEAD when the hub has none (it is then the mirror itself).
@@ -579,23 +592,29 @@ cold_out() {
   fi
 }
 moved_cold() {   # moved_cold <file> -> 0 moved and safe to send, 1 not in cold, 2 in cold only here
-  case "$1" in (ledger.*.jsonl) ;; *) return 1 ;; esac
+  case "$1" in
+    ledger.*.jsonl) has=cold_has ;;
+    journal.*.jsonl|projects/history/*|queues/archive/*) has=cold_whole ;;
+    *) return 1 ;;
+  esac
   [ -z "$IS_COLD" ] && [ -d cold/.git ] || return 1
-  out="$(cold_out)" && cold_has "$out" "$1" && return 0
-  cold_has HEAD "$1" && return 2
+  [ -n "${COLD_OUT+set}" ] || COLD_OUT="$(cold_out)"
+  [ -n "$COLD_OUT" ] && $has "$COLD_OUT" "$1" && return 0
+  $has "$(git -C cold rev-parse -q --verify HEAD)" "$1" && return 2
   return 1
 }
 DELETED_LOGS=""; HELD=""
-for f in $(git diff --name-only --diff-filter=D HEAD -- '*.jsonl' '*.queue.md' 2>/dev/null); do
+for f in $(git diff --name-only --diff-filter=D HEAD -- '*.jsonl' '*.queue.md' projects/history queues/archive 2>/dev/null); do
   archived "$f" && continue
   moved_cold "$f"
   case $? in
     0) ;;
     2) HELD="$HELD $f" ;;
-    *) DELETED_LOGS="$DELETED_LOGS $f" ;;
+    # what is no log is a person's to remove, as before
+    *) case "$f" in (*.jsonl|*.queue.md) DELETED_LOGS="$DELETED_LOGS $f" ;; esac ;;
   esac
 done
-[ -z "$HELD" ] || echo "mesh-sync: waiting - ledger file(s) moved to cold/ here, and cold/ has not reached its mirror; the removal stays uncommitted:$HELD" >&2
+[ -z "$HELD" ] || echo "mesh-sync: waiting - file(s) moved to cold/ here, and cold/ has not reached its mirror; the removal stays uncommitted:$HELD" >&2
 # everything to commit, without the removals that wait
 # PERSONAL PATHS: a hub may name files that only some of its nodes keep (personal-paths, one a line,
 # a directory with a slash at the end). They are exchanged through .personal.git (personal-sync.sh)
@@ -643,6 +662,24 @@ personal_transfer() {
   printf '%s\n' "$mine" | git update-index --force-remove --stdin || return 4
   git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q -m "mesh-sync: $NODE keeps its personal files outside the common mesh" || return 4
   echo "mesh-sync: personal files left the common mesh, the disk keeps them: $(printf '%s\n' "$mine" | wc -l | tr -d ' ')"
+}
+# A page of the cards' past that one side moved to cold while the other, away for weeks, still wrote
+# in it: the page written in is kept beside what moved, and the merge goes on.
+# late_only <unmerged entries, as git ls-files -u writes them> -> 0 when that is all there is to it:
+# only such pages, and each on one side alone.
+late_only() {
+  [ -n "$1" ] && printf '%s\n' "$1" | awk -F'\t' '
+    $2 !~ /^projects\/history\// { bad = 1 }
+    { split($1, e, " "); if (e[3] != 1 && side[$2]++) bad = 1 }
+    END { exit bad }'
+}
+late_history() {
+  left="$(git -c core.quotePath=false ls-files -u)"
+  late_only "$left" || return 1
+  left="$(printf '%s\n' "$left" | cut -f2 | sort -u)"
+  printf '%s\n' "$left" | while IFS= read -r f; do git add -- "$f" || exit 1; done || return 1
+  git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" commit -q --no-edit || return 1
+  echo "mesh-sync: written here after it had moved to cold/, kept beside it: $(printf '%s ' $left)" >&2
 }
 stage() {
   git add -A
@@ -966,7 +1003,7 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     # The trial merge, outside the working tree: exit 0 clean, 1 conflicted. Anything else is a git
     # without --write-tree (before 2.38), which merges in place below as it always did.
     MT_OUT="$(git merge-tree --write-tree --name-only HEAD FETCH_HEAD 2>&1)"; MT=$?
-    if [ "$MT" -eq 1 ]; then
+    if [ "$MT" -eq 1 ] && ! late_only "$(git -c core.quotePath=false merge-tree --write-tree --no-messages HEAD FETCH_HEAD 2>/dev/null | sed 1d)"; then
       printf '%s\n' "$MT_OUT" | sed 1d >&2   # line 1 is the tree; then the paths and git's messages
       echo "mesh-sync: real content conflict on $BR — nothing was merged, the hub was not touched; resolve by hand in $DIR" >&2
       SYNC_WHY="a content conflict on $BR: $(printf '%s\n' "$MT_OUT" | sed -n '2,4p' | tr '\n' ' ')"
@@ -976,7 +1013,7 @@ if git remote | grep -qx origin || [ -n "$VIA" ]; then
     # node may have no global git user set (fir hit exactly this — reported as a
     # bogus "MERGE CONFLICT" when it was really an identity failure, not a content clash).
     # Not under the timeout: it is local, and a merge killed halfway is the half-merged hub.
-    if ! MERGE_OUT="$(git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" merge --no-edit -q FETCH_HEAD 2>&1)"; then
+    if ! MERGE_OUT="$(git -c user.name="$NODE" -c user.email="hubd-mesh@$NODE" merge --no-edit -q FETCH_HEAD 2>&1)" && ! late_history; then
       git merge --abort 2>/dev/null
       share_perms
       [ -n "$MERGE_OUT" ] && printf '%s\n' "$MERGE_OUT" >&2
@@ -1103,7 +1140,7 @@ if [ -n "$BEAT_FAILED" ]; then
 fi
 # A removal that came in with this merge has its lines in cold already (they were sent first), but
 # maybe after cold was fetched above: fetch it once more, so this node is not left without them.
-if [ -n "${HEAD_BEFORE:-}" ] && [ -n "$(git diff --name-only --diff-filter=D "$HEAD_BEFORE" HEAD -- 'ledger.*.jsonl' 2>/dev/null)" ]; then
+if [ -n "${HEAD_BEFORE:-}" ] && [ -n "$(git diff --name-only --diff-filter=D "$HEAD_BEFORE" HEAD -- 'ledger.*.jsonl' 'journal.*.jsonl' projects/history queues/archive 2>/dev/null)" ]; then
   sync_cold
 fi
 if [ "$COLD_RC" != 0 ]; then

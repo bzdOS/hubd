@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { HUB, JOURNAL_NODE, READ_ONLY, TASK_EVENTS, VERSION, onBaseChange, parseTs } from '../base/env.mjs';
-import { appendWhole, atomicWrite, readDir, readJson, readText, rotateSegment, shareMode } from '../base/fs.mjs';
+import { appendWhole, atomicWrite, coldDir, hubName, readDir, readJson, readText, rotateSegment, shareMode } from '../base/fs.mjs';
 import { PERSONAL_DIR } from '../base/personal.mjs';
 import { projectSlugSet } from './cards-read.mjs';
 import { ensureGitignored, ensureLocalIgnores } from './env-checks.mjs';
@@ -107,7 +107,7 @@ export function* readLogEntries(files, nodeOf, beforeMs = -Infinity) {
 /* journal.<node>.jsonl, and the month archives rotated out of it as
  * journal.<node>-<YYYY-MM>[.<n>].jsonl — all one node. */
 export const journalNodeOf = (base) => {
-  const m = base.match(/^journal\.(.+)\.jsonl$/);
+  const m = hubName(base).match(/^journal\.(.+)\.jsonl$/);
   if (!m) return '';                                    // legacy single-file journal.jsonl
   return m[1].replace(/-\d{4}-\d{2}(\.\d+)?$/, '');
 };
@@ -125,7 +125,11 @@ export function appendTaskEvent(ev) {
 /* ── Journal ── */
 /** The logs named by `re`: the common ones, then those of personal projects (base/personal.mjs). */
 const logFiles = (re) => [HUB, path.join(HUB, PERSONAL_DIR)].flatMap(dir => readDir(dir).filter(f => re.test(f)).sort().map(f => path.join(dir, f)));
-export const journalFiles = () => logFiles(/^journal.*\.jsonl$/);
+/** The journal: the segments moved to cold (cold.mjs) first, they are the oldest. */
+export const journalFiles = () => {
+  const re = /^journal.*\.jsonl$/;
+  return [...readDir(coldDir()).filter(f => re.test(f)).sort().map(f => path.join(coldDir(), f)), ...logFiles(re)];
+};
 
 /* Reflections, lessons and proposed rules stay on the machine that wrote them (task 387). In the
  * shared journal they were a third of a day's 2000 entries, read by every node and every
@@ -185,7 +189,7 @@ export function cardLogEntries(project = null, { sinceMs = -Infinity, agent = nu
  * parsed every archive since the hub began, then threw all but a week away. The live log and any
  * file not named like an archive can hold anything, so they are always read. */
 export function journalFileEndMs(base) {
-  const m = /^journal\..+-(\d{4})-(\d{2})(?:\.\d+)?\.jsonl$/.exec(base);
+  const m = /^journal\..+-(\d{4})-(\d{2})(?:\.\d+)?\.jsonl$/.exec(hubName(base));
   return m ? Date.UTC(+m[1], +m[2], 1) : Infinity;    // month m[2] is 1-based: as an index, the next month
 }
 /** Every journal entry, each node's repeated lines dropped (see readLogEntries), in file order.

@@ -170,7 +170,8 @@ Usage: hub <command>   (hub <command> --help for its lines)
   gc --apply --by <you>            archive it (moved, never deleted) and clear this node's litter
   cold [status]                    what would move into HUB/cold, the hub's second repository
   cold init [url]                  make or clone HUB/cold on this node
-  cold move [--days N] [--apply]   move closed ledger segments into it, counted and checked
+  cold move [--kind K] [--days N] [--apply]
+                                   move closed history into it, counted and checked: ledger, journal, history (of the cards), queues (archived)
   secret set|get|path|list|rm|backup|restore|verify <name>
                                    values kept outside the replicated hub
   goal <project> [<task-id> | --clear] --by <head>

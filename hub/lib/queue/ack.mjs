@@ -7,7 +7,7 @@ import { escRe, parseTs } from '../base/env.mjs';
 import { acksPath, readCursor, readTail, resolveQueueRoot, roleFileRe } from './files.mjs';
 import { marksFor, readMarks, readPosition } from './marks.mjs';
 import { BLOCK_ID_RE, ID_FULL, ackedAt, ackedBlocks, blockStates, heldNow, idN, idOf, parseUntil, readAcks, refuseHeldBroadcast, writeAck } from './blocks.mjs';
-import { readDir, readText } from '../base/fs.mjs';
+import { hubName, readDir, readText } from '../base/fs.mjs';
 import { closeLetter, letterOpen } from './letters.mjs';
 
 /**
@@ -83,10 +83,12 @@ function findBlock(role, id, root) {
 function archivedHolders(role, blockId, qdir) {
   if (typeof blockId === 'number') return [];
   const fileRe = roleFileRe(role);
-  return readDir(path.join(qdir, 'archive'))
-    .filter(f => fileRe.test(f) || fileRe.test(f.replace(/\.\d+\.queue\.md$/, '.queue.md')))
-    .filter(f => [...(readText(path.join(qdir, 'archive', f)) ?? '').matchAll(BLOCK_ID_RE)].some(m => idOf(m[1]) === blockId))
-    .map(f => path.join('archive', f));
+  // a file moved on to cold is acked beside its old place: cold's files are never written again
+  const dirs = [path.join(qdir, 'archive'), path.join(qdir, '..', 'cold', 'queues', 'archive')];
+  return [...new Set(dirs.flatMap(dir => readDir(dir)
+    .filter(f => fileRe.test(hubName(f)) || fileRe.test(hubName(f).replace(/\.\d+\.queue\.md$/, '.queue.md')))
+    .filter(f => [...(readText(path.join(dir, f)) ?? '').matchAll(BLOCK_ID_RE)].some(m => idOf(m[1]) === blockId))
+    .map(f => path.join('archive', hubName(f)))))];
 }
 
 /** Confirm that a delivered block was processed by the consumer.

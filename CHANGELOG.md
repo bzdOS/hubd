@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **The rest of the closed history can leave the hub too.** `hub cold move --kind journal,history,queues` moves the
+  closed segments of the journal, the past sections of the cards and the archived queues into `HUB/cold` the way the
+  ledger goes: copied, committed, counted and compared, and only then removed. Nothing younger than two weeks goes.
+  Where there is a clone of cold they are read as before. A kind goes when it is named; after that `hub gc` moves it
+  by age. A page of a card's past written on a node that was away during the move is kept beside what moved, and the
+  sync goes on. Upgrade every node first ([self-hosting](docs/self-hosting.md)).
 - **A hub can hold files that only some of its nodes keep.** `personal-paths` at its root names them, a path a
   line, a directory with a slash at the end. They leave the common mesh and go through a repository of their own,
   `.personal.git`, with `scripts/personal-sync.sh`; a node that has it keeps them, and `mesh-sync.sh` takes their

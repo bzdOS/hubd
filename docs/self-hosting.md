@@ -333,8 +333,22 @@ The order of the switch:
 Later segments move with `hub gc --apply`, those untouched for `--days`. A node or a device without
 `cold/` has the live ledger only.
 
-To go back: copy the files of `cold/` named `ledger.*` into the hub and sync. A session present in
-both places is read once.
+The same way out is open to the rest of what is closed. `hub cold status` lists it by kind, and
+`hub cold move --kind journal,history,queues --apply` moves the kinds named:
+
+| Kind | What goes | What stays |
+|---|---|---|
+| `journal` | rotated segments, `journal.<node>-YYYY-MM.jsonl` | the live journals |
+| `history` | the past of the cards, `projects/history/` | the last two weeks |
+| `queues` | queues read to their end, `queues/archive/` | the live queues, the last two weeks |
+
+A file keeps its place in `cold/`, with the hash in its name. `mesh-sync.sh` lets it leave only when
+the same bytes are at cold's mirror. A node without `cold/` does not see what has moved, so make the
+clone on every node where the old journal and the past of the cards are read, before the move.
+`cold.json` in the hub says which kinds have begun to move; `hub gc --apply` goes on with those.
+
+To go back: copy the files of `cold/` to their places in the hub, without the hash in the name, and
+sync. A session, a line of the journal or a page present in both places is read once.
 
 ## The hub directory is data, not code
 
