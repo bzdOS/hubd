@@ -116,7 +116,7 @@ const HELP = [
   ['gc --apply --by <you>', "archive it (moved, never deleted) and clear this node's litter"],
   ['cold [status]', "what would move into HUB/cold, the hub's second repository"],
   ['cold init [url]', 'make or clone HUB/cold on this node'],
-  ['cold move [--kind K] [--days N] [--apply]', 'move closed history into it, counted and checked: ledger, journal, history (of the cards), queues (archived)'],
+  ['cold move [--days N] [--apply]', 'move closed ledger segments into it, counted and checked'],
   ['secret set|get|path|list|rm|backup|restore|verify <name>', 'values kept outside the replicated hub'],
   ['goal <project> [<task-id> | --clear] --by <head>', "the task the project works toward; hub now hands out its parts first"],
   ['queue send <role> "<text>" --from <who> [--task <id>] [--replaces <id>[,<id>...]] [--not-before <time>] [--urgent] [--class <owner class>] [--new-reader] [--json]', 'address work to a role; a queue nobody reads is refused',

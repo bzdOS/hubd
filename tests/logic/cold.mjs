@@ -40,7 +40,6 @@ const textOf = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : 
 const rowsOf = (file) => textOf(file).split('\n').filter(Boolean).map(l => JSON.parse(l));
 const inCold = (d) => ledger(path.join(d, 'cold'));
 const atMirror = (repo, re) => g(repo, 'ls-tree', '--name-only', 'main').split('\n').filter(f => re.test(f) && !f.endsWith('._moved.jsonl'));
-const atMirrorAll = (f) => g(mirror, 'ls-tree', '-r', '--name-only', 'main').split('\n').includes(f);
 const sessionsOf = async (d) => {
   core.setHubBase(d);
   const { readLedger } = await import(path.join(REPO, 'hub/lib/sessions.mjs'));
@@ -156,64 +155,6 @@ ok(r.code === 0 && fs.readFileSync(some, 'utf8') === whole, 'a file changed in c
 fs.rmSync(some);
 r = sync(oak);
 ok(r.code === 0 && fs.readFileSync(some, 'utf8') === whole, 'and a removed one too');
-
-// the rest of the history: closed journal segments, the past of the cards, queues read to their end
-{
-  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
-  const old = day(40), late = day(3), entry = (n, text) => JSON.stringify({ ts: `${day(n)} 10:00`, node: 'oak', project: 'p', kind: 'note', text }) + '\n';
-  const write = (d, f, text) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), text); };
-  const files = {
-    [`journal.oak-${old.slice(0, 7)}.jsonl`]: entry(41, 'an old line') + entry(40, 'another'), 'journal.oak-2026-09.7.jsonl': entry(3, 'closed three days ago'), 'journal.oak.jsonl': entry(0, 'now'),
-    'projects/history/p.md': 'the first past\n', [`projects/history/p/${old}.md`]: 'an old page\n', [`projects/history/p/${late}.md`]: 'a late page\n',
-    'queues/archive/w.oak.queue.md': `## ${old} 10:00 · from h · id oak-77\ndo it\n`, 'queues/archive/w.oak.acks': `oak-77 delivered ${old} 10:01\n`,
-    'queues/archive/w.oak.2.queue.md': `## ${late} 10:00 · from h · id oak-78\nand this\n`,
-  };
-  for (const [f, text] of Object.entries(files)) write(oak, f, text);
-  ok(sync(oak).code === 0 && sync(elm).code === 0 && sync(fir, OLD_SYNC).code === 0, 'three nodes hold the same history');
-  const read = async (d) => {
-    core.setHubBase(d);
-    const { journalEntries } = await import(path.join(REPO, 'hub/lib/core/journal-read.mjs'));
-    const { historyFiles } = await import(path.join(REPO, 'hub/lib/base/fs.mjs'));
-    return JSON.stringify([[...journalEntries()].map(e => e.text).filter(t => /old line|another|days ago|now/.test(t)).sort(), historyFiles('p').map(textOf)]);
-  };
-  const was = await read(oak);
-  ok(hub(oak, 'cold', 'move', '--kind', 'letters').code !== 0, 'a kind there is not: refused');
-  r = hub(oak, 'cold', 'move', '--json');
-  ok(!JSON.parse(r.out).files.some(f => f.kind !== 'ledger'), 'unasked, only what this hub moves already');
-  r = hub(oak, 'cold', 'status', '--json');
-  const plan = JSON.parse(r.out).files.filter(f => f.kind !== 'ledger').map(f => f.file).sort();
-  ok(plan.join() === [`journal.oak-${old.slice(0, 7)}.jsonl`, 'projects/history/p.md', `projects/history/p/${old}.md`, 'queues/archive/w.oak.acks', 'queues/archive/w.oak.queue.md'].join(), `what is closed for two weeks and nothing younger (${plan.join()})`);
-  // stopped halfway: in both places
-  const half = JSON.parse(r.out).files.find(f => f.file === `projects/history/p/${old}.md`);
-  write(path.join(oak, 'cold'), half.to, files[half.file]);
-  ok(await read(oak) === was, 'a page in both places is read once');
-  r = hub(oak, 'cold', 'move', '--kind', 'journal,history,queues', '--apply');
-  ok(r.code === 0 && /moved 5 file/.test(r.out) && plan.every(f => !fs.existsSync(path.join(oak, f))), `they leave the hub (${r.out.trim().split('\n').slice(-2)[0]})`);
-  ok(await read(oak) === was, 'and are read as before, in the same order');
-  ok(JSON.parse(textOf(path.join(oak, 'cold.json'))).moved.join() === 'ledger,journal,history,queues', 'the hub says which kinds it moves');
-  r = hub(oak, 'queue', 'ack', 'w', 'oak-77');
-  ok(r.code === 0 && /"id":"oak-77","status":"acked"/.test(textOf(path.join(oak, 'queues/archive/w.oak.acks'))), 'a letter there is still acked by its id, beside its old place');
-  const { archiveQueueFile } = await import(path.join(REPO, 'hub/lib/queue/files.mjs'));
-  write(oak, 'queues/w.oak.queue.md', `## ${late} 11:00 \u00b7 from h \u00b7 id oak-79\nnext\n`);
-  ok(path.basename(archiveQueueFile(oak, 'w.oak.queue.md')) === 'w.oak.3.queue.md', 'the next queue archived does not take the name of one in cold');
-  fs.renameSync(coldMirror, coldMirror + '.away');
-  r = sync(oak);
-  ok(r.code === 9 && plan.filter(f => !f.endsWith('.acks')).every(f => atMirrorAll(f)), `cold's mirror unreachable: the removals wait (${r.code})`);
-  fs.renameSync(coldMirror + '.away', coldMirror);
-  // a node that was away wrote in a page that has left
-  write(fir, `projects/history/p/${old}.md`, files[`projects/history/p/${old}.md`] + 'said while away\n');
-  g(fir, 'add', '-A'); g(fir, ...who, 'commit', '-q', '-m', 'away');
-  r = sync(oak);
-  ok(r.code === 0 && !plan.filter(f => !f.endsWith('.acks')).some(atMirrorAll), `the next run sends cold, then the removals (${r.code})`);
-  r = sync(elm);
-  ok(r.code === 0 && await read(elm) === was, `a node that missed the move reads the same (${r.code})`);
-  r = sync(fir);
-  ok(r.code === 0 && /said while away/.test(textOf(path.join(fir, `projects/history/p/${old}.md`))), `a page written in after it left is kept, and the sync goes on (${r.code} ${r.out.trim().split('\n').pop()})`);
-  ok(sync(oak).code === 0 && /an old page.*said while away/.test(await read(oak)), 'and the others read both');
-  // a page nobody moved is a person's to remove
-  fs.rmSync(path.join(oak, `projects/history/p/${late}.md`));
-  ok(sync(oak).code === 0 && !atMirrorAll(`projects/history/p/${late}.md`), 'a page removed by hand is removed');
-}
 
 // a hub with no mirror: the move commits the removal itself; hub gc takes it by age
 const solo = path.join(mktmp(), 'solo');

@@ -64,7 +64,7 @@ Every `hub` command as `hub help` lists it; `hub <command> --help` prints the li
 | [`sync`](#sync) | sync a project (-m = non-interactive) |
 | [`install-hook`](#install-hook) | git post-commit hook |
 | [`gc`](#gc) | what has piled up, by class — dry: touches nothing; archive it (moved, never deleted) and clear this node's litter |
-| [`cold`](#cold) | what would move into HUB/cold, the hub's second repository; make or clone HUB/cold on this node; move closed history into it, counted and checked: ledger, journal, history (of the cards), queues (archived) |
+| [`cold`](#cold) | what would move into HUB/cold, the hub's second repository; make or clone HUB/cold on this node; move closed ledger segments into it, counted and checked |
 | [`secret`](#secret) | values kept outside the replicated hub |
 | [`goal`](#goal) | the task the project works toward; hub now hands out its parts first |
 | [`queue`](#queue) | address work to a role; a queue nobody reads is refused; pass a block on to the role it is for, whole; block until real content, then exit 0; the same, again and again; the role's ready tasks, as its queue; per role and node: delivered, pending, read but not handled; the blocks, each pending or read; moves no cursor; a conflicted queue file: ours in place, theirs appended; archive queue files nobody ever read; a block is carried out; without an id, the role's open blocks. In a project's chat a person's letter is closed by an answer; --no-answer says it needs none; a block that cannot be carried out yet: handed out again at that time, not open until then; dead waiter markers, readers of a dead process, cursors this node cannot write; fold one message said --min times or more about one task into its newest copy |
@@ -377,7 +377,7 @@ Also: `hub res`
 
 - `hub cold [status]` — what would move into HUB/cold, the hub's second repository
 - `hub cold init [url]` — make or clone HUB/cold on this node
-- `hub cold move [--kind K] [--days N] [--apply]` — move closed history into it, counted and checked: ledger, journal, history (of the cards), queues (archived)
+- `hub cold move [--days N] [--apply]` — move closed ledger segments into it, counted and checked
 
 ## secret
 
@@ -495,7 +495,7 @@ The commands each flag appears with, in their usage lines.
 | `--json` | [now](#now), [whereami](#whereami), [log](#log), [watch](#watch), [reactions](#reactions), [recall](#recall), [report](#report), [reflect](#reflect), [task](#task), [sweep](#sweep), [prep](#prep), [duty](#duty), [attempt](#attempt), [card](#card), [role](#role), [lead](#lead), [claim](#claim), [heartbeat](#heartbeat), [presence](#presence), [usage](#usage), [sessions](#sessions), [price](#price), [noise](#noise), [stats](#stats), [records](#records), [gc](#gc), [queue](#queue), [board](#board), [plugin](#plugin) |
 | `-k` | [report](#report) |
 | `--keep` | [task](#task), [role](#role) |
-| `--kind` | [log](#log), [cold](#cold) |
+| `--kind` | [log](#log) |
 | `--law` | [reflect](#reflect) |
 | `--laws` | [reflect](#reflect) |
 | `--lens` | [attempt](#attempt) |

@@ -7,9 +7,9 @@ import crypto from 'node:crypto';
 import { canonProject } from './core/cards-read.mjs';
 import { HUB, JOURNAL_NODE } from './base/env.mjs';
 import { nodeKey } from './core/presence-presence.mjs';
-import { coldDir, readDir, readText, rotateSegment, shareMode, withLock } from './base/fs.mjs';
+import { readDir, readText, rotateSegment, shareMode, withLock } from './base/fs.mjs';
 import { appendWhole } from './base/fs.mjs';
-import { coldMissing } from './cold.mjs';
+import { coldDir, coldMissing } from './cold.mjs';
 
 /* ── The ledger ──
  *

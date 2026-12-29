@@ -268,28 +268,12 @@ export function appendHistory(name, text) {
   shareMode(f);
   return f;
 }
-/* HUB/cold, the hub's second repository (cold.mjs): what has left the main one, each file at its own
- * place there with twelve digits of its content's hash before the extension. Readers take both; a
- * node without a clone of it has an empty directory here. */
-export const coldDir = () => path.join(HUB, 'cold');
-/** The name a file of cold had in the hub. */
-export const hubName = (base) => base.replace(/\.[0-9a-f]{12}(?=\.(?:queue\.md|acks|jsonl|md)$)/, '');
-
-/** A project's history files, oldest first: the single file it had before task 397, then a file a
- *  day. A file moved to cold is read there; one that a stopped move left in both places, once. */
+/** A project's history files, oldest first: the single file it had before task 397, then a file a day. */
 export function historyFiles(name) {
-  const inHub = [HISTORY, path.join(HISTORY, name)], inCold = inHub.map(d => path.join(coldDir(), path.relative(HUB, d)));
-  const of = (dir, re) => readDir(dir).filter(f => re.test(hubName(f))).map(f => ({ at: hubName(f), file: path.join(dir, f) }));
-  const family = (i, re) => {
-    const here = of(inHub[i], re);
-    const moved = of(inCold[i], re).filter(m => {
-      const h = here.find(x => x.at === m.at);
-      return !h || !readBytes(h.file)?.equals(readBytes(m.file) ?? Buffer.alloc(0));
-    });
-    return [...moved, ...here].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(x => x.file);
-  };
-  const legacy = name + '.md';
-  return [...family(0, { test: (f) => f === legacy }), ...family(1, /^\d{4}-\d{2}-\d{2}\.md$/)];
+  const legacy = path.join(HISTORY, name + '.md'), dir = path.join(HISTORY, name);
+  let days = [];
+  try { days = fs.readdirSync(dir).filter(f => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort().map(f => path.join(dir, f)); } catch {}
+  return [...(fs.existsSync(legacy) ? [legacy] : []), ...days];
 }
 
 /* An append-only file is a segment, not a lifetime (task 397). Git keeps a whole new blob of a file
