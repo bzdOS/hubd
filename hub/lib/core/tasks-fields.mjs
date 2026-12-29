@@ -3,7 +3,8 @@ import path from 'node:path';
 import { HUB, slugify } from '../base/env.mjs';
 import { readObject } from '../base/fs.mjs';
 import { canonProject, projectSlugSet } from './cards-read.mjs';
-import { lawRuler, ownerRoles, roleOffState, roleRegistry, rulesConfig, sameAuthor } from './rules-read.mjs';
+import { ownerRoles, roleOffState, roleRegistry, rulesConfig, sameAuthor } from './rules-read.mjs';
+import { authorize } from '../keys.mjs';
 
 /* Canonical task category vocabulary: technical | communicative | decision | chore.
  * `cat` is the single field for this; `kind` is a legacy alias.
@@ -61,8 +62,8 @@ export function requireTaskText(text) {
  * the task and in the journal, where the next reader checks it. */
 /* A task's acceptance command (accept): hub sweep runs it, and exit 0 closes the task. It runs on a
  * node, in its assignee's working folder, so who may write one is who may rule on the project: its
- * head, or a fleet role. A command that cannot fail is no acceptance and is refused, and so is more
- * than one line. */
+ * head, a fleet role, or a role the owner's grant names for this act (authorize, keys.mjs). A
+ * command that cannot fail is no acceptance and is refused, and so is more than one line. */
 export const TRIVIAL_ACCEPT = /^\s*(true|:|exit(\s+0)?|\/(usr\/)?bin\/true|echo\b.*)\s*;?\s*$/i;
 export function checkAccept(cmd, project, by) {
   const c = String(cmd ?? '').trim();
@@ -74,7 +75,8 @@ export function checkAccept(cmd, project, by) {
   if (tail) throw new Error(`accept: ${acceptMuteWhy(tail)}`);
   const bashOnly = acceptBashOnly(c);
   if (bashOnly) throw new Error(`accept: ${acceptBashOnlyWhy(bashOnly)}`);
-  lawRuler(project, by, 'the accept command of a task');
+  const right = authorize({ what: 'the accept command of a task', action: 'set-accept', project, by });
+  if (!right.ok) throw new Error(right.error);
   return c;
 }
 

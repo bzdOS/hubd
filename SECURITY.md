@@ -35,6 +35,29 @@ queue waits. Multi-tenant mode gives every token its own isolated workspace. See
 [docs/self-hosting.md](docs/self-hosting.md). Put it behind TLS if it leaves
 localhost; hubd does not terminate TLS itself.
 
+## Signing and key boundary (transition)
+
+A privileged task event (an accept set, a status change, a text replaced, a review verdict) names
+its author and, when the author's key is on this machine (`hub key init <role>`), carries an
+ed25519 signature. Without a local key the event is still written, marked `sigMode: unsigned` —
+the sign-and-warn step: nothing is refused yet, `hub doctor` counts what is unsigned. Refusing
+unsigned privileged writes is a separate step, off by default and turned on only by the owner
+(`HUBD_REQUIRE_SIGNATURES=1`).
+
+The right to a privileged act is still read from the role registry (a live head of the project,
+or a fleet role). What is new is the owner's grant in `grants.jsonl`: a hybrid-signed record "<role> may <action>
+in <project> until <date>", which lets a role act under its own name instead of borrowing a
+head's. See [docs/signatures.md](docs/signatures.md).
+
+A role's key is a pair on the node, file mode 0600 under the role's Unix user; the public half
+sits in the role card (`key_ed`/`key_pq`). The owner's root key is made and kept by the owner on
+their own machine; hubd never generates or stores it. Its public half is a file of each machine
+(`/etc/hubd/owner-key.json`), not a card of the hub, which the roles themselves can write.
+
+Boundary, recorded and not fixed: roles running as one Unix user are not protected from each
+other — either can read the other's key file. On a Node without OpenSSL 3.5 the SLH-DSA half is
+unavailable, and a hybrid signature is said to be incomplete rather than passed or failed.
+
 ## Not vulnerabilities
 
 An agent writing something wrong into your hub is not a vulnerability — every

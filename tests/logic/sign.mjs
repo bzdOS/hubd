@@ -128,4 +128,81 @@ if (PQ) {
   core.setHubBase(T0); core.ensureHubDirs();
 }
 
+
+// ── the accept right by grant, not by a borrowed name (docs/signatures.md) ──
+{
+  const H = mktmp();
+  process.env.HUBD_KEY_DIR = path.join(H, 'keys');
+  core.setHubBase(H); core.ensureHubDirs();
+  // a head and a worker of the same project, both with keys here
+  const head = K.createRoleKey('demo-head');
+  const worker = K.createRoleKey('demo-worker');
+  core.runResourceSet({ slug: 'demo-head', type: 'role', attrs: { rank: 'head', project: 'demo', key_ed: head.pub.ed, ...(head.pub.pq ? { key_pq: head.pub.pq } : {}) }, by: 'demo-head' });
+  core.runResourceSet({ slug: 'demo-worker', type: 'role', attrs: { rank: 'worker', project: 'demo', head: '[[demo-head]]', key_ed: worker.pub.ed, ...(worker.pub.pq ? { key_pq: worker.pub.pq } : {}) }, by: 'demo-head' });
+  core.runTaskAdd({ project: 'demo', text: 'accept-right test task', by: 'demo-head' });
+  const id = core.loadTasks().tasks.find(t => t.text.includes('accept-right')).id;
+
+  // the worker is refused the accept under its own name, with the wording the guard always used
+  let denied = ''; try { core.runTaskUpdate({ id, accept: 'test -f /tmp/accept-right-marker', by: 'demo-worker' }); } catch (e) { denied = e.message; }
+  ok(/accept command of a task of demo is its head's to rule on/.test(denied), `accept: a worker is refused under its own name (${denied.slice(0, 60)}…)`);
+
+  // the transition mark: a privileged write by a role with no key here is unsigned, not refused
+  const un = K.signTaskEvent({ ev: 'set', id, node: 'n1', patch: { status: 'done' }, ts: '2026-12-07 10:00' }, 'keyless-worker');
+  ok(un.by === 'keyless-worker' && un.sigMode === 'unsigned' && !un.sig, 'sign: a privileged write with no key on this machine is marked unsigned');
+  const sgn = K.signTaskEvent({ ev: 'set', id, node: 'n1', patch: { status: 'done' }, ts: '2026-12-07 10:00' }, 'demo-worker');
+  ok(sgn.sig && sgn.sig.keyid === worker.keyid && !sgn.sigMode, 'sign: with the key here the same write is signed, with no extra mark');
+
+  // the owner's grant lives in the hub: grants.jsonl holds signed records, authorize reads it itself
+  if (S.pqAvailable()) {
+    const owner = S.generateKey();
+    process.env.HUBD_OWNER_KEY = path.join(H, 'owner-key.json');
+    fs.writeFileSync(process.env.HUBD_OWNER_KEY, JSON.stringify(owner.pub));
+    const putGrants = (grants) => { fs.writeFileSync(path.join(H, 'grants.jsonl'), grants.map(g => JSON.stringify(g)).join('\n') + '\n'); };
+    const grant = S.makeGrant({ role: 'demo-worker', action: 'set-accept', project: 'demo', until: '2099-01-01' }, owner);
+    putGrants([grant]);
+
+    // the worker sets the accept under its own name, on the owner's word in the hub's file
+    const updated = core.runTaskUpdate({ id, accept: 'test -f /tmp/accept-right-marker', by: 'demo-worker' });
+    ok(updated.task.accept === 'test -f /tmp/accept-right-marker' && updated.task.acceptBy === 'demo-worker',
+      'accept: the owner\'s grant in grants.jsonl lets the role set it under its own name');
+
+    // a grant made out to another role covers nothing
+    const bad = S.makeGrant({ role: 'someone-else', action: 'set-accept', project: 'demo', until: '2099-01-01' }, owner);
+    putGrants([bad]);
+    let denied = ''; try { core.runTaskUpdate({ id, accept: 'test -f /tmp/accept-right-marker-2', by: 'demo-worker' }); } catch (e) { denied = e.message; }
+    ok(/head's to rule on/.test(denied) && !/grant/.test(denied), 'grant: one made out to another role covers nothing');
+
+    // an expired grant is refused
+    const expired = S.makeGrant({ role: 'demo-worker', action: 'set-accept', project: 'demo', until: '2026-12-08' }, owner);
+    putGrants([expired]);
+    denied = ''; try { core.runTaskUpdate({ id, accept: 'test -f /tmp/accept-right-marker-3', by: 'demo-worker' }); } catch (e) { denied = e.message; }
+    ok(/head's to rule on/.test(denied), 'grant: an expired one is refused');
+
+    // a grant signed by a key that a hub card calls the owner's passes nothing: only the machine's file does
+    const other = S.generateKey();
+    core.runResourceSet({ slug: 'demo-owner', type: 'role', attrs: { rank: 'owner', project: 'demo', key_ed: other.pub.ed, key_pq: other.pub.pq }, by: 'demo-worker' });
+    fs.writeFileSync(path.join(H, 'owner-roles.json'), JSON.stringify(['demo-owner']));
+    const setBy = (grants) => { putGrants(grants); try { core.runTaskUpdate({ id, accept: 'test -f /tmp/accept-right-marker-4', by: 'demo-worker' }); return true; } catch { return false; } };
+    ok(!setBy([S.makeGrant({ role: 'demo-worker', action: 'set-accept', project: 'demo', until: '2099-01-01' }, other)]),
+      'grant: the owner key of a hub card is not the owner');
+    ok(!setBy([{ kind: 'grant', role: 'demo-worker', action: 'set-accept', project: 'demo', until: '2099-01-01' }]), 'grant: an unsigned one is refused');
+    const { pq, ...edOnly } = grant.sig;
+    ok(!setBy([{ ...grant, sig: edOnly }]), 'grant: half of the signature is no signature');
+    ok(setBy([{ broken: true }, grant]), 'grant: a line that is no grant does not hide the next');
+    delete process.env.HUBD_OWNER_KEY;
+  } else {
+    console.log('NOTE: no SLH-DSA on this Node: the owner-grant step is not run (a grant is hybrid-signed)');
+  }
+
+  // signature-required, the owner's separate step: a head with no key on this machine is refused
+  core.runResourceSet({ slug: 'demo-head-two', type: 'role', attrs: { rank: 'head', project: 'demo' }, by: 'demo-head' });
+  process.env.HUBD_REQUIRE_SIGNATURES = '1';
+  ok(/needs its author's signature/.test(K.authorize({ what: 'the accept command of a task', action: 'set-accept', project: 'demo', by: 'demo-head-two' }).error || ''),
+    'required: with the owner\'s step on, a keyless head is refused');
+  delete process.env.HUBD_REQUIRE_SIGNATURES;
+
+  delete process.env.HUBD_KEY_DIR;
+  core.setHubBase(T0); core.ensureHubDirs();
+}
+
 done();

@@ -787,7 +787,7 @@ by the well
 {"ts":"<time>","node":"cedar","ev":"add","id":"cedar-2","t":{"id":"cedar-2","project":"orchard","text":"water the saplings","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
 {"ts":"<time>","node":"cedar","ev":"add","id":"cedar-3","t":{"id":"cedar-3","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
 {"ts":"<time>","node":"cedar","ev":"add","id":"cedar-4","t":{"id":"cedar-4","project":"orchard","text":"fence the north side","importance":"normal","deadline":null,"cat":null,"tags":[],"assignee":null,"status":"open","created":"<time>","by":"alder","depends_on":[],"resources":[],"prepared":false}}
-{"ts":"<time>","node":"cedar","ev":"set","id":"cedar-1","keyed":"origin","patch":{"status":"done","done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},"by":"alder"}
+{"ts":"<time>","node":"cedar","ev":"set","id":"cedar-1","keyed":"origin","patch":{"status":"done","done":"<time>","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered"},"by":"alder","sigMode":"unsigned"}
 {"ts":"<time>","node":"cedar","ev":"set","id":"cedar-2","keyed":"origin","patch":{"holds":[{"n":1,"text":"the trees are pruned","kind":"human","human":"alder, on Mondays","by":"alder","ts":"<time>"}]}}
 
 == tasks.json

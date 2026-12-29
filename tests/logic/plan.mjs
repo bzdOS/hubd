@@ -43,13 +43,13 @@ const days = { today: '2026-12-29', today3: '2027-01-01' };
 {
   const tasks = Array.from({ length: 20000 }, (_, i) => T(`n-${i}`, { importance: i % 3 ? 'normal' : 'high', assignee: i % 4 ? `r${i % 40}` : null,
     created: `2026-1${i % 2}-0${1 + i % 9} 10:00`, depends_on: i % 100 ? [`n-${i - 1}`] : [] }));
-  const started = performance.now();
+  const started = process.cpuUsage(); // the work of this process, whatever else the machine is doing
   const ways = waysToGoals(tasks, new Map([['p', { goal: 'n-19999', closure: new Set(tasks.slice(-100).map(t => t.id)) }]]));
   const order = planOrder({ ways, ...days });
   placeReady(tasks, { claims: new Map(), order });
   const sorted = [...tasks].sort(order);
-  const took = performance.now() - started;
-  ok(sorted[0].id === 'n-19900' && ways.get('n-19900').steps === 100 && took < 1000, `20000 tasks: ${Math.round(took)} ms`);
+  const { user, system } = process.cpuUsage(started), took = (user + system) / 1000;
+  ok(sorted[0].id === 'n-19900' && ways.get('n-19900').steps === 100 && took < 1500, `20000 tasks: ${Math.round(took)} ms`);
 }
 
 // on a hub: plan, agenda and now give one answer

@@ -186,14 +186,21 @@ export function projectLaws(project) {
 
 /* Who rules on a project's laws: its live head (a head switched off has handed the project over, so
  * its successor rules, not it), or a fleet role above the heads; with no head on record, whoever signs. */
-export function lawRuler(projectName, by, what = 'a law') {
+/** What the name alone allows: { ok, heads, me, error }. The one place of the rule; lawRuler throws its
+ *  `error`, authorize (keys.mjs) goes on to the owner's grant. */
+export function rulingRight(projectName, by, what = 'a law') {
   const project = canonProject(projectName);
   const set = projectSlugSet(projectName);
   const reg = roleRegistry();
   const heads = [...reg.values()].filter(r => r.rank === 'head' && r.status !== 'off' && set.has(r.project)).map(r => r.role);
-  const me = reg.get(slugify(by));
-  if (heads.length && !heads.includes(me?.role) && me?.rank !== 'fleet')
-    throw new Error(`${what} of ${project} is its head's to rule on (${heads.join(', ')}) or a fleet role's; ${by} is ${me ? 'of rank ' + me.rank : 'no role on record'}`);
+  const me = reg.get(slugify(by)) || null;
+  if (!heads.length || heads.includes(me?.role) || me?.rank === 'fleet') return { ok: true, heads, me, error: null };
+  return { ok: false, heads, me,
+    error: `${what} of ${project} is its head's to rule on (${heads.join(', ')}) or a fleet role's; ${by} is ${me ? 'of rank ' + me.rank : 'no role on record'}` };
+}
+export function lawRuler(projectName, by, what = 'a law') {
+  const right = rulingRight(projectName, by, what);
+  if (!right.ok) throw new Error(right.error);
 }
 
 /* ── A project's goal ──

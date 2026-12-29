@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as S from './sign.mjs';
-import { readObject, replaceFile } from './base/fs.mjs';
+import { HUB } from './base/env.mjs';
+import { readObject, readText, replaceFile } from './base/fs.mjs';
+import { canonProject } from './core/cards-read.mjs';
+import { rulingRight } from './core/rules-read.mjs';
 
 const keyDir = () => process.env.HUBD_KEY_DIR || path.join(os.homedir(), '.config', 'hubd', 'keys');
 const keyFile = (role) => path.join(keyDir(), `${role}.json`);
@@ -47,12 +50,15 @@ export function privilegedTaskEvent(evt) {
 }
 
 /** A task event as it is written: a privileged one names its author and, when the author's key
- *  is on this machine, carries its signature, chained to the key's previous one. */
+ *  is on this machine, carries its signature, chained to the key's previous one. A keyless author
+ *  is the sign-and-warn transition, not a refusal: the write goes through marked unsigned, and
+ *  `hub doctor` is what names it. The signed record is byte for byte what signRecord makes — a
+ *  mark of its own would change the bytes nodes already verify. */
 export function signTaskEvent(evt, author) {
   if (!privilegedTaskEvent(evt)) return evt;
   const rec = { ...evt, by: author };
   const k = loadRoleKey(author);
-  if (!k) return rec;
+  if (!k) return { ...rec, sigMode: 'unsigned' };
   const signed = S.signRecord(rec, k, { prev: k.prev ?? null });
   writeKey(author, { ...k, prev: S.recordHash(signed) });
   return signed;
@@ -85,4 +91,41 @@ export function signatureCensus(events, roles, { sinceMs = 0 } = {}) {
     if (S.verifyRecord(e, pub, { allowPqUnavailable: true }).ok) out.verified++; else out.bad++;
   }
   return out;
+}
+
+/* ── Who may do a privileged act (docs/signatures.md) ──
+ * The name in `--by` is a string anyone can write. A role that needs a right its name does not carry
+ * gets it from the owner, as a signed grant kept in the hub, and acts under its own name instead of
+ * borrowing a head's. */
+/** The owner's public key as this machine knows it: { ed, pq }, or null. It is a file of the machine,
+ *  put there by whoever administers it, and never a card of the hub: a card is written by the
+ *  roles a grant is meant to bind, and one that named another key would make its author the owner. */
+function ownerKey() {
+  const k = readObject(process.env.HUBD_OWNER_KEY || '/etc/hubd/owner-key.json');
+  return k && k.ed && k.pq ? { ed: k.ed, pq: k.pq } : null;
+}
+
+/** The first record of HUB/grants.jsonl that lets `by` do `action` in `project` now, or null. Both halves
+ *  of the owner's signature are checked: on a Node without SLH-DSA no grant passes. */
+function grantFor({ by, action, project, nowMs }) {
+  const pub = ownerKey();
+  if (!pub) return null;
+  for (const line of (readText(path.join(HUB, 'grants.jsonl')) || '').split('\n')) {
+    let grant = null;
+    try { grant = JSON.parse(line); } catch { continue; }
+    if (S.checkGrant(grant, { role: by, action, project, nowMs }, pub).ok) return grant;
+  }
+  return null;
+}
+
+/** May `by` do `action` in `project`: { ok, how: 'role' | 'grant', grant } or { ok: false, error }. The refusal
+ *  reads as it always did. With HUBD_REQUIRE_SIGNATURES=1 (the owner's step, off by default) an author with
+ *  no key on this machine is refused too. */
+export function authorize({ what, action, project, by, nowMs = Date.now() }) {
+  const right = rulingRight(project, by, what);
+  const grant = right.ok ? null : grantFor({ by, action, project: canonProject(project), nowMs });
+  if (!right.ok && !grant) return { ok: false, error: right.error };
+  if (process.env.HUBD_REQUIRE_SIGNATURES === '1' && !loadRoleKey(by))
+    return { ok: false, error: `${what} of ${canonProject(project)} needs its author's signature, and ${by} has no key on this machine (hub key init ${by})` };
+  return { ok: true, how: grant ? 'grant' : 'role', grant };
 }

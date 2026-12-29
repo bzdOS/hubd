@@ -268,6 +268,8 @@ const ENV = [
     ['HUBD_SESSION_AS', 'unset', 'Internal: the session id the shell resolved, passed to its engine (`none` for no session).'],
     ['HUBD_SUBSCRIBER_AS', 'unset', 'Internal: the queue subscriber id the shell resolved, passed to its engine (`none` for none).'],
     ['HUBD_KEY_DIR', '`~/.config/hubd/keys`', 'Where this user\'s role signing keys live (`hub key init`): one file per role, readable by this user only.'],
+    ['HUBD_OWNER_KEY', '`/etc/hubd/owner-key.json`', 'The owner\'s public key on this machine, `{"ed", "pq"}`: the only key a grant in `grants.jsonl` is checked against. No file, no grants.'],
+    ['HUBD_REQUIRE_SIGNATURES', 'unset', 'Set to `1`: a privileged write (an accept set, a status change, a text replaced, a review verdict) is refused unless its author\'s key is on this machine, and the right to one comes from the role registry or the owner\'s grant. The owner\'s step of the sign-and-warn rollout — off unless the owner turns it on.'],
     ['HUBD_SYNC_LOCK_AGE', '`600`', 'Seconds after which `mesh-sync.sh` takes a git lock left in the hub as abandoned, when no git process works there; one older than the machine\'s boot needs neither. It is moved to `.git/hubd-quarantine/`.'],
     ['HUBD_SYNC_STATE_WAIT_DAYS', '`7`', 'With `state-refs` on: a node whose beat is younger than this and that has no `refs/state/<node>` yet keeps this node\'s state files in the branch.'],
     ['HUBD_SYNC_RETRY_WAIT', '`5`', 'Seconds `personal-sync.sh` waits after the first try that did not reach its remote; three times longer after the second. The third is the last.'],
