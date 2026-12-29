@@ -6,6 +6,12 @@ a version here never migrates or deletes data.
 
 ## Unreleased
 
+- **A report sent twice is filed once, whoever sends it.** The same report within ten minutes answers with the time
+  it was filed; until now only a long-lived MCP server remembered, and a role that reports through `hub report`
+  filed its repeats. The CLI says so too.
+- **The form of a defect's ground is not a ground.** `class: the mechanism, not the symptom` and the other lines of
+  the refusal, sent back as they are or with a noun of the task put in, no longer close a task. `refactor-code:` and
+  `refactor-tests:` are read with a hyphen as well.
 - **The rest of the closed history can leave the hub too.** `hub cold move --kind journal,history,queues` moves the
   closed segments of the journal, the past sections of the cards and the archived queues into `HUB/cold` the way the
   ledger goes: copied, committed, counted and compared, and only then removed. Nothing younger than two weeks goes.

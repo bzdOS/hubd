@@ -33,6 +33,12 @@ const CLASS = 'class: the client keeps rooms the server no longer lists (a cache
   ok(!ru.missing.length, `fields: the Russian labels read, ;-separated too (${ru.missing})`);
   ok(isDefectTask({ tags: ['visible-defect'] }) && isDefectTask({ tags: ['bug'] }) && !isDefectTask({ tags: ['defect-candidate'] }) && !isDefectTask({ tags: ['debug-build'] }),
     'a defect is its tag: defect, bug, <word>-defect; not defect-candidate, not debug-*');
+  // the form given back as its own answer (28.12: six reports in ten minutes)
+  const form = defectFields('class: the mechanism, not the symptom; sites: how many found, and where; refactor-code: task/x commit or branch after which the code cannot repeat it; ' +
+    'refactor-tests: the tests refactored for the class, not one case added; guard: the test or check that goes red on a new instance');
+  ok(form.missing.length === 5, `fields: the words of the form itself are no ground (missing ${form.missing})`);
+  const dressed = defectFields('class: the wake mechanism, not the symptom; guard: the exit check that goes red on a new instance');
+  ok(!dressed.found.class && !dressed.found.guard, 'fields: nor is the form with a noun of the task put in');
 }
 
 // task update / CLI done

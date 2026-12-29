@@ -206,6 +206,7 @@ command('report', () => {
   catch (e) { die(e.message); }   // a strict refusal is a message to read, not a stack trace
   if (args.includes('--json')) { console.log(JSON.stringify(r)); done(0); }
   const parts = [];
+  if (r.repeat) { console.log(`${r.project}: ${r.repeatNote}`); if (r.openBlocksNote) console.error('  ' + r.openBlocksNote); done(0); }
   if (r.nextKept) console.error(`  next step NOT replaced — it is ${r.nextKept.by}'s (${r.nextKept.at || 'undated'}): ${r.nextKept.text}; your NEXT went on the card as a proposal`);
   if (r.nextReplaced) console.error(`  next step replaced — was${r.nextReplaced.by ? ' (' + r.nextReplaced.by + (r.nextReplaced.at ? ', ' + r.nextReplaced.at : '') + ')' : ''}: ${r.nextReplaced.text}`);
   if (r.decisions) parts.push(r.decisions + ' decision' + (r.decisions > 1 ? 's' : ''));

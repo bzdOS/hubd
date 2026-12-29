@@ -31,7 +31,7 @@ function day() {
   const all = 'DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\n' +
     'COMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet';
   report(all);
-  report(all);
+  report(all + '\nNOTE: sent again with a line more');
   report('FACT: ten trees stand\nNEXT: spread the lime');
   report('FACT: cut and checked by eye\nDONE: cedar-1\nVERDICT: accept #cedar-2 ref=abc1234 saplings watered\nDONE: 999');
   report('#cedar-2 DONE');

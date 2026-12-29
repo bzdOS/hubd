@@ -249,13 +249,29 @@ export function journalTail(project, n = 12, { sinceMs = null, agent = null, to 
  * the write is the work, and its record moving the journal on would put the card behind itself. */
 const BOOKKEEPING_KINDS = new Set(['task', 'audit', 'card', 'reaction']);
 
+/** A file of <hub>/.cache: what this machine worked out and can work out again. null: none. */
+export const readCache = (name) => readJson(path.join(HUB, '.cache', name), null);
+export function writeCache(name, value) {
+  if (READ_ONLY) return;
+  try {
+    if (!ensureLocalIgnores()) ensureGitignored('.cache/');
+    const cdir = path.join(HUB, '.cache');
+    if (!fs.existsSync(cdir)) {
+      fs.mkdirSync(cdir, { recursive: true });
+      // a hub shared by a group (the fleet's) is written by several users: so is its cache
+      if (fs.statSync(HUB).mode & 0o020) fs.chmodSync(cdir, fs.statSync(cdir).mode | 0o070);
+    }
+    atomicWrite(path.join(cdir, name), JSON.stringify(value));
+  } catch {}
+}
+
 /* Each project's last journal entry. This read every journal line there is, 78 MB on a fleet hub,
  * on every hub_report, hub_context and hub_brief, and more than once in a brief: one MCP server
  * held 1.1 GB after its first calls. The answer is a maximum, so it is kept per FILE: the month
  * archives never change, and a file is read again only when its size or mtime moved. Repeated lines
  * (readLogEntries) cannot change a maximum, so no dedup is needed here. Kept in this process and in
  * <hub>/.cache/journal-last.json (node-local, never synced), stamped with the version that wrote it. */
-const JOURNAL_LAST = () => path.join(HUB, '.cache', 'journal-last.json');
+const JOURNAL_LAST = 'journal-last.json';
 const JOURNAL_LAST_FORMAT = 3;      // what a file's entry holds: bump it when that changes
 const later = (a, b) => !a || parseTs(a).getTime() < parseTs(b).getTime();
 function lastByProjectOf(f) {
@@ -279,7 +295,7 @@ function lastByProjectOf(f) {
 /** Per journal file, { size, mtimeMs, last, decision }: kept up to date, read again only on change. */
 function journalLastIndex() {
   if (!journalLastMemo) {
-    const disk = readJson(JOURNAL_LAST(), null);
+    const disk = readCache(JOURNAL_LAST);
     journalLastMemo = { files: disk && disk.version === VERSION && disk.format === JOURNAL_LAST_FORMAT && disk.files && typeof disk.files === 'object' ? disk.files : {} };
   }
   const files = {}; let changed = false;
@@ -293,18 +309,7 @@ function journalLastIndex() {
   }
   if (Object.keys(journalLastMemo.files).some(b => !files[b])) changed = true;
   journalLastMemo.files = files;
-  if (changed && !READ_ONLY) {
-    try {
-      if (!ensureLocalIgnores()) ensureGitignored('.cache/');
-      const cdir = path.dirname(JOURNAL_LAST());
-      if (!fs.existsSync(cdir)) {
-        fs.mkdirSync(cdir, { recursive: true });
-        // a hub shared by a group (the fleet's) is written by several users: so is its cache
-        if (fs.statSync(HUB).mode & 0o020) fs.chmodSync(cdir, fs.statSync(cdir).mode | 0o070);
-      }
-      atomicWrite(JOURNAL_LAST(), JSON.stringify({ version: VERSION, format: JOURNAL_LAST_FORMAT, files }));
-    } catch {}
-  }
+  if (changed) writeCache(JOURNAL_LAST, { version: VERSION, format: JOURNAL_LAST_FORMAT, files });
   return files;
 }
 function mergeLast(field) {

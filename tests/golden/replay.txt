@@ -10,7 +10,7 @@ Task #cedar-2 added: water the saplings
 $ hub report -p orchard --agent alder -m "DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\nCOMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet"  [0]
 Reported to orchard: 1 decision, 1 fact, 1 hypothesis, 1 comm, next set, handoff → ## Handoff alder, new task #cedar-3, note
 
-$ hub report -p orchard --agent alder -m "DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\nCOMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet"  [0]
+$ hub report -p orchard --agent alder -m "DECIDE: graft in spring | the frost is over\nFACT: ten trees stand\nHYPO: the soil is sour\nCOMM: the neighbour was told\nNEXT: buy lime\nTASK: fence the north side\nNOTE: a quiet day\nHANDOFF: stopped at the lime\nTO: fleet\nNOTE: sent again with a line more"  [0]
 Reported to orchard: next set, handoff → ## Handoff alder (replaced the one of <time>), new task #cedar-4, note
   next step replaced — was (alder, <time>): buy lime
 
@@ -82,7 +82,7 @@ $ hub audit --days 7  [1]
   note: work-without-journal checked nothing: no card records a local `- path:` with a git checkout on this node.
 
 NUMBERS (a thermometer, not a verdict):
-  journal entries: 17 · open tasks: 3
+  journal entries: 18 · open tasks: 3
   attention share: orchard 94% · pump 6%
   closed by category: none 1
   closed by assignee: unassigned 1
@@ -381,6 +381,7 @@ JOURNAL (48h):
  <time> [orchard/alder] note: #cedar-2 DONE
  <time> [orchard/alder] verdict: ACCEPT #cedar-2 ref=abc1234 — saplings watered
  <time> [orchard/alder] done: #cedar-1 prune the old trees — why: cut and checked by eye; 
+ <time> [orchard/alder] note: a quiet day · sent again with a line more
  <time> [orchard/alder] handoff: stopped at the lime
  <time> [orchard/alder] task: + task #cedar-4: fence the north side
  <time> [orchard/alder] note: a quiet day
@@ -549,12 +550,12 @@ $ hub reflect -p orchard --json  [0]
 {"project":"orchard","since":"<time>","level":null,"reflections":0,"idle":0,"roles":{},"obstacles":{"permissions":{"count":0,"facts":[]},"path":{"count":0,"facts":[]},"unclear-dispatch":{"count":0,"facts":[]},"environment":{"count":0,"facts":[]},"model":{"count":0,"facts":[]},"none":{"count":0,"facts":[]},"unclassified":{"count":0,"facts":[]}},"rules":[],"exampleRule":{"count":0,"roles":[]},"decisions":[]}
 
 $ hub log orchard  [0]
-<time> [orchard/alder] decision: graft in spring — the frost is over [card Decisions, Facts & hypotheses, Communication, Next step, Handoff alder: 601 B, +62]
 <time> [orchard/alder] task: + task #cedar-3: fence the north side
 <time> [orchard/alder] handoff: stopped at the lime
 <time> [orchard/alder] note: a quiet day
 <time> [orchard/alder] task: + task #cedar-4: fence the north side
 <time> [orchard/alder] handoff: stopped at the lime [card Next step, Handoff alder: 647 B, +46]
+<time> [orchard/alder] note: a quiet day · sent again with a line more
 <time> [orchard/alder] done: #cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered
 <time> [orchard/alder] verdict: ACCEPT #cedar-2 ref=abc1234 — saplings watered
 <time> [orchard/alder] note: #cedar-2 DONE
@@ -606,7 +607,7 @@ journal.life.jsonl
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a quiet day","to":"fleet","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"task","text":"+ task #cedar-4: fence the north side","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"handoff","text":"stopped at the lime","to":"fleet","card":{"sections":["Next step","Handoff alder"],"op":"report","bytes":647,"delta":46},"v":"<version>"}
-{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a quiet day","to":"fleet","v":"<version>"}
+{"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"a quiet day · sent again with a line more","to":"fleet","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"done","task":"cedar-1","why":"cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered","text":"#cedar-1 prune the old trees — why: cut and checked by eye; accept #cedar-2 ref=abc1234 saplings watered","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"verdict","task":"cedar-2","verdict":"accept","ref":"abc1234","text":"ACCEPT #cedar-2 ref=abc1234 — saplings watered","v":"<version>"}
 {"ts":"<time>","project":"orchard","agent":"alder","kind":"note","text":"#cedar-2 DONE","v":"<version>"}

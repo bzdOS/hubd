@@ -22,6 +22,7 @@ A file that syncs is in git and goes to every node with mesh-sync. One that does
 | `tasks.<node>.events.jsonl` | Task events: added, changed, closed, the attempts on a task, and the cross-project review rulings on it. Appended by this node only; the tasks are what all nodes' events add up to. | `hub task`, `hub task review`, `hub report`, `hub attempt` | yes |
 | `tasks.<node>-<YYYY-MM>.events.jsonl` | A segment of the task events, moved aside under its month when the live file passed `HUBD_SEGMENT_BYTES` (`.<n>` for the next ones). Still read; a commit then carries a segment, not the whole log. | the task log's own rotation | yes |
 | `tasks.json` | The tasks, folded from every node's events. A cache; rebuilt when missing. | any command that reads tasks | no |
+| `.cache/reports-filed.json` | The reports filed here in the last ten minutes, by a hash: the same one sent again is not filed twice. Node-local, never synced; rebuilt when missing. | `hub report` | no |
 | `.cache/journal-last.json` | Each project's last journal entry and last decision, kept per journal file; a file is read again only when it changes. Node-local, never synced; rebuilt when missing. | `hub report`, `hub context`, `hub brief`, `hub audit` | no |
 | `claims.json` | Claims (soft locks) and their expiry. | `hub claim`, `hub release` | no |
 | `usage.<node>.jsonl` | What work cost: seconds, tokens, money, per agent and task. | `hub usage add` | yes |

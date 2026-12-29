@@ -44,20 +44,40 @@ export const isDefectTask = (t) => Array.isArray(t && t.tags) && t.tags.some(g =
 
 const SHA_OR_BRANCH = /\b[0-9a-f]{7,40}\b|[\w.-]+\/[\w./-]+/i;
 
+/* What each line is to say, as the refusal shows it. A role answered the refusal with these words
+ * themselves ("class: the mechanism, not the symptom", six reports in ten minutes, a noun of its
+ * task put in here and there): the form is not an answer to the form. */
+const FORM = {
+  class: 'the mechanism, not the symptom',
+  sites: 'how many found, and where',
+  'refactor-code': 'commit or branch after which the code cannot repeat it',
+  'refactor-tests': 'the tests refactored for the class, not one case added',
+  guard: 'the test or check that goes red on a new instance',
+};
+const wordsOf = (s) => String(s).toLowerCase().match(/[\p{L}\p{N}_./-]+/gu) || [];
+/** A value that is the form's own line: most of the line's words are in it, and few of its own. */
+function repeatsForm(key, value) {
+  if (!FORM[key]) return false;
+  const form = new Set(wordsOf(FORM[key])), said = new Set(wordsOf(value));
+  const shared = [...form].filter(w => said.has(w)).length;
+  return shared >= form.size * 0.6 && shared >= said.size * 0.5;
+}
+
 /** The fields a ground has, each with its value, and the keys it lacks. A ground is stored with its
  * line breaks folded to spaces, so a field is read from its label to the next label, not per line. */
 export function defectFields(why, fields = DEFECT_FIELDS) {
   const text = String(why || '');
   // the longer label first: "refactor code" is not "refactor" followed by text
   const all = fields.flatMap(f => f.labels.map(l => [l, f.key])).sort((x, y) => y[0].length - x[0].length);
-  const re = new RegExp(`(?:^|[\\s;(])(${all.map(x => x[0].replace(/ /g, '\\s+')).join('|')})\\s*:`, 'giu');
+  const re = new RegExp(`(?:^|[\\s;(])(${all.map(x => x[0].replace(/ /g, '[\\s-]+')).join('|')})\\s*:`, 'giu');
   const hits = [];
-  for (let m; (m = re.exec(text));) hits.push({ key: all.find(x => x[0] === m[1].toLowerCase().replace(/\s+/g, ' '))[1], from: m.index + m[0].length, at: m.index });
+  for (let m; (m = re.exec(text));) hits.push({ key: all.find(x => x[0] === m[1].toLowerCase().replace(/[\s-]+/g, ' '))[1], from: m.index + m[0].length, at: m.index });
   const found = {};
   hits.forEach((h, i) => {
     const v = text.slice(h.from, i + 1 < hits.length ? hits[i + 1].at : text.length).replace(/[\s;]+$/, '').trim();
     if (found[h.key] || v.length < 3) return;
     if ((h.key === 'refactor' || h.key === 'refactor-code') && !SHA_OR_BRANCH.test(v)) return;
+    if (repeatsForm(h.key, v)) return;
     found[h.key] = v;
   });
   return { found, missing: fields.map(f => f.key).filter(k => !found[k]) };
@@ -67,9 +87,7 @@ export function defectFields(why, fields = DEFECT_FIELDS) {
 export const DEFECT_BYPASS = 'defect closed without its class fields (force), missing ';
 export const isDefectBypass = (why) => String(why || '').includes(DEFECT_BYPASS);
 
-export const DEFECT_LINES = '"class: <the mechanism, not the symptom>", "sites: <how many found, and where>", ' +
-  '"refactor code: <commit or branch after which the code cannot repeat it>", "refactor tests: <the tests refactored for the class, not one case added>", ' +
-  '"guard: <the test or check that goes red on a new instance>" (Russian labels read too)';
+export const DEFECT_LINES = Object.entries(FORM).map(([k, v]) => `"${k.replace('-', ' ')}: <${v}>"`).join(', ') + ' (Russian labels read too)';
 /* The refusal says what the ground lacks and the five lines, and nothing else: it is read by the role
  * that just failed the guard, and a weak model takes the shortest way past it that it is offered.
  * `force` still closes (journaled, in the audit); it is documented for whoever means it (protocol.md,

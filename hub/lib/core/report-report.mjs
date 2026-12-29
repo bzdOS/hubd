@@ -2,6 +2,7 @@
  * report-report.mjs — the structured report: a batch of prefixed lines fanned into the card, the tasks and the journal.
  */
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { checkReflect, isWaitingTurn, readReflect, renderReflect, splitReflect } from '../reflect.mjs';
 import { DEFECT_LINES } from '../defect.mjs';
 import { HUB, JOURNAL_NODE, PROJ, TASK_EVENTS, now, parseTs, slugify } from '../base/env.mjs';
@@ -10,7 +11,7 @@ import { assertProse, requireAuthor } from '../base/guard.mjs';
 import { atomicWrite, withLock } from '../base/fs.mjs';
 import { cardPath, handoffOf, liveHeading, projectSlugSet, readCard, renderHandoff, sectionBody } from './cards-read.mjs';
 import { lawRuler, ownerRoles, roleRegistry, rulesConfig } from './rules-read.mjs';
-import { appendTaskEvent, badRecordKind, cardStamp, daysSince, digestLag, journalSinceMs, lastJournalByProject } from './journal-read.mjs';
+import { appendTaskEvent, badRecordKind, cardStamp, daysSince, digestLag, journalSinceMs, lastJournalByProject, readCache, writeCache } from './journal-read.mjs';
 import { cardLogAppend, cardTrace, journalAppend, journalAppendPrivate, reflectAppendLocal, touchPresenceIfOwner } from './journal-write.mjs';
 import { loadTasks } from './tasks-store.mjs';
 import { LEARNED_MAX, RESULT_REF_MAX } from './tasks-dossier.mjs';
@@ -181,15 +182,21 @@ function cardHoldsLine(text, heading, line) {
  * The same report sent again is the report already filed: a model in a tool loop sent one
  * report five times in 90 seconds (five identical "done" lines in the journal),
  * and a writer that took a slow reply for a lost one does the same. The whole report — project,
- * author, kind, addressee, privacy, text, reflection — is the key; the same key from the same
- * process within REPORT_REPEAT_MS answers with the time it was filed and writes nothing, so a
- * retry is safe and the journal holds the report once. Anything different files as before, and so
- * does a repeat of a report the hub took only in part (no queue reached, a DONE: refused). */
+ * author, kind, addressee, privacy, text, reflection — is the key; the same key within
+ * REPORT_REPEAT_MS answers with the time it was filed and writes nothing, so a retry is safe and
+ * the journal holds the report once. Anything different files as before, and so does a repeat of a
+ * report the hub took only in part (no queue reached, a DONE: refused). The keys are kept in
+ * <hub>/.cache (this machine's, never synced): a role that reports through the CLI is a new process
+ * each time, and a day of one fleet held ten such repeats while the keys were kept in memory. */
 export const REPORT_REPEAT_MS = 10 * 60000;
-const lastReports = new Map();
+const FILED = 'reports-filed.json';
+function filedReports() {
+  const all = readCache(FILED) || {};
+  return Object.fromEntries(Object.entries(all).filter(([, r]) => r && Date.now() - r.ms < REPORT_REPEAT_MS));
+}
 function reportRepeatKey(a, slug, by) {
-  return [slug, String(by).toLowerCase(), a.kind || 'note', a.private ? 'private' : '', String(a.to || ''),
-    String(a.text || '').trim(), a.reflect != null ? JSON.stringify(a.reflect) : '', String(a.task || '')].join('\u0000');
+  return createHash('sha256').update([slug, String(by).toLowerCase(), a.kind || 'note', a.private ? 'private' : '', String(a.to || ''),
+    String(a.text || '').trim(), a.reflect != null ? JSON.stringify(a.reflect) : '', String(a.task || '')].join('\u0000')).digest('hex').slice(0, 24);
 }
 /* END_REPORT_REPEAT */
 
@@ -202,8 +209,8 @@ export function runReport(a) {
   if (kindBad) throw new Error(`report: bad kind ${JSON.stringify(String(a.kind))}: ${kindBad} (use a short word like note, done, blocked)`);
   assertProse(a.text, 'report');
   const repeatKey = reportRepeatKey(a, slug, by);
-  const filed = lastReports.get(repeatKey);
-  if (filed && Date.now() - filed.ms < REPORT_REPEAT_MS) {
+  const filed = filedReports()[repeatKey];
+  if (filed) {
     return withOpenBlocks({ ok: true, project: slug, repeat: filed.ts,
       repeatNote: `this exact report was filed ${filed.ts} and is not written again; send what changed, or nothing.` }, by);
   }
@@ -577,11 +584,10 @@ export function runReport(a) {
       }
     }
   }
-  for (const [k, v] of lastReports) if (Date.now() - v.ms >= REPORT_REPEAT_MS) lastReports.delete(k);
   /* Only a report the hub took whole is "already filed": one that reached no queue or had a DONE:
    * refused may be sent again once the cause is fixed, and must then file. */
   const partly = summary.undelivered || summary.undeliveredNote || summary.doneMissed.length || summary.doneNotYours ||
     summary.doneDefectBare || summary.doneNoGround;
-  if (!partly) lastReports.set(repeatKey, { ms: Date.now(), ts: now() });
+  if (!partly) writeCache(FILED, { ...filedReports(), [repeatKey]: { ms: Date.now(), ts: now() } });
   return withOpenBlocks(summary, by);
 }

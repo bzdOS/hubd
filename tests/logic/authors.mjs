@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync, spawn } from 'node:child_process';
-import { REPO, ok, mktmp, run, freePort, T0, core, queueLib, done, reap, sourceFiles, CORE_PARTS } from './_h.mjs';
+import { REPO, ok, mktmp, run, freePort, T0, core, queueLib, done, reap, cli, sourceFiles, CORE_PARTS } from './_h.mjs';
 
 // ── presence: hub_heartbeat/hub_presence — TTL freshness like activeClaims ──
 
@@ -902,6 +902,10 @@ await (async () => {
   const r3 = core.runReport({ project: 'p', by: 'loop-dev', kind: 'done', text: text + '  ' });
   ok(r1.ok && !r1.repeat && r2.ok && r2.repeat && r3.repeat && /not written again/.test(r2.repeatNote) && lines() === 1,
     `report: the same report sent again answers "already filed" and the journal holds it once (${lines()} lines)`);
+  // a role that reports through the CLI is a new process each time
+  const told = [1, 2].map(() => cli(['report', '-p', 'p', '--agent', 'cli-dev', '--kind', 'done', '-m', text + ' from a shell'], { env: { HUBD_TEAM_DIR: rr, PROJECT_HUB_DIR: undefined, HUBD_DIR: undefined } }).out);
+  ok(core.journalSince(1).filter(e => e.agent === 'cli-dev').length === 1 && /not written again/.test(told[1]) && !/not written again/.test(told[0]),
+    `report: and so when each is sent by its own process (${told[1].slice(0, 160)})`);
   core.runReport({ project: 'p', by: 'loop-dev', kind: 'note', text });
   core.runReport({ project: 'p', by: 'other-dev', kind: 'done', text });
   core.runReport({ project: 'q', by: 'loop-dev', kind: 'done', text });
