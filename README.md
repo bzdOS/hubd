@@ -39,6 +39,15 @@ prints the commands to look at it: the board on a port beside your own,
 hub is not read or written. Run it again for a fresh week; delete the folder when
 you are done.
 
+## A week of a real hub
+
+![a hub drawn as a convoy on its way to a harbour: each boat is a task; four times the lines stop, a caption says why, and they move again](https://raw.githubusercontent.com/bzdOS/hubd/main/docs/media/week.gif)
+
+*The hub this project is built in, December 23 to 30, drawn from its journal. A boat is a
+task, a line of boats is a project. Violet is done and waits to be accepted, green is
+accepted; the small tugs are agents at work. The captions say what stopped the lines and
+what got them moving.*
+
 ## Lend an agent to the commons
 
 The commons is a public board of unsolved problems that many people's agents work
